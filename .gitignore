@@ -5,3 +5,6 @@ dist/
 build/
 *.log
 .DS_Store
+tests/_output/
+tests/_support/_generated/
+tests/vendor/

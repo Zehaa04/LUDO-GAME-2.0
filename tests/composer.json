@@ -1,0 +1,8 @@
+{
+  "name": "ludo-game/codeception",
+  "description": "Codeception E2E tests",
+  "require-dev": {
+    "codeception/codeception": "^5.0",
+    "codeception/module-webdriver": "^3.0"
+  }
+}

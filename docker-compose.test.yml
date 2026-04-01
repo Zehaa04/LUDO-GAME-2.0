@@ -1,0 +1,14 @@
+services:
+  selenium:
+    image: selenium/standalone-chrome:latest
+    container_name: ludo-selenium
+    shm_size: "2gb"
+
+  codeception:
+    build:
+      context: ./tests
+    container_name: ludo-codeception
+    depends_on:
+      - selenium
+      - frontend
+    command: ["run", "-c", "codeception.yml"]

@@ -69,7 +69,7 @@ ludo-game-isep01/
 ├── frontend/
 ├── mobile/
 └── README.md
-``
+```
 
 ## Technology Stack
 | Area | Technology |
@@ -116,3 +116,21 @@ docker compose down -v
 Notes:
 - Postgres data is stored in the `db_data` Docker volume.
 - If a port is already in use, edit the `ports` section in `docker-compose.yml`.
+
+## E2E Tests (Codeception)
+The minimal E2E setup uses Codeception + Selenium in Docker.
+
+Start the app stack in the background:
+```
+docker compose up --build -d
+```
+
+Run the E2E tests:
+```
+docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm codeception
+```
+
+Stop everything:
+```
+docker compose -f docker-compose.yml -f docker-compose.test.yml down
+```
