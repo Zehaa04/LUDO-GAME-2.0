@@ -69,7 +69,7 @@ ludo-game-isep01/
 ├── frontend/
 ├── mobile/
 └── README.md
-```
+``
 
 ## Technology Stack
 | Area | Technology |
@@ -86,3 +86,33 @@ ludo-game-isep01/
 | Version Control | GitLab |
 
 
+## Getting Started (Docker)
+Prerequisites: Docker and Docker Compose.
+
+### Start the stack
+```
+docker compose up --build
+```
+Run in the background (no watch logs in your terminal):
+```
+docker compose up --build -d
+```
+
+### Access services
+- Frontend: http://localhost:5173
+- Backend health: http://localhost:3000/health
+- Keycloak: http://localhost:8080 (credentials - admin/admin)
+- Postgres: `docker compose exec db psql -U ludo -d ludo`
+
+### Stop the stack
+```
+docker compose down
+```
+Remove persisted database data:
+```
+docker compose down -v
+```
+
+Notes:
+- Postgres data is stored in the `db_data` Docker volume.
+- If a port is already in use, edit the `ports` section in `docker-compose.yml`.
