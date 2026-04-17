@@ -134,3 +134,24 @@ Stop everything:
 ```
 docker compose -f docker-compose.yml -f docker-compose.test.yml down
 ```
+## API Documentation (REST)
+The Backend provides a REST API for game management. Base URL: `http://localhost:3000`
+
+### Endpoints
+
+| Method | Endpoint | Description | Request Body | Response |
+|--------|----------|-------------|--------------|----------|
+| **GET** | `/health` | Service health check | None | `{ "status": "ok", ... }` |
+| **GET** | `/api/games` | Get all active games | None | `Array<GameState>` |
+| **POST** | `/api/games` | Create a new game | None | `GameState` (201 Created) |
+| **GET** | `/api/games/:id` | Get specific game data | None | `GameState` or 404 |
+
+### Data Models (Shared)
+The system uses a shared `GameState` interface defined in `/core/game.types.ts`. 
+
+**GameState Structure:**
+- `id`: string (Unique identifier)
+- `status`: 'LOBBY' | 'ACTIVE' | 'FINISHED'
+- `players`: string[] (List of player IDs)
+- `pawnPositions`: Record<string, number> (Map of pawns to board tiles)
+- `currentTurn`: 'RED' | 'BLUE' | 'GREEN' | 'YELLOW'
