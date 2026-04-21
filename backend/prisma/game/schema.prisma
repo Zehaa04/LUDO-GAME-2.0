@@ -1,0 +1,20 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../node_modules/@prisma/client-game"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("GAME_DATABASE_URL")
+}
+
+model GameState {
+  gameId    String   @map("game_id") @db.Uuid
+  serialNo  Int      @map("serial_no")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+  /// Full board state snapshot at this point in time
+  gameState Json     @map("game_state")
+
+  @@id([gameId, serialNo])
+  @@map("game_state")
+}

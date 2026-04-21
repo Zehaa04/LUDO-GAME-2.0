@@ -155,3 +155,19 @@ The system uses a shared `GameState` interface defined in `/core/game.types.ts`.
 - `players`: string[] (List of player IDs)
 - `pawnPositions`: Record<string, number> (Map of pawns to board tiles)
 - `currentTurn`: 'RED' | 'BLUE' | 'GREEN' | 'YELLOW'
+
+### DB and DB-Schema Setup
+
+After pulling, run the following from 'backend/' folder:
+
+
+1. `cp .env.example .env`
+2. `npm install`
+3. `npx prisma generate --schema=prisma/main/schema.prisma`
+4. `npx prisma generate --schema=prisma/game/schema.prisma`
+5. `cd ..`
+6. `docker compose up db-main db-game -d` (from project root)
+7. `cd backend`
+8. `npx prisma migrate deploy --schema=prisma/main/schema.prisma`
+9. `npx prisma migrate deploy --schema=prisma/game/schema.prisma`
+10. `npx prisma db seed` (demo data)

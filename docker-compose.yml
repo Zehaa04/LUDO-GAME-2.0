@@ -1,28 +1,40 @@
 version: "3.9"
 
 services:
-  db:
+  db-main:
     image: postgres:15-alpine
-    container_name: ludo-postgres
+    container_name: ludo-postgres-main
     environment:
       POSTGRES_USER: ludo
       POSTGRES_PASSWORD: ludo
-      POSTGRES_DB: ludo
+      POSTGRES_DB: ludo_main
     ports:
-      - "5433:5433"
+      - "5433:5432"
     volumes:
-      - db_data:/var/lib/postgresql/data
-
+      - db_main_data:/var/lib/postgresql/data
+  db-game:
+    image: postgres:15-alpine
+    container_name: ludo-postgres-game
+    environment:
+      POSTGRES_USER: ludo
+      POSTGRES_PASSWORD: ludo
+      POSTGRES_DB: ludo_game
+    ports:
+      - "5434:5432"
+    volumes:
+      - db_game_data:/var/lib/postgresql/data
   backend:
     build: ./backend
     container_name: ludo-backend
     environment:
       PORT: 3000
       DATABASE_URL: postgresql://ludo:ludo@db:5432/ludo?schema=public
+      GAME_DATABASE_URL: postgresql://ludo:ludo@db-game:5432/ludo_game?schema=public
     ports:
       - "3000:3000"
     depends_on:
-      - db
+      - db-main
+      - db-game
     volumes:
       - ./backend:/app
       - /app/node_modules
@@ -51,4 +63,5 @@ services:
       - /app/node_modules
 
 volumes:
-  db_data:
+  db_main_data:
+  db_game_data:
