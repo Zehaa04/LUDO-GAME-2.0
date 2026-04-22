@@ -172,22 +172,24 @@ After pulling, run the following from 'backend/' folder:
 10. `npx prisma db seed` (demo data)
 
 To check if the Demo data has been generated
-11. `docker compose exec db-main psql -U ludo -d ludo_main -c "SELECT nickname FROM player;"`
-        Output:
-            nickname 
-            ----------
-            alice
-            bob
-            carol
-            denny
-            (4 rows)
+
+
+11. `docker compose exec db-main psql -U ludo -d ludo_main -c "SELECT nickname FROM player;"`\
+        Output:\
+            nickname\ 
+            ----------\
+            alice\
+            bob\
+            carol\
+            denny\
+            (4 rows)\
 
 12. `docker compose exec db-game psql -U ludo -d ludo_game -c "SELECT game_id, serial_no FROM game_state;"`
-        Output:
-                        game_id                | serial_no 
-            --------------------------------------+-----------
-            f0f0f0f0-0000-0000-0000-000000000001 |         1
-            f0f0f0f0-0000-0000-0000-000000000001 |         2
-            f0f0f0f0-0000-0000-0000-000000000001 |         3
-            f0f0f0f0-0000-0000-0000-000000000001 |         4
-            (4 rows)
+        Output:\
+                        game_id                | serial_no \
+            --------------------------------------+-----------\
+            f0f0f0f0-0000-0000-0000-000000000001 |         1\
+            f0f0f0f0-0000-0000-0000-000000000001 |         2\
+            f0f0f0f0-0000-0000-0000-000000000001 |         3\
+            f0f0f0f0-0000-0000-0000-000000000001 |         4\
+            (4 rows)\
