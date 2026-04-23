@@ -1,9 +1,15 @@
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import LoginPage from "./pages/LoginPage";
+import LobbyPage from "./pages/LobbyPage";
+
 function App() {
   return (
-    <div className="app">
-      <h1>Ludo Game</h1>
-      <p>Frontend scaffolding is ready.</p>
-    </div>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LoginPage />} />
+        <Route path="/lobby" element={<LobbyPage />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
 
