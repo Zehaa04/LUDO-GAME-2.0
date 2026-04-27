@@ -1,23 +1,26 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 function LoginPage() {
+  const navigate = useNavigate();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const handleLogin = async () => {
-  try {
-    const res = await fetch("http://localhost:3000/health");
-    const data = await res.json();
+    try {
+      const res = await fetch("http://localhost:3000/health");
+      const data = await res.json();
 
-    console.log("Backend Antwort:", data);
-    alert("Backend verbunden ✅");
+      console.log("Backend Antwort:", data);
+      alert("Backend verbunden");
 
-    window.location.href = "/lobby";
-  } catch (err) {
-    console.error(err);
-    alert("Backend nicht erreichbar ❌");
-  }
-};
+      navigate("/lobby");
+    } catch (err) {
+      console.error(err);
+      alert("Backend nicht erreichbar");
+    }
+  };
 
   return (
     <div
