@@ -1,0 +1,261 @@
+/* =========================
+   PAGE
+========================= */
+.game-board-page {
+  min-height: 100vh;
+  background: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+
+/* =========================
+   FRAME
+========================= */
+.premium-board-frame {
+  padding: 18px;
+  border-radius: 28px;
+  background: #e5e7eb;
+  border: 3px solid #d4af37;
+  box-shadow:
+    0 30px 90px rgba(0, 0, 0, 0.6),
+    0 0 28px rgba(212, 175, 55, 0.5);
+}
+
+/* =========================
+   BOARD
+========================= */
+.premium-ludo-board {
+  width: min(92vw, 720px);
+  height: min(92vw, 720px);
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  grid-template-rows: repeat(15, 1fr);
+  gap: 2px; /* weniger Grid sichtbar */
+  background: #e5e7eb;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* =========================
+   BASE CLEAN (ECHTES LUDO)
+========================= */
+.red-base,
+.green-base,
+.yellow-base,
+.blue-base {
+  background: transparent;
+  position: relative;
+}
+
+/* große Fläche überdecken */
+.red-base::after,
+.green-base::after,
+.yellow-base::after,
+.blue-base::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: inset 0 0 40px rgba(0,0,0,0.25);
+}
+
+/* Farben */
+.red-base::after { background: #7f1d1d; }
+.green-base::after { background: #064e3b; }
+.yellow-base::after { background: #facc15; }
+.blue-base::after { background: #1e3a8a; }
+
+/* =========================
+   PATH
+========================= */
+.blank {
+  background: #e5e7eb;
+}
+
+.path {
+  background: linear-gradient(145deg, #ffffff, #f1f5f9);
+}
+
+/* =========================
+   HOME (RUNDE FELDER)
+========================= */
+.red-home,
+.green-home,
+.yellow-home,
+.blue-home {
+  border-radius: 999px;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.35),
+    0 3px 8px rgba(15,23,42,0.18);
+}
+
+.red-home {
+  background: linear-gradient(145deg, #ff6b6b, #ef4444);
+}
+
+.green-home {
+  background: linear-gradient(145deg, #6ee7a8, #22c55e);
+}
+
+.yellow-home {
+  background: linear-gradient(145deg, #fde68a, #facc15);
+}
+
+.blue-home {
+  background: linear-gradient(145deg, #93c5fd, #3b82f6);
+}
+
+/* =========================
+   CENTER (CLEAN)
+========================= */
+.center {
+  background: radial-gradient(circle, #ffffff, #e2e8f0);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 2px rgba(15,23,42,0.06),
+    0 8px 18px rgba(15,23,42,0.08);
+}
+
+.crown {
+  font-size: 22px;
+  color: #3b82f6;
+  opacity: 0.8;
+}
+
+/* =========================
+   START FIELD
+========================= */
+.start-field {
+  width: 65%;
+  height: 65%;
+  border-radius: 50%;
+  background: white;
+  border: 3px solid #0f172a;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+}
+
+/* =========================
+   TOKENS
+========================= */
+.ludo-token {
+  width: 70%;
+  height: 70%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid white;
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.35),
+    0 0 10px rgba(255,255,255,0.25);
+  transition: 0.2s;
+  position: relative;
+  z-index: 2; /* wichtig wegen overlay */
+}
+
+.ludo-token:hover {
+  transform: scale(1.08);
+}
+
+.ludo-token img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* =========================
+   HUD
+========================= 
+.bottom-hud {
+  margin-top: 14px;
+  background: #e5e7eb;
+  padding: 18px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.current-player {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 800;
+  color: #111827;
+}
+
+/* =========================
+   DICE
+========================= */
+.dice-section {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+}
+
+.dice-display {
+  font-size: 28px;
+  font-weight: bold;
+  color: #111827;
+}
+
+.dice-button {
+  padding: 12px 22px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.dice-button:hover {
+  transform: translateY(-2px);
+}
+
+/* =========================
+   SCORE
+========================= */
+.score-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.score-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 16px;
+  background: white;
+}
+
+.score-card img {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.score-info {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: #111827;
+}
+
+.score-card.red { border-left: 5px solid #ef4444; }
+.score-card.green { border-left: 5px solid #22c55e; }
+.score-card.yellow { border-left: 5px solid #facc15; }
+.score-card.blue { border-left: 5px solid #3b82f6; }
