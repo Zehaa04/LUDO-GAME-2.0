@@ -30,11 +30,16 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://ludo:ludo@db:5432/ludo?schema=public
       GAME_DATABASE_URL: postgresql://ludo:ludo@db-game:5432/ludo_game?schema=public
+      
+      KEYCLOAK_URL: http://ludo-keycloak:8080
+      KEYCLOAK_REALM: isep-01
+      KEYCLOAK_CLIENT_ID: backend
     ports:
       - "3000:3000"
     depends_on:
       - db-main
       - db-game
+      - keycloak
     volumes:
       - ./backend:/app
       - /app/node_modules
