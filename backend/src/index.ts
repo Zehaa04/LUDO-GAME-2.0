@@ -1,7 +1,9 @@
 import cors from "cors";
 import express from "express";
+import "dotenv/config";
 import { dbAdapter } from "./dbAdapter";
 import { GameService } from "./services/GameService";
+import { checkJwt } from "./middleware/auth";
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -32,4 +34,8 @@ app.get("/api/games/:id", async (req, res) => {
 
 app.listen(port, () => {
   console.log(`Backend listening on :${port}`);
+});
+
+app.get("/protected", checkJwt, (req, res) => {
+  res.json({ message: "secured route works" });
 });
