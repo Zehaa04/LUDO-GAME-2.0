@@ -134,6 +134,64 @@ Stop everything:
 ```
 docker compose -f docker-compose.yml -f docker-compose.test.yml down
 ```
+
+## Backend Smoke Tests (Jest + Supertest)
+These tests are intentionally small and focus on proving the backend is reachable and the HTTP contract stays stable (before the full game rules engine exists).
+
+Run from the project root:
+```
+cd backend
+npm install
+npm test
+```
+
+What it checks right now:
+- `/health` responds with `status: ok`
+- `/api/games` supports list/create/get + 404
+- `/protected` returns 401 without a token (auth boundary sanity; no Keycloak login automation yet)
+
+## Automated Smoke Tests (Docker + Auth)
+Run a full stack wiring check (compose up, wait for services, Keycloak token, backend auth boundary):
+
+```
+npm run test:smoke
+```
+
+## Prisma Schema Validation
+Validate both Prisma schemas (main + game):
+```
+npm run test:prisma:validate
+```
+
+## Seed Repeatability
+Resets DB volumes, runs migrations + seed twice, and checks the expected counts:
+```
+npm run test:seed
+```
+
+## GitLab CI Pipeline
+A GitLab pipeline is included in `.gitlab-ci.yml` with these stages:
+- `smoke`: full Docker smoke + auth boundary (`scripts/smoke.sh`)
+- `validate`: Prisma schema validation for both schemas
+- `seed`: migration + seed repeatability check
+- `backend`: Jest/Supertest backend contract tests
+
+The pipeline runs automatically on push and merge request updates.
+
+### Run the same checks locally (same order)
+```
+npm run test:smoke
+npm run test:prisma:validate
+npm run test:seed
+npm run test:backend
+```
+
+### Manually trigger in GitLab
+1. Push your branch.
+2. Open the project in GitLab.
+3. Go to **CI/CD > Pipelines**.
+4. Click **Run pipeline** (optional; push/MR already triggers it).
+
 ## API Documentation (REST)
 The Backend provides a REST API for game management. Base URL: `http://localhost:3000`
 
