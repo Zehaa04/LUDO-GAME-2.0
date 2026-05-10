@@ -7,7 +7,7 @@ export const checkJwt = jwt({
   secret: jwksRsa.expressJwtSecret({
     cache: true,
     rateLimit: true,
-    jwksUri: `${issuer}/protocol/openid-connect/certs`,
+    jwksUri: "http://ludo-keycloak:8080/realms/isep-01/protocol/openid-connect/certs",
   }),
   issuer,
   algorithms: ["RS256"],
