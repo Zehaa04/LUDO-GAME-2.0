@@ -3,113 +3,181 @@
 ========================= */
 .game-board-page {
   min-height: 100vh;
-  background: #0f172a;
+  width: 100vw;
+
+  background:
+    radial-gradient(circle at top left, rgba(59, 130, 246, 0.28), transparent 36%),
+    radial-gradient(circle at bottom right, rgba(212, 175, 55, 0.2), transparent 40%),
+    linear-gradient(135deg, #172b4d 0%, #0f172a 42%, #111827 100%);
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+
+  gap: 10px;
+  padding: 6px 14px;
+
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* =========================
+   BOARD AREA
+========================= */
+.board-area {
+  min-width: 0;
+
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px;
 }
 
 /* =========================
    FRAME
- ======================== */
+========================= */
 .premium-board-frame {
-  padding: 18px;
-  border-radius: 28px;
-  background: #e5e7eb;
+  width: calc(100vw - 340px);
+  height: calc(100vw - 340px);
+
+  max-width: 1120px;
+  max-height: 1120px;
+
+  max-height: 97vh;
+  max-width: 97vh;
+
+  padding: 10px;
+
+  border-radius: 34px;
+
+  background: linear-gradient(145deg, #f8fafc, #d7dee8);
+
   border: 3px solid #d4af37;
+
   box-shadow:
-    0 30px 90px rgba(0, 0, 0, 0.6),
-    0 0 28px rgba(212, 175, 55, 0.5);
+    0 38px 100px rgba(0, 0, 0, 0.68),
+    0 0 38px rgba(212, 175, 55, 0.42);
+
+  box-sizing: border-box;
 }
 
 /* =========================
    BOARD
 ========================= */
 .premium-ludo-board {
-  width: min(92vw, 720px);
-  height: min(92vw, 720px);
+  width: 100%;
+  height: 100%;
+
   display: grid;
+
   grid-template-columns: repeat(15, 1fr);
   grid-template-rows: repeat(15, 1fr);
-  gap: 2px; /* weniger Grid sichtbar */
-  background: #e5e7eb;
-  border-radius: 18px;
+
+  gap: 1px;
+
+  background: #d8dee8;
+
+  border-radius: 24px;
   overflow: hidden;
 }
 
+/* =========================
+   CELLS
+========================= */
 .cell {
   position: relative;
+
   display: flex;
   align-items: center;
   justify-content: center;
+
+  border-radius: 0;
 }
 
 /* =========================
-   BASE CLEAN (ECHTES LUDO)
+   BASES
 ========================= */
 .red-base,
 .green-base,
 .yellow-base,
 .blue-base {
-  background: transparent;
   position: relative;
 }
 
-/* große Fläche überdecken */
-.red-base::after,
-.green-base::after,
-.yellow-base::after,
-.blue-base::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  border-radius: 12px;
-  box-shadow: inset 0 0 40px rgba(0,0,0,0.25);
+.red-base {
+  background: linear-gradient(145deg, #8b1111, #5f0808);
 }
 
-/* Farben */
-.red-base::after { background: #7f1d1d; }
-.green-base::after { background: #064e3b; }
-.yellow-base::after { background: #facc15; }
-.blue-base::after { background: #1e3a8a; }
+.green-base {
+  background: linear-gradient(145deg, #047857, #064e3b);
+}
+
+.yellow-base {
+  background: linear-gradient(145deg, #eab308, #b77905);
+}
+
+.blue-base {
+  background: linear-gradient(145deg, #1d4ed8, #172554);
+}
 
 /* =========================
-   PATH
+   BASE INNER STYLE
+========================= */
+.base::before {
+  content: "";
+
+  position: absolute;
+  inset: 18%;
+
+  border-radius: 18px;
+
+  background: rgba(255, 255, 255, 0.08);
+
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 18px rgba(0, 0, 0, 0.18);
+
+  z-index: 1;
+}
+
+/* =========================
+   PATHS
 ========================= */
 .blank {
-  background: #e5e7eb;
+  background: #eef2f7;
 }
 
 .path {
-  background: linear-gradient(145deg, #ffffff, #f1f5f9);
+  background: linear-gradient(145deg, #ffffff, #eef2f7);
+
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.05);
 }
 
 /* =========================
-   HOME (RUNDE FELDER)
+   HOME PATH
 ========================= */
 .red-home,
 .green-home,
 .yellow-home,
 .blue-home {
   border-radius: 999px;
+
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.35),
-    0 3px 8px rgba(15,23,42,0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 4px 10px rgba(15, 23, 42, 0.18);
+
+  z-index: 2;
 }
 
 .red-home {
-  background: linear-gradient(145deg, #ff6b6b, #ef4444);
+  background: linear-gradient(145deg, #fb7185, #ef4444);
 }
 
 .green-home {
-  background: linear-gradient(145deg, #6ee7a8, #22c55e);
+  background: linear-gradient(145deg, #86efac, #22c55e);
 }
 
 .yellow-home {
-  background: linear-gradient(145deg, #fde68a, #facc15);
+  background: linear-gradient(145deg, #fde047, #eab308);
 }
 
 .blue-home {
@@ -117,49 +185,102 @@
 }
 
 /* =========================
-   CENTER (CLEAN)
+   CENTER
 ========================= */
 .center {
-  background: radial-gradient(circle, #ffffff, #e2e8f0);
-  border-radius: 14px;
+  background: radial-gradient(circle, #ffffff, #dbeafe);
+
   box-shadow:
-    inset 0 0 0 2px rgba(15,23,42,0.06),
-    0 8px 18px rgba(15,23,42,0.08);
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 6px 16px rgba(15, 23, 42, 0.1);
 }
 
 .crown {
-  font-size: 22px;
-  color: #3b82f6;
-  opacity: 0.8;
+  position: relative;
+  z-index: 5;
+
+  font-size: clamp(18px, 2vw, 36px);
+
+  color: #2563eb;
+
+  filter: drop-shadow(0 4px 8px rgba(37, 99, 235, 0.35));
 }
 
 /* =========================
    START FIELD
 ========================= */
-.start-field {
-  width: 65%;
-  height: 65%;
+.start-field::after {
+  content: "";
+
+  width: 66%;
+  height: 66%;
+
   border-radius: 50%;
+
+  background: #ffffff;
+
+  border: 3px solid #111827;
+
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  position: absolute;
+
+  z-index: 3;
+}
+
+/* =========================
+   STAR
+========================= */
+.ludo-star {
+  width: 62%;
+  height: 62%;
+
+  border-radius: 50%;
+
   background: white;
-  border: 3px solid #0f172a;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+
+  border: 3px solid #111827;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  position: relative;
+  z-index: 6;
+
+  font-size: clamp(12px, 1.2vw, 18px);
+
+  font-weight: 900;
+
+  color: #0f172a;
+
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 /* =========================
    TOKENS
 ========================= */
 .ludo-token {
-  width: 70%;
-  height: 70%;
+  width: 80%;
+  height: 80%;
+
   border-radius: 50%;
   overflow: hidden;
-  border: 2px solid white;
+
+  border: 2px solid #ffffff;
+
   box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.35),
-    0 0 10px rgba(255,255,255,0.25);
-  transition: 0.2s;
+    0 8px 16px rgba(0, 0, 0, 0.38),
+    0 0 12px rgba(255, 255, 255, 0.3);
+
+  transition: 0.2s ease;
+
   position: relative;
-  z-index: 2; /* wichtig wegen overlay */
+  z-index: 7;
 }
 
 .ludo-token:hover {
@@ -173,89 +294,286 @@
 }
 
 /* =========================
-   HUD
-========================= 
-.bottom-hud {
-  margin-top: 14px;
-  background: #e5e7eb;
+   SIDE HUD
+========================= */
+.side-hud {
+  height: calc(100vh - 12px);
+
+  background: rgba(15, 23, 42, 0.8);
+
+  border: 1px solid rgba(148, 163, 184, 0.26);
+
+  border-radius: 28px;
+
   padding: 18px;
-  border-radius: 18px;
+
+  box-sizing: border-box;
+
+  backdrop-filter: blur(18px);
+
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.42);
+
+  color: #f8fafc;
+
   display: flex;
   flex-direction: column;
-  gap: 14px;
+
+  gap: 16px;
 }
 
+.hud-title span {
+  font-size: 12px;
+
+  letter-spacing: 0.2em;
+
+  text-transform: uppercase;
+
+  color: #94a3b8;
+}
+
+.hud-title h2 {
+  margin: 4px 0 0;
+
+  font-size: 30px;
+  line-height: 1;
+}
+
+/* =========================
+   CURRENT PLAYER
+========================= */
 .current-player {
-  text-align: center;
-  font-size: 20px;
-  font-weight: 800;
-  color: #111827;
+  padding: 18px;
+
+  border-radius: 20px;
+
+  background:
+    linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.12),
+      rgba(255, 255, 255, 0.04)
+    );
+
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.current-label {
+  font-size: 13px;
+  color: #94a3b8;
+
+  margin-bottom: 8px;
+}
+
+.current-name {
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.current-player.red .current-name {
+  color: #f87171;
+}
+
+.current-player.green .current-name {
+  color: #4ade80;
+}
+
+.current-player.yellow .current-name {
+  color: #fde047;
+}
+
+.current-player.blue .current-name {
+  color: #60a5fa;
 }
 
 /* =========================
    DICE
 ========================= */
 .dice-section {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 18px;
+  display: grid;
+  gap: 10px;
 }
 
 .dice-display {
-  font-size: 28px;
-  font-weight: bold;
-  color: #111827;
+  height: 96px;
+
+  border-radius: 22px;
+
+  background:
+    linear-gradient(145deg, #ffffff, #e5e7eb);
+
+  color: #0f172a;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 18px;
+
+  font-size: 42px;
+  font-weight: 900;
+
+  box-shadow:
+    inset 0 -8px 18px rgba(15, 23, 42, 0.12);
 }
 
 .dice-button {
-  padding: 12px 22px;
+  padding: 15px 20px;
+
   border: none;
-  border-radius: 14px;
-  background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+
+  border-radius: 18px;
+
+  background:
+    linear-gradient(145deg, #3b82f6, #1d4ed8);
+
   color: white;
-  font-weight: bold;
+
+  font-size: 16px;
+  font-weight: 900;
+
   cursor: pointer;
-  transition: 0.2s;
+
+  transition: 0.2s ease;
+
+  box-shadow:
+    0 14px 24px rgba(29, 78, 216, 0.35);
 }
 
 .dice-button:hover {
   transform: translateY(-2px);
+
+  box-shadow:
+    0 18px 30px rgba(29, 78, 216, 0.48);
 }
 
 /* =========================
    SCORE
 ========================= */
 .score-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+
+  gap: 10px;
+
+  overflow-y: auto;
+
+  padding-right: 2px;
+}
+
+.score-row::-webkit-scrollbar {
+  width: 5px;
+}
+
+.score-row::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.6);
+  border-radius: 999px;
 }
 
 .score-card {
   display: flex;
   align-items: center;
+
   gap: 10px;
+
   padding: 10px;
-  border-radius: 16px;
-  background: white;
+
+  border-radius: 18px;
+
+  background: rgba(255, 255, 255, 0.08);
+
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .score-card img {
   width: 52px;
   height: 52px;
+
   border-radius: 50%;
+
   object-fit: cover;
+
+  border: 2px solid rgba(255, 255, 255, 0.75);
 }
 
 .score-info {
   display: flex;
   flex-direction: column;
+
+  gap: 2px;
+
   font-size: 13px;
-  color: #111827;
+
+  color: #cbd5e1;
 }
 
-.score-card.red { border-left: 5px solid #ef4444; }
-.score-card.green { border-left: 5px solid #22c55e; }
-.score-card.yellow { border-left: 5px solid #facc15; }
-.score-card.blue { border-left: 5px solid #3b82f6; }
+.score-info strong {
+  color: #ffffff;
+  font-size: 16px;
+}
+
+.score-card.red {
+  border-left: 5px solid #ef4444;
+}
+
+.score-card.green {
+  border-left: 5px solid #22c55e;
+}
+
+.score-card.yellow {
+  border-left: 5px solid #facc15;
+}
+
+.score-card.blue {
+  border-left: 5px solid #3b82f6;
+}
+
+/* =========================
+   RESPONSIVE
+========================= */
+@media (max-width: 1200px) {
+  .game-board-page {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+
+  .premium-board-frame {
+    width: min(94vw, 820px);
+    height: min(94vw, 820px);
+  }
+
+  .side-hud {
+    height: auto;
+  }
+
+  .score-row {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 620px) {
+  .game-board-page {
+    padding: 10px;
+  }
+
+  .premium-board-frame {
+    width: 96vw;
+    height: 96vw;
+
+    padding: 8px;
+
+    border-radius: 22px;
+  }
+
+  .premium-ludo-board {
+    border-radius: 16px;
+  }
+
+  .side-hud {
+    border-radius: 22px;
+    padding: 16px;
+  }
+
+  .score-row {
+    grid-template-columns: 1fr;
+  }
+}
