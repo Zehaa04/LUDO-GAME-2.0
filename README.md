@@ -171,8 +171,9 @@ npm run test:seed
 
 ## GitLab CI Pipeline
 A GitLab pipeline is included in `.gitlab-ci.yml` with these stages:
+- `validate`: Compose validation (`docker compose config`) + Prisma schema validation for both schemas
+- `build`: Docker image build checks for backend and frontend
 - `smoke`: full Docker smoke + auth boundary (`scripts/smoke.sh`)
-- `validate`: Prisma schema validation for both schemas
 - `seed`: migration + seed repeatability check
 - `backend`: Jest/Supertest backend contract tests
 
@@ -180,8 +181,11 @@ The pipeline runs automatically on push and merge request updates.
 
 ### Run the same checks locally (same order)
 ```
-npm run test:smoke
+docker compose config
 npm run test:prisma:validate
+docker build -t ludo-backend ./backend
+docker build -t ludo-frontend ./frontend
+npm run test:smoke
 npm run test:seed
 npm run test:backend
 ```
