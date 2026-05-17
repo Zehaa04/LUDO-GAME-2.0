@@ -3,6 +3,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.smoke.yml)
+STACK_NETWORK="${COMPOSE_PROJECT_NAME:-ludo-game-isep01}_default"
+
+function net_curl() {
+  docker run --rm --network "$STACK_NETWORK" curlimages/curl:8.8.0 "$@"
+}
 
 function wait_http() {
   local url="$1"
@@ -12,7 +18,7 @@ function wait_http() {
 
   echo "[smoke] waiting for $name: $url"
   for _ in $(seq 1 "$retries"); do
-    if curl -fsS "$url" >/dev/null 2>&1; then
+    if net_curl -fsS "$url" >/dev/null 2>&1; then
       echo "[smoke] $name is up"
       return 0
     fi
@@ -25,30 +31,30 @@ function wait_http() {
 
 function dump_docker_debug() {
   echo "[smoke] docker compose ps"
-  docker compose -f docker-compose.yml -f docker-compose.smoke.yml ps || true
+  docker compose "${COMPOSE_FILES[@]}" ps || true
   echo "[smoke] docker compose logs (backend)"
-  docker compose -f docker-compose.yml -f docker-compose.smoke.yml logs --no-color --tail=200 backend || true
+  docker compose "${COMPOSE_FILES[@]}" logs --no-color --tail=200 backend || true
   echo "[smoke] docker compose logs (keycloak)"
-  docker compose -f docker-compose.yml -f docker-compose.smoke.yml logs --no-color --tail=120 keycloak || true
+  docker compose "${COMPOSE_FILES[@]}" logs --no-color --tail=120 keycloak || true
 }
 
 echo "[smoke] starting docker compose stack (smoke overrides: no bind mounts)"
-docker compose -f docker-compose.yml -f docker-compose.smoke.yml down --remove-orphans -v >/dev/null 2>&1 || true
-docker compose -f docker-compose.yml -f docker-compose.smoke.yml up -d --build
+docker compose "${COMPOSE_FILES[@]}" down --remove-orphans -v >/dev/null 2>&1 || true
+docker compose "${COMPOSE_FILES[@]}" up -d --build
 
-wait_http "http://localhost:8080/realms/isep-01" "keycloak" 180 2 || { dump_docker_debug; exit 1; }
-wait_http "http://localhost:3000/health" "backend" || { dump_docker_debug; exit 1; }
-wait_http "http://localhost:5173" "frontend" || { dump_docker_debug; exit 1; }
+wait_http "http://keycloak:8080/realms/isep-01" "keycloak" 180 2 || { dump_docker_debug; exit 1; }
+wait_http "http://backend:3000/health" "backend" || { dump_docker_debug; exit 1; }
+wait_http "http://frontend:5173" "frontend" || { dump_docker_debug; exit 1; }
 
 echo "[smoke] backend /protected without token should be 401"
-status="$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:3000/protected || true)"
+status="$(net_curl -sS -o /dev/null -w '%{http_code}' http://backend:3000/protected || true)"
 if [[ "$status" != "401" ]]; then
   echo "[smoke] ERROR: expected 401, got $status" >&2
   exit 1
 fi
 
 echo "[smoke] obtaining Keycloak token for testuser"
-token_resp="$(curl -sS -X POST 'http://localhost:8080/realms/isep-01/protocol/openid-connect/token' \
+token_resp="$(net_curl -sS -X POST 'http://keycloak:8080/realms/isep-01/protocol/openid-connect/token' \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   --data-urlencode 'grant_type=password' \
   --data-urlencode 'client_id=backend' \
@@ -74,9 +80,9 @@ if [[ -z "$access_token" ]]; then
 fi
 
 echo "[smoke] backend /protected with token should be 200"
-status="$(curl -sS -o /dev/null -w '%{http_code}' \
+status="$(net_curl -sS -o /dev/null -w '%{http_code}' \
   -H "Authorization: Bearer $access_token" \
-  http://localhost:3000/protected || true)"
+  http://backend:3000/protected || true)"
 if [[ "$status" != "200" ]]; then
   echo "[smoke] ERROR: expected 200, got $status" >&2
   exit 1
