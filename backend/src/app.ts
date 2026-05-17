@@ -25,13 +25,25 @@ export function createApp() {
     res.json({ status: "ok", service: "ludo-backend" });
   });
 
-  app.get("/api/games", async (_req, res) => {
-    const games = await gameService.getAllGames();
+  app.get("/api/games", async (req, res) => {
+    const level = req.query.level ? parseInt(req.query.level as string) : undefined;
+
+    if (level !== undefined && ![0, 1, 2, 3, 4].includes(level)) {
+      return res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
+    }
+
+    const games = await gameService.getAllGames(level);
     res.json(games);
   });
 
-  app.post("/api/games", async (_req, res) => {
-    const game = await gameService.createGame();
+  app.post("/api/games", async (req, res) => {
+    const level = req.body.level !== undefined ? req.body.level : 0;
+
+    if (![0, 1, 2, 3, 4].includes(level)) {
+      return res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
+    }
+
+    const game = await gameService.createGame(level);
     res.status(201).json(game);
   });
 
