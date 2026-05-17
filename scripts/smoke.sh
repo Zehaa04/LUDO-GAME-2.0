@@ -36,7 +36,7 @@ echo "[smoke] starting docker compose stack (smoke overrides: no bind mounts)"
 docker compose -f docker-compose.yml -f docker-compose.smoke.yml down --remove-orphans -v >/dev/null 2>&1 || true
 docker compose -f docker-compose.yml -f docker-compose.smoke.yml up -d --build
 
-wait_http "http://localhost:8080/realms/master" "keycloak" || { dump_docker_debug; exit 1; }
+wait_http "http://localhost:8080/realms/isep-01" "keycloak" 180 2 || { dump_docker_debug; exit 1; }
 wait_http "http://localhost:3000/health" "backend" || { dump_docker_debug; exit 1; }
 wait_http "http://localhost:5173" "frontend" || { dump_docker_debug; exit 1; }
 
