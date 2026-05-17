@@ -11,8 +11,15 @@ if [[ -f backend/.env ]]; then
   set +a
 fi
 
-: "${DATABASE_URL:=postgresql://ludo:ludo@localhost:5433/ludo_main?schema=public}"
-: "${GAME_DATABASE_URL:=postgresql://ludo:ludo@localhost:5434/ludo_game?schema=public}"
+# In GitLab CI with docker:dind, localhost refers to the job container.
+# The published compose ports are reachable via the dind service host "docker".
+if [[ "${CI:-}" == "true" ]]; then
+  : "${DATABASE_URL:=postgresql://ludo:ludo@docker:5433/ludo_main?schema=public}"
+  : "${GAME_DATABASE_URL:=postgresql://ludo:ludo@docker:5434/ludo_game?schema=public}"
+else
+  : "${DATABASE_URL:=postgresql://ludo:ludo@localhost:5433/ludo_main?schema=public}"
+  : "${GAME_DATABASE_URL:=postgresql://ludo:ludo@localhost:5434/ludo_game?schema=public}"
+fi
 export DATABASE_URL
 export GAME_DATABASE_URL
 
