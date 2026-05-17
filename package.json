@@ -5,5 +5,13 @@
     "jwks-rsa": "^4.0.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
+  },
+  "scripts": {
+    "test:backend": "npm --prefix backend test",
+    "test:e2e": "docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm codeception",
+    "test:prisma:validate": "bash scripts/prisma_validate.sh",
+    "test:seed": "bash scripts/seed_repeatability.sh",
+    "test:smoke": "bash scripts/smoke.sh",
+    "test:today": "npm run test:backend && npm run test:prisma:validate"
   }
 }

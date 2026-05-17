@@ -1,13 +1,18 @@
 import { expressjwt as jwt } from "express-jwt";
 import jwksRsa from "jwks-rsa";
 
-const issuer = `${process.env.KEYCLOAK_URL}/realms/${process.env.KEYCLOAK_REALM}`;
+const realm = process.env.KEYCLOAK_REALM || "isep-01";
+const issuer =
+  process.env.KEYCLOAK_ISSUER || `${process.env.KEYCLOAK_URL}/realms/${realm}`;
+const jwksUri =
+  process.env.KEYCLOAK_JWKS_URI ||
+  `http://ludo-keycloak:8080/realms/${realm}/protocol/openid-connect/certs`;
 
 export const checkJwt = jwt({
   secret: jwksRsa.expressJwtSecret({
     cache: true,
     rateLimit: true,
-    jwksUri: "http://ludo-keycloak:8080/realms/isep-01/protocol/openid-connect/certs",
+    jwksUri,
   }),
   issuer,
   algorithms: ["RS256"],

@@ -1,0 +1,56 @@
+variables:
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  DOCKER_DRIVER: overlay2
+
+stages:
+  - validate
+  - build
+  - smoke
+  - seed
+  - backend
+
+default:
+  image: docker:27.1.2-cli
+  services:
+    - docker:27.1.2-dind
+  before_script:
+    - apk add --no-cache bash curl python3 nodejs npm docker-cli-compose
+
+smoke_stack_auth:
+  stage: smoke
+  script:
+    - bash scripts/smoke.sh
+  after_script:
+    - docker compose -f docker-compose.yml -f docker-compose.smoke.yml down -v --remove-orphans || true
+
+validate_compose:
+  stage: validate
+  script:
+    - docker compose config
+
+prisma_validate:
+  stage: validate
+  script:
+    - npm --prefix backend ci
+    - bash scripts/prisma_validate.sh
+
+build_images:
+  stage: build
+  script:
+    - docker build -t ludo-backend ./backend
+    - docker build -t ludo-frontend ./frontend
+
+seed_repeatability:
+  stage: seed
+  script:
+    - npm --prefix backend ci
+    - bash scripts/seed_repeatability.sh
+  after_script:
+    - docker compose down -v --remove-orphans || true
+
+backend_contract_tests:
+  stage: backend
+  script:
+    - npm --prefix backend ci
+    - npm run test:backend
