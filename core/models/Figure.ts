@@ -1,13 +1,19 @@
-class Figure {
-    id: number;
-    color: string;
-    position: number;
-    state: 'home' | 'field' | 'finish';
+import { PlayerColor } from "./player";
 
-    constructor(id: number, color: string) {
+export enum FigureState {
+    Home = 'home',
+    Field = 'field',
+    Finish = 'finish',
+}
+
+export class Figure {
+    id: number;
+    color: PlayerColor;
+    state: FigureState;
+
+    constructor(id: number, color: PlayerColor) {
         this.id = id;
         this.color = color;
-        this.position = 0;
-        this.state = 'home';
+        this.state = FigureState.Home;
     }
 }
