@@ -63,11 +63,15 @@ Adapters implement the ports:
 ```
 ludo-game-isep01/
 │
-├── docs/
-├── core/
 ├── backend/
+├── core/
+├── dice-service/
+├── docs/
 ├── frontend/
+├── keycloak/
 ├── mobile/
+├── scripts/
+├── tests/
 └── README.md
 ```
 
@@ -101,6 +105,7 @@ docker compose up --build -d
 ### Access services
 - Frontend: http://localhost:5173
 - Backend health: http://localhost:3000/health
+- Dice Microservice: http://localhost:3005
 - Keycloak: http://localhost:8080 (credentials - admin/admin)
 - Postgres: `docker compose exec db psql -U ludo -d ludo`
 
@@ -207,6 +212,14 @@ The Backend provides a REST API for game management. Base URL: `http://localhost
 | **GET** | `/api/games` | Get all active games | None | `Array<GameState>` |
 | **POST** | `/api/games` | Create a new game | None | `GameState` (201 Created) |
 | **GET** | `/api/games/:id` | Get specific game data | None | `GameState` or 404 |
+
+### Dice Microservice API (Port 3005)
+The isolated Dice utility is exposed independently as an internal microservice.
+
+| Method | Endpoint | Description | Request Body | Response |
+|--------|----------|-------------|--------------|----------|
+| **GET** | `/health` | Service health check | None | `{ "status": "ok", "service": "dice-microservice" }` |
+| **GET** | `/api/v1/dice/roll` | Roll a random 1-6 dice | None | `{ "value": 4 }` |
 
 ### Data Models (Shared)
 The system uses a shared `GameState` interface defined in `/core/game.types.ts`. 
