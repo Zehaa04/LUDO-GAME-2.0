@@ -207,58 +207,41 @@
 }
 
 /* =========================
-   START FIELD
-========================= */
-.start-field::after {
-  content: "";
-
-  width: 66%;
-  height: 66%;
-
-  border-radius: 50%;
-
-  background: #ffffff;
-
-  border: 3px solid #111827;
-
-  box-shadow:
-    0 4px 10px rgba(0, 0, 0, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-
-  position: absolute;
-
-  z-index: 3;
-}
-
-/* =========================
    STAR
 ========================= */
 .ludo-star {
-  width: 62%;
-  height: 62%;
-
-  border-radius: 50%;
-
-  background: white;
-
-  border: 3px solid #111827;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
   position: relative;
   z-index: 6;
 
-  font-size: clamp(12px, 1.2vw, 18px);
-
+  font-size: clamp(18px, 1.8vw, 28px);
   font-weight: 900;
 
-  color: #0f172a;
+  color: #cbd5e1;
 
-  box-shadow:
-    0 4px 10px rgba(0, 0, 0, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  text-shadow:
+    0 2px 4px rgba(15, 23, 42, 0.35);
+}
+
+/* =========================
+   ARROWS
+========================= */
+.ludo-arrow {
+  position: relative;
+  z-index: 6;
+
+  font-size: clamp(18px, 1.8vw, 28px);
+  font-weight: 900;
+}
+
+/* LEFT BLUE */
+.cell:has(.ludo-arrow) .ludo-arrow {
+  text-shadow:
+    0 2px 4px rgba(15, 23, 42, 0.2);
+}
+
+/* Specific arrow colors */
+.cell .ludo-arrow {
+  color: rgba(15, 23, 42, 0.3);
 }
 
 /* =========================
@@ -319,16 +302,6 @@
   flex-direction: column;
 
   gap: 16px;
-}
-
-.hud-title span {
-  font-size: 12px;
-
-  letter-spacing: 0.2em;
-
-  text-transform: uppercase;
-
-  color: #94a3b8;
 }
 
 .hud-title h2 {
@@ -459,15 +432,6 @@
   padding-right: 2px;
 }
 
-.score-row::-webkit-scrollbar {
-  width: 5px;
-}
-
-.score-row::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.6);
-  border-radius: 999px;
-}
-
 .score-card {
   display: flex;
   align-items: center;
@@ -527,53 +491,64 @@
 }
 
 /* =========================
-   RESPONSIVE
+   FINISH CENTER
 ========================= */
-@media (max-width: 1200px) {
-  .game-board-page {
-    grid-template-columns: 1fr;
-    overflow: auto;
-  }
 
-  .premium-board-frame {
-    width: min(94vw, 820px);
-    height: min(94vw, 820px);
-  }
-
-  .side-hud {
-    height: auto;
-  }
-
-  .score-row {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-  }
+.finish-cell {
+  z-index: 50;
+  overflow: visible;
 }
 
-@media (max-width: 620px) {
-  .game-board-page {
-    padding: 10px;
-  }
+.finish-square {
+  position: absolute;
+  width: 300%;
+  height: 300%;
+  left: -100%;
+  top: -100%;
 
-  .premium-board-frame {
-    width: 96vw;
-    height: 96vw;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: none;
 
-    padding: 8px;
+  background: white;
+  border: 2px solid rgba(15, 23, 42, 0.18);
+}
 
-    border-radius: 22px;
-  }
+.finish-part {
+  position: absolute;
+  inset: 0;
+}
 
-  .premium-ludo-board {
-    border-radius: 16px;
-  }
+.finish-yellow {
+  background: #facc15;
+  clip-path: polygon(0 0, 100% 0, 50% 50%);
+}
 
-  .side-hud {
-    border-radius: 22px;
-    padding: 16px;
-  }
+.finish-green {
+  background: #16a34a;
+  clip-path: polygon(100% 0, 100% 100%, 50% 50%);
+}
 
-  .score-row {
-    grid-template-columns: 1fr;
-  }
+.finish-red {
+  background: #ef4444;
+  clip-path: polygon(0 100%, 100% 100%, 50% 50%);
+}
+
+.finish-blue {
+  background: #3b82f6;
+  clip-path: polygon(0 0, 0 100%, 50% 50%);
+}
+
+.crown {
+  position: absolute;
+  z-index: 120;
+
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+
+  font-size: clamp(18px, 2vw, 34px);
+  color: white;
+
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.65);
 }

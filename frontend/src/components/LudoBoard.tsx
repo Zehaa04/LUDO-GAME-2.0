@@ -38,39 +38,44 @@ export default function LudoBoard() {
     setGame(updatedGame);
   };
 
-  const startFields = new Set(["6-1", "1-8", "8-13", "13-6"]);
-
   const stars = new Set([
-    "0-6",
-    "1-8",
+    "2-6",
+    "6-12",
+    "8-2",
+    "12-8",
     "6-1",
-    "8-0",
-    "6-13",
+    "1-8",
     "8-13",
     "13-6",
-    "14-8",
   ]);
 
+  const arrows: Record<string, { symbol: string; color: Color }> = {
+    "7-0": { symbol: "→", color: "blue" },
+    "0-7": { symbol: "↓", color: "yellow" },
+    "7-14": { symbol: "←", color: "green" },
+    "14-7": { symbol: "↑", color: "red" },
+  };
+
   const tokenMap: Record<string, Color> = {
-    "1-1": "red",
-    "1-4": "red",
-    "4-1": "red",
-    "4-4": "red",
+    "1-1": "blue",
+    "1-4": "blue",
+    "4-1": "blue",
+    "4-4": "blue",
 
-    "1-10": "green",
-    "1-13": "green",
-    "4-10": "green",
-    "4-13": "green",
+    "1-10": "yellow",
+    "1-13": "yellow",
+    "4-10": "yellow",
+    "4-13": "yellow",
 
-    "10-1": "yellow",
-    "10-4": "yellow",
-    "13-1": "yellow",
-    "13-4": "yellow",
+    "10-1": "red",
+    "10-4": "red",
+    "13-1": "red",
+    "13-4": "red",
 
-    "10-10": "blue",
-    "10-13": "blue",
-    "13-10": "blue",
-    "13-13": "blue",
+    "10-10": "green",
+    "10-13": "green",
+    "13-10": "green",
+    "13-13": "green",
   };
 
   const cells = Array.from({ length: 225 }, (_, i) => {
@@ -80,37 +85,54 @@ export default function LudoBoard() {
 
     let className = "cell";
 
-    const redBase = row < 6 && col < 6;
-    const greenBase = row < 6 && col > 8;
-    const yellowBase = row > 8 && col < 6;
-    const blueBase = row > 8 && col > 8;
+    const topLeftBase = row < 6 && col < 6;
+    const topRightBase = row < 6 && col > 8;
+    const bottomLeftBase = row > 8 && col < 6;
+    const bottomRightBase = row > 8 && col > 8;
 
     const verticalPath = col >= 6 && col <= 8 && (row < 6 || row > 8);
     const horizontalPath = row >= 6 && row <= 8 && (col < 6 || col > 8);
     const center = row >= 6 && row <= 8 && col >= 6 && col <= 8;
 
-    if (redBase) className += " base red-base";
-    else if (greenBase) className += " base green-base";
-    else if (yellowBase) className += " base yellow-base";
-    else if (blueBase) className += " base blue-base";
+    if (topLeftBase) className += " base blue-base";
+    else if (topRightBase) className += " base yellow-base";
+    else if (bottomLeftBase) className += " base red-base";
+    else if (bottomRightBase) className += " base green-base";
     else if (center) className += " center";
     else if (verticalPath || horizontalPath) className += " path";
     else className += " blank";
 
-    if (row === 7 && col >= 2 && col <= 5) className += " red-home";
-    if (col === 7 && row >= 2 && row <= 5) className += " green-home";
-    if (row === 7 && col >= 9 && col <= 12) className += " yellow-home";
-    if (col === 7 && row >= 9 && row <= 12) className += " blue-home";
+    if (row === 7 && col >= 1 && col <= 5) className += " blue-home";
+    if (col === 7 && row >= 1 && row <= 5) className += " yellow-home";
+    if (row === 7 && col >= 9 && col <= 13) className += " green-home";
+    if (col === 7 && row >= 9 && row <= 13) className += " red-home";
 
-    if (startFields.has(key)) className += " start-field";
+    if (row === 7 && col === 7) className += " finish-cell";
 
     const tokenColor = tokenMap[key];
+    const arrow = arrows[key];
 
     return (
       <div key={key} className={className}>
         {stars.has(key) && <Star />}
+
+        {arrow && (
+          <span className={`ludo-arrow arrow-${arrow.color}`}>
+            {arrow.symbol}
+          </span>
+        )}
+
         {tokenColor && <Token color={tokenColor} />}
-        {row === 7 && col === 7 && <span className="crown">♕</span>}
+
+        {row === 7 && col === 7 && (
+          <div className="finish-square">
+            <div className="finish-part finish-yellow"></div>
+            <div className="finish-part finish-green"></div>
+            <div className="finish-part finish-red"></div>
+            <div className="finish-part finish-blue"></div>
+            <span className="crown">♕</span>
+          </div>
+        )}
       </div>
     );
   });
