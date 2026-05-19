@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "LUDO – Hof University",
+    "slug": "ludo-isep01",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "ludo",
+    "splash": { "backgroundColor": "#0d0e1a" },
+    "ios": { 
+      "supportsTablet": false, 
+      "bundleIdentifier": "de.hof-university.ludo" 
+    },
+    "android": { 
+      "package": "de.hof_university.ludo", 
+      "adaptiveIcon": { "backgroundColor": "#0d0e1a" } 
+    }
+  }
+}
