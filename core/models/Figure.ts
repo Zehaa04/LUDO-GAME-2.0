@@ -1,10 +1,4 @@
-import { PlayerColor } from "./player";
-
-export enum FigureState {
-    Home = 'home',
-    Field = 'field',
-    Finish = 'finish',
-}
+import { PlayerColor, FigureState } from "./types";
 
 export class Figure {
     id: number;

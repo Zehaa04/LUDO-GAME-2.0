@@ -1,14 +1,5 @@
 import { Figure } from "./Figure";
-import { PlayerColor } from "./player";
-
-export enum TileType {
-    Home = 'home',
-    Track = 'track',
-    Safe = 'safe',
-    Column = 'column',
-    Finish = 'finish',
-}
-
+import { PlayerColor, TileType } from "./types";
 
 export class Tile {
     id : string;

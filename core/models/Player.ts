@@ -1,11 +1,5 @@
 import { Figure } from "./Figure";
-
-export enum PlayerColor {
-    Red = 'red',
-    Blue = 'blue',
-    Green = 'green',
-    Yellow = 'yellow',
-}
+import { PlayerColor } from "./types";
 
 export class Player {
     isAI: boolean;
