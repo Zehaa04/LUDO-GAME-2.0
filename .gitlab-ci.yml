@@ -9,6 +9,8 @@ stages:
   - smoke
   - seed
   - backend
+  - frontend
+  - e2e
 
 default:
   image: docker:27.1.2-cli
@@ -28,6 +30,11 @@ validate_compose:
   stage: validate
   script:
     - docker compose config
+
+docs_consistency:
+  stage: validate
+  script:
+    - npm run test:docs
 
 prisma_validate:
   stage: validate
@@ -54,3 +61,18 @@ backend_contract_tests:
   script:
     - npm --prefix backend ci
     - npm run test:backend
+
+frontend_ui_tests:
+  stage: frontend
+  script:
+    - npm --prefix frontend ci
+    - npm run test:frontend
+
+e2e_codeception:
+  stage: e2e
+  when: manual
+  allow_failure: true
+  script:
+    - npm run test:e2e
+  after_script:
+    - docker compose -f docker-compose.yml -f docker-compose.test.yml down -v --remove-orphans || true

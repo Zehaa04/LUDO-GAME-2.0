@@ -105,9 +105,9 @@ docker compose up --build -d
 ### Access services
 - Frontend: http://localhost:5173
 - Backend health: http://localhost:3000/health
-- Dice Microservice: http://localhost:3005
 - Keycloak: http://localhost:8080 (credentials - admin/admin)
-- Postgres: `docker compose exec db psql -U ludo -d ludo`
+- Postgres (main DB): `docker compose exec db-main psql -U ludo -d ludo_main`
+- Postgres (game DB): `docker compose exec db-game psql -U ludo -d ludo_game`
 
 ### Stop the stack
 ```
@@ -119,8 +119,9 @@ docker compose down -v
 ```
 
 Notes:
-- Postgres data is stored in the `db_data` Docker volume.
+- Postgres data is stored in the `db_main_data` and `db_game_data` Docker volumes.
 - If a port is already in use, edit the `ports` section in `docker-compose.yml`.
+- The `dice-service` exists in the repository but is not part of the default Docker Compose stack yet.
 
 ## E2E Tests (Codeception)
 The minimal E2E setup uses Codeception + Selenium in Docker.
@@ -132,8 +133,9 @@ docker compose up --build -d
 
 Run the E2E tests:
 ```
-docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm codeception
+docker compose -f docker-compose.yml -f docker-compose.test.yml run --build --rm codeception
 ```
+Current marker text used by E2E checks: `Ludo Login`.
 
 Stop everything:
 ```
@@ -154,6 +156,22 @@ What it checks right now:
 - `/health` responds with `status: ok`
 - `/api/games` supports list/create/get + 404
 - `/protected` returns 401 without a token (auth boundary sanity; no Keycloak login automation yet)
+
+## Frontend Unit Tests (Vitest + React Testing Library)
+These tests cover the login page reachability flow:
+- success path navigates to `/lobby`
+- failure path shows error feedback and blocks navigation
+
+Run:
+```
+npm run test:frontend
+```
+
+## Documentation / CI Consistency Check
+Run the documentation consistency check (README vs compose/services/scripts/CI/E2E marker):
+```
+npm run test:docs
+```
 
 ## Automated Smoke Tests (Docker + Auth)
 Run a full stack wiring check (compose up, wait for services, Keycloak token, backend auth boundary):
@@ -176,23 +194,27 @@ npm run test:seed
 
 ## GitLab CI Pipeline
 A GitLab pipeline is included in `.gitlab-ci.yml` with these stages:
-- `validate`: Compose validation (`docker compose config`) + Prisma schema validation for both schemas
+- `validate`: Compose validation (`docker compose config`) + docs consistency (`npm run test:docs`) + Prisma schema validation for both schemas
 - `build`: Docker image build checks for backend and frontend
 - `smoke`: full Docker smoke + auth boundary (`scripts/smoke.sh`)
 - `seed`: migration + seed repeatability check
 - `backend`: Jest/Supertest backend contract tests
+- `frontend`: Vitest/RTL frontend behavior checks
+- `e2e`: Codeception browser tests (manual + non-blocking while stabilizing)
 
 The pipeline runs automatically on push and merge request updates.
 
 ### Run the same checks locally (same order)
 ```
 docker compose config
+npm run test:docs
 npm run test:prisma:validate
 docker build -t ludo-backend ./backend
 docker build -t ludo-frontend ./frontend
 npm run test:smoke
 npm run test:seed
 npm run test:backend
+npm run test:frontend
 ```
 
 ### Manually trigger in GitLab
