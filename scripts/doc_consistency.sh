@@ -10,6 +10,11 @@ PACKAGE_FILE="$ROOT_DIR/package.json"
 
 failures=0
 
+if ! command -v rg >/dev/null 2>&1; then
+  echo "[doc-check] FAIL: required tool 'rg' (ripgrep) is not installed"
+  exit 1
+fi
+
 pass() {
   echo "[doc-check] PASS: $1"
 }

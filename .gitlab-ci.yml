@@ -17,7 +17,7 @@ default:
   services:
     - docker:27.1.2-dind
   before_script:
-    - apk add --no-cache bash curl python3 nodejs npm docker-cli-compose
+    - apk add --no-cache bash curl python3 nodejs npm docker-cli-compose ripgrep
 
 smoke_stack_auth:
   stage: smoke
