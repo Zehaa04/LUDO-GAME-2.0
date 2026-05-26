@@ -1,3 +1,6 @@
+import { createGameEvent } from "../events/createGameEvent";
+import { GameEventType } from "../events/GameEventType";
+
 export class GameService {
   constructor(private db: any) {}
 
@@ -19,7 +22,19 @@ export class GameService {
       level
     };
 
+    const gameStartedEvent = createGameEvent(
+      game.id,
+      GameEventType.GAME_STARTED,
+      {
+        level,
+        createdBy: "system"
+      }
+    );
+
+    console.log("EVENT CREATED:", gameStartedEvent);
+
     await this.db.saveGame(game);
+
     return game;
   }
 }
