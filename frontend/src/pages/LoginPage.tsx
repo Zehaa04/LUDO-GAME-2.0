@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { API_BASE_URL } from "../config";
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -9,7 +10,7 @@ function LoginPage() {
 
   const handleLogin = async () => {
     try {
-      const res = await fetch("http://localhost:3000/health");
+      const res = await fetch(`${API_BASE_URL}/health`);
       const data = await res.json();
 
       console.log("Backend Antwort:", data);

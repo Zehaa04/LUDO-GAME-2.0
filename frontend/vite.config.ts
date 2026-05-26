@@ -7,5 +7,10 @@ export default defineConfig({
     host: true,
     port: 5173,
     allowedHosts: ["frontend", "localhost", "127.0.0.1"]
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: "./src/test/setup.ts",
+    globals: true
   }
 });

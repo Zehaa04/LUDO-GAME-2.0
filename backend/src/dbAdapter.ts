@@ -2,6 +2,10 @@ import { GameState } from "../../core/game.types";
 
 let mockGames: Record<string, GameState> = {};
 
+export const __resetMockGames = () => {
+  mockGames = {};
+};
+
 export const dbAdapter = {
   getAllGames: async (level?: number): Promise<GameState[]> => {
     const games = Object.values(mockGames).filter(g => g.status === 'LOBBY');
