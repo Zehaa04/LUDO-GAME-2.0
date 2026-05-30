@@ -11,7 +11,7 @@ try {
 
 import { dbAdapter } from "./dbAdapter";
 import { checkJwt } from "./middleware/auth";
-import { GameService } from "./services/GameService";
+import { GameService } from "./application/services/GameService";
 
 export function createApp() {
   const app = express();
