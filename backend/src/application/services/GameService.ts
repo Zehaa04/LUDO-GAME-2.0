@@ -1,25 +1,29 @@
+import { randomUUID } from "crypto";
+import { IGameRepository } from "@core/src/ports/IGameRepository";
+import { GameState } from "@core/game.types";
+
 export class GameService {
-  constructor(private db: any) {}
+  constructor(private gameRepository: IGameRepository) {}
 
-  async getAllGames(level?: number) {
-    return this.db.getAllGames(level);
+  async getAllGames(level?: number, status: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE"): Promise<GameState[]> {
+    return this.gameRepository.getAllGamesByStatus(status, level);
   }
 
-  async getGameById(id: string) {
-    return this.db.getGameById(id);
+  async getGameById(id: string): Promise<GameState | null> {
+    return this.gameRepository.getGameById(id);
   }
 
-  async createGame(level: 0 | 1 | 2 | 3 | 4 = 0) {
-    const game = {
-      id: Math.random().toString(36).substring(7),
-      status: "LOBBY" as const,
+  async createGame(level: 0 | 1 | 2 | 3 | 4 = 0): Promise<GameState> {
+    const newGame: GameState = {
+      id: randomUUID(),
+      status: "LOBBY",
       players: [],
       pawnPositions: {},
       currentTurn: "RED",
-      level
+      level: level
     };
 
-    await this.db.saveGame(game);
-    return game;
+    await this.gameRepository.saveGame(newGame);
+    return newGame;
   }
 }
