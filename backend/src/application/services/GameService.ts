@@ -1,9 +1,9 @@
 import { randomUUID } from "crypto";
-import { IGameRepository } from "@core/src/ports/IGameRepository";
+import { IGameManagementRepository } from "../../ports/IGameManagementRepository";
 import { GameState } from "@core/game.types";
 
 export class GameService {
-  constructor(private gameRepository: IGameRepository) {}
+  constructor(private gameRepository: IGameManagementRepository) {}
 
   async getAllGames(level?: number, status: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE"): Promise<GameState[]> {
     return this.gameRepository.getAllGamesByStatus(status, level);

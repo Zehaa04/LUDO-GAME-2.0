@@ -2,9 +2,9 @@ import { PrismaClient as MainPrismaClient, GameStatus } from "@prisma/client-mai
 import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
 
 import { GameState } from "@core/game.types";
-import { IGameRepository } from "@core/src/ports/IGameRepository";
+import { IGameManagementRepository } from "../../../ports/IGameManagementRepository";
 
-export class PrismaGameRepository implements IGameRepository {
+export class GameManagementRepository implements IGameManagementRepository {
 
   constructor(
       private mainDb: MainPrismaClient,
@@ -35,7 +35,20 @@ export class PrismaGameRepository implements IGameRepository {
       }
     });
 
-    return games.map((g) => this.mapPrismaGameToGameState(g));
+    const gameIds = games.map((g) => g.id);
+    const snapshots = await this.gameDb.gameState.findMany({
+      where: { gameId: { in: gameIds } },
+      orderBy: [{ gameId: "asc" }, { serialNo: "desc" }],
+    });
+
+    const latestSnapshotMap = new Map<string, any>();
+    for (const snap of snapshots) {
+      if (!latestSnapshotMap.has(snap.gameId)) {
+        latestSnapshotMap.set(snap.gameId, snap.gameState);
+      }
+    }
+
+    return games.map((g) => this.mapPrismaGameToGameState(g, latestSnapshotMap.get(g.id)));
   }
 
   async getGameById(id: string): Promise<GameState | null> {
@@ -57,18 +70,7 @@ export class PrismaGameRepository implements IGameRepository {
       orderBy: { serialNo: "desc" },
     });
 
-    const baseGameState = this.mapPrismaGameToGameState(mainGame);
-
-    if (latestSnapshot && latestSnapshot.gameState) {
-      const snapshotData = latestSnapshot.gameState as any;
-      return {
-        ...baseGameState,
-        pawnPositions: snapshotData.pawnPositions || baseGameState.pawnPositions,
-        currentTurn: snapshotData.currentTurn || baseGameState.currentTurn
-      };
-    }
-
-    return baseGameState;
+    return this.mapPrismaGameToGameState(mainGame, latestSnapshot?.gameState);
   }
 
   async saveGame(game: GameState): Promise<void> {
@@ -93,29 +95,8 @@ export class PrismaGameRepository implements IGameRepository {
     });
   }
 
-  async saveGameState(gameId: string, serialNo: number, state: GameState): Promise<void> {
-    await this.gameDb.gameState.upsert({
-      where: {
-        gameId_serialNo: {
-          gameId,
-          serialNo
-        }
-      },
-      update: {
-        gameState: state as any
-      },
-      create: {
-        gameId,
-        serialNo,
-        gameState: state as any
-      }
-    });
-  }
-
-  private mapPrismaGameToGameState(gameRecord: any): GameState {
-    const players = gameRecord.players
-        ? gameRecord.players.map((pg: any) => pg.player.id)
-        : [];
+  private mapPrismaGameToGameState(gameRecord: any, latestSnapshotData?: any): GameState {
+    const players = gameRecord.players ? gameRecord.players.map((pg: any) => pg.player.id) : [];
 
     let domainStatus: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE";
     if (gameRecord.gameStatus === GameStatus.Completed) {
@@ -133,8 +114,8 @@ export class PrismaGameRepository implements IGameRepository {
       id: gameRecord.id,
       status: domainStatus,
       players: players,
-      pawnPositions: gameRecord.initialState || {},
-      currentTurn: "RED",
+      pawnPositions: latestSnapshotData?.pawnPositions || gameRecord.initialState || {},
+      currentTurn: latestSnapshotData?.currentTurn || "RED",
       level: cleanLevel
     };
   }
