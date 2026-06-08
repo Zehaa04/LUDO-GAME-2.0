@@ -12,7 +12,7 @@ export class Player {
         this.name = name;
         this.color = color;
         
-        this.figures = [new Figure(0, color), new Figure(1, color), new Figure(2, color), new Figure(3, color)];
+        this.figures = [new Figure(0, color, `${color}_BASE_0`), new Figure(1, color, `${color}_BASE_1`), new Figure(2, color, `${color}_BASE_2`), new Figure(3, color, `${color}_BASE_3`)]; //Edited by Smit - Added startingTileId parameter to Figure constructor to directly set the initial position of each figure based on the player's color
+
     }
-}
-    
+}    
