@@ -77,8 +77,6 @@ frontend_ui_tests:
 
 e2e_codeception:
   stage: e2e
-  when: manual
-  allow_failure: true
   script:
     - npm run test:e2e
   after_script:
