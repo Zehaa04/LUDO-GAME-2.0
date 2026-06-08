@@ -8,6 +8,7 @@ stages:
   - build
   - smoke
   - seed
+  - services
   - backend
   - frontend
   - e2e
@@ -55,6 +56,12 @@ seed_repeatability:
     - bash scripts/seed_repeatability.sh
   after_script:
     - docker compose down -v --remove-orphans || true
+
+dice_service_tests:
+  stage: services
+  script:
+    - npm --prefix dice-service ci
+    - npm run test:dice
 
 backend_contract_tests:
   stage: backend

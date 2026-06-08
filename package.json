@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test:backend": "npm --prefix backend test",
+    "test:dice": "npm --prefix dice-service test",
     "test:frontend": "npm --prefix frontend test",
     "test:docs": "bash scripts/doc_consistency.sh",
     "test:e2e": "docker compose -f docker-compose.yml -f docker-compose.test.yml run --build --rm codeception",

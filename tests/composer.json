@@ -1,8 +1,17 @@
 {
   "name": "ludo-game/codeception",
   "description": "Codeception E2E tests",
+  "require": {
+    "php": "^8.2"
+  },
   "require-dev": {
     "codeception/codeception": "^5.0",
     "codeception/module-webdriver": "^3.0"
+  },
+  "config": {
+    "platform": {
+      "php": "8.2.31"
+    },
+    "sort-packages": true
   }
 }
