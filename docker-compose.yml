@@ -10,6 +10,11 @@ services:
       - "5433:5432"
     volumes:
       - db_main_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ludo -d ludo_main"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
   db-game:
     image: postgres:15-alpine
     container_name: ludo-postgres-game
@@ -21,6 +26,11 @@ services:
       - "5434:5432"
     volumes:
       - db_game_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ludo -d ludo_game"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
   backend:
     build: ./backend
     container_name: ludo-backend
@@ -35,9 +45,12 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - db-main
-      - db-game
-      - keycloak
+      db-main:
+        condition: service_healthy
+      db-game:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
     volumes:
       - ./backend:/app
       - /app/node_modules

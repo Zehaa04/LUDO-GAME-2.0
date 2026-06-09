@@ -13,13 +13,13 @@ import { dbAdapter } from "./dbAdapter";
 import { checkJwt } from "./middleware/auth";
 import { GameService } from "./services/GameService";
 
-export function createApp() {
+export function createApp(db = dbAdapter) {
   const app = express();
 
   app.use(cors());
   app.use(express.json());
 
-  const gameService = new GameService(dbAdapter);
+  const gameService = new GameService(db);
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "ludo-backend" });

@@ -1,4 +1,4 @@
-class Figure {
+export class Figure {
     id: number;
     color: string;
     position: number;
