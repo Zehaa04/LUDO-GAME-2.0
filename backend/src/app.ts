@@ -9,17 +9,18 @@ try {
   // ignore
 }
 
-import { dbAdapter } from "./dbAdapter";
 import { checkJwt } from "./middleware/auth";
 import { GameService } from "./application/services/GameService";
 
-export function createApp() {
+interface AppDependencies {
+  gameService: GameService;
+}
+
+export function createApp({ gameService }: AppDependencies) {
   const app = express();
 
   app.use(cors());
   app.use(express.json());
-
-  const gameService = new GameService(dbAdapter);
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "ludo-backend" });
