@@ -1,4 +1,7 @@
 import request from "supertest";
+import type { GameState } from "../../core/game.types";
+
+const mockGames = new Map<string, GameState>();
 
 jest.mock("../src/middleware/auth", () => ({
   checkJwt: (req: any, res: any, next: any) => {
@@ -14,10 +17,23 @@ jest.mock("../src/middleware/auth", () => ({
   },
 }));
 
-import { createApp } from "../src/app";
+const { createApp } = require("../src/app");
 
 describe("Backend smoke / contract tests", () => {
-  const app = createApp();
+  const app = createApp({
+    getAllGames: async (level?: number) => {
+      const games = Array.from(mockGames.values()).filter(game => game.status === "LOBBY");
+      return level === undefined ? games : games.filter(game => game.level === level);
+    },
+    getGameById: async (id: string) => mockGames.get(id) || null,
+    saveGame: async (game: GameState) => {
+      mockGames.set(game.id, game);
+    }
+  });
+
+  beforeEach(() => {
+    mockGames.clear();
+  });
 
   it("GET /health returns ok status", async () => {
     const res = await request(app).get("/health");
