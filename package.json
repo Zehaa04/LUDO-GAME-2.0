@@ -8,7 +8,10 @@
   },
   "scripts": {
     "test:backend": "npm --prefix backend test",
-    "test:e2e": "docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm codeception",
+    "test:dice": "npm --prefix dice-service test",
+    "test:frontend": "npm --prefix frontend test",
+    "test:docs": "bash scripts/doc_consistency.sh",
+    "test:e2e": "docker compose -f docker-compose.yml -f docker-compose.test.yml run --build --rm codeception",
     "test:prisma:validate": "bash scripts/prisma_validate.sh",
     "test:seed": "bash scripts/seed_repeatability.sh",
     "test:smoke": "bash scripts/smoke.sh",

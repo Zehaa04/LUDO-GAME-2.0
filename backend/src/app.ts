@@ -9,27 +9,33 @@ try {
   // ignore
 }
 
-import { dbAdapter } from "./dbAdapter";
 import { checkJwt } from "./middleware/auth";
-import { GameService } from "./services/GameService";
+import { GameService } from "./application/services/GameService";
 
-export function createApp(db = dbAdapter) {
+interface AppDependencies {
+  gameService: GameService;
+}
+
+export function createApp({ gameService }: AppDependencies) {
   const app = express();
 
   app.use(cors());
   app.use(express.json());
-
-  const gameService = new GameService(db);
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "ludo-backend" });
   });
 
   app.get("/api/games", async (req, res) => {
-    const level = req.query.level ? parseInt(req.query.level as string) : undefined;
+    const rawLevel = req.query.level;
+    let level: number | undefined;
 
-    if (level !== undefined && ![0, 1, 2, 3, 4].includes(level)) {
-      return res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
+    if (rawLevel !== undefined) {
+      const parsedLevel = Number(rawLevel);
+      if (!Number.isInteger(parsedLevel) || ![0, 1, 2, 3, 4].includes(parsedLevel)) {
+        return res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
+      }
+      level = parsedLevel;
     }
 
     const games = await gameService.getAllGames(level);
@@ -37,13 +43,13 @@ export function createApp(db = dbAdapter) {
   });
 
   app.post("/api/games", async (req, res) => {
-    const level = req.body.level !== undefined ? req.body.level : 0;
+    const level = req.body.level !== undefined ? Number(req.body.level) : 0;
 
-    if (![0, 1, 2, 3, 4].includes(level)) {
+    if (!Number.isInteger(level) || ![0, 1, 2, 3, 4].includes(level)) {
       return res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
     }
 
-    const game = await gameService.createGame(level);
+    const game = await gameService.createGame(level as 0 | 1 | 2 | 3 | 4);
     res.status(201).json(game);
   });
 

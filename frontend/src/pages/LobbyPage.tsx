@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { API_BASE_URL } from "../config";
 
 type Game = {
   id: string;
@@ -15,7 +16,7 @@ function LobbyPage() {
     try {
       setLoading(true);
 
-      const res = await fetch("http://localhost:3000/api/games");
+      const res = await fetch(`${API_BASE_URL}/api/games`);
 
       if (!res.ok) {
         throw new Error("Games could not be loaded");
@@ -40,7 +41,7 @@ function LobbyPage() {
     try {
       setCreating(true);
 
-      const res = await fetch("http://localhost:3000/api/games", {
+      const res = await fetch(`${API_BASE_URL}/api/games`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

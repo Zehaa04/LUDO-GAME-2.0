@@ -1,14 +1,26 @@
 services:
+  frontend:
+    environment:
+      VITE_API_URL: http://backend:3000
+
   selenium:
     image: selenium/standalone-chrome:latest
     container_name: ludo-selenium
     shm_size: "2gb"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/4444'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 
   codeception:
     build:
       context: ./tests
     container_name: ludo-codeception
     depends_on:
-      - selenium
-      - frontend
+      selenium:
+        condition: service_healthy
+      frontend:
+        condition: service_started
     command: ["run", "-c", "codeception.yml"]
