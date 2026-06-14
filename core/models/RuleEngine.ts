@@ -45,6 +45,7 @@ export enum RejectionReason {
   CAPTURE_ON_SAFE_SPOT_BLOCKED   = "CAPTURE_ON_SAFE_SPOT_BLOCKED",
   TARGET_SHIELDED                = "TARGET_SHIELDED",
   EXCEEDS_HOME_COLUMN            = "EXCEEDS_HOME_COLUMN",
+  PIECE_ALREADY_FINISHED         = "PIECE_ALREADY_FINISHED",
 }
 
 // -----------------------------------------------------------------------
@@ -77,6 +78,11 @@ export class RuleEngine {
 
     // Position resolved via Board — never from Figure directly
     const fromCellId = figure.currentTileId;
+    const fromTile = context.board.getTile(figure.currentTileId);
+
+    if (fromTile?.type === TileType.Finish) {
+      return this.reject(RejectionReason.PIECE_ALREADY_FINISHED);
+    }
 
     // getFigurePosition returns null if figure is not found on any tile
     if (fromCellId === null) {
@@ -122,6 +128,11 @@ export class RuleEngine {
   ): ValidationResult {
 
     const fromCellId = figure.currentTileId;
+    const fromTile = context.board.getTile(figure.currentTileId);
+
+    if (fromTile?.type === TileType.Finish) {
+      return this.reject(RejectionReason.PIECE_ALREADY_FINISHED);
+    }
 
     if (fromCellId === null) {
       return this.reject(RejectionReason.RESTRICTED_PIECE_ALREADY_MOVED);
@@ -225,6 +236,25 @@ export class RuleEngine {
     context:    RuleContext,
   ): ValidationResult {
 
+    // Special case — piece exiting BASE landing on own entry tile
+    // Can always capture one enemy regardless of safe tile or occupant count
+    const fromTile = context.board.getTile(fromCellId);
+    const toTile   = context.board.getTile(toCellId);
+
+    if (fromTile?.type === TileType.Home && toTile?.type === TileType.Safe) {
+      const target = occupants.find(o => o.color !== figure.color);
+      if (target) {
+        if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
+        return {
+          valid:           true,
+          grantsExtraRoll: true,
+          capturedFigure:  target,
+          restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
+        };
+      }
+    }
+
+    // Central Logic
     const isSafe      = context.board.getTile(toCellId)?.type === TileType.Safe;
     const bothEnabled = this.friendlyFire && this.noSafeSpace;
     const onlyNSS     = this.noSafeSpace  && !this.friendlyFire;
@@ -339,6 +369,7 @@ export class RuleEngine {
     if (occupants.length < 2) return false;
     const allSameColor     = occupants.every(o => o.color === occupants[0].color);
     const isEnemyBarricade = occupants[0].color !== movingColor;
+
     return allSameColor && isEnemyBarricade;
   }
 

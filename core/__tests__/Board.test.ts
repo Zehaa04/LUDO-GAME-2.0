@@ -1,5 +1,3 @@
-// core/__tests__/Board.test.ts
-
 import { Board }                 from "../models/Board";
 import { Figure }                from "../models/Figure";
 import { PlayerColor, TileType } from "../models/types";
@@ -94,13 +92,11 @@ describe("Board — moveFigure", () => {
 
   test("removes figure from source tile", () => {
     board.moveFigure(figure, `${PlayerColor.Red}_BASE_0`, "TRACK_0");
-    expect(board.getOccupants(`${PlayerColor.Red}_BASE_0`)).not.toContain(figure);
-  });
+    expect(board.getOccupants(`${PlayerColor.Red}_BASE_0`).some(f => f.id === figure.id)).toBe(false);  });
 
   test("adds figure to destination tile", () => {
     board.moveFigure(figure, `${PlayerColor.Red}_BASE_0`, "TRACK_0");
-    expect(board.getOccupants("TRACK_0")).toContain(figure);
-  });
+    expect(board.getOccupants("TRACK_0").some(f => f.id === figure.id)).toBe(true);  });
 
   test("updates figure currentTileId to destination", () => {
     board.moveFigure(figure, `${PlayerColor.Red}_BASE_0`, "TRACK_0");

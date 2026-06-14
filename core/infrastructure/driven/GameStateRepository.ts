@@ -1,11 +1,9 @@
-// core/infrastructure/driven/PrismaGameRepository.ts
-
 import { IGameRepository } from "../../ports/IGameRepository";
 import { GameSnapshot }    from "../../models/GameEngine";
 
 // Two separate PrismaClients — one per DB container
 // Both are injected — never instantiated inside this class
-export class PrismaGameRepository implements IGameRepository {
+export class GameStateRepository implements IGameRepository {
 
   constructor(
     private readonly gameDb:      any, // PrismaClient for "game" table DB
@@ -64,17 +62,59 @@ export class PrismaGameRepository implements IGameRepository {
   // Called by Game.endGame()
   // Updates the game record in the less-accessed DB only
   // -----------------------------------------------------------------------
-  async markGameEnded(gameId: string, durationMs: bigint): Promise<void> {
-    const durationSeconds = Math.floor(Number(durationMs) / 1000);
+  async markGameEnded(
+  gameId:      string,
+  durationMs:  bigint,
+  finalScores: PlayerScore[],
+): Promise<void> {
 
-    await this.gameDb.game.update({
-      where: { id: gameId },
-      data: {
-        game_status:      "Finished",
-        duration_seconds: durationSeconds, // schema stores seconds not ms
-      },
-    });
-  }
+  const durationSeconds = Math.floor(Number(durationMs) / 1000);
+
+  // --- Update game status and duration in ludo_main ---
+  await this.mainDb.game.update({
+    where: { id: gameId },
+    data: {
+      gameStatus:      "Completed",
+      durationSeconds: durationSeconds,
+    },
+  });
+
+  // --- Save final score and XP per player to PlayerGame table ---
+  // PlayerGame stores per-game score and XP
+  await Promise.all(
+    finalScores.map(playerScore =>
+      this.mainDb.playerGame.updateMany({
+        where: {
+          gameId,
+          player: { nickname: playerScore.playerName },
+        },
+        data: {
+          gameScore: playerScore.score,
+          gameXp:    playerScore.xp,
+          won:       playerScore.playerName === finalScores
+                       .reduce((a, b) => a.score > b.score ? a : b).playerName,
+        },
+      })
+    )
+  );
+
+  // --- Update cumulative StatsPlayer — add this game's score/xp to running total ---
+  // StatsPlayer tracks lifetime stats per game format + level + mode combination
+  await Promise.all(
+    finalScores.map(playerScore =>
+      this.mainDb.$executeRaw`
+        UPDATE stats_player
+        SET 
+          score     = score + ${playerScore.score},
+          xp        = xp + ${playerScore.xp},
+          updated_at = NOW()
+        WHERE player_id = (
+          SELECT id FROM player WHERE nickname = ${playerScore.playerName}
+        )
+      `
+    )
+  );
+}
 
   // -----------------------------------------------------------------------
   // Called on reconnect / refresh

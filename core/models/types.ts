@@ -18,3 +18,18 @@ export enum FigureState {
     Tile = 'tile',
     Finish = 'finish',
 }
+
+export enum Mode {
+    Online = 'online',
+    Offline = 'offline',
+}
+
+export enum GameFormat {
+  Individual = 'individual',
+  OneVOne    =  '1v1', 
+  OneVTeam   =   '1vteam',
+  TeamVTeam      = 'teamvteam',
+  OneVAI         = '1vAI',
+  OneVAITeam     = '1vAI_team',
+  TeamVAITeam    = 'teamvAI_team'
+}

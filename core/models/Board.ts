@@ -37,9 +37,9 @@ export class Board implements IBoardReader{
         this.entryPoints.set(PlayerColor.Yellow,39);
 
         this.branchPoints.set(PlayerColor.Blue,  50);
-        this.branchPoints.set(PlayerColor.Red,   24);
-        this.branchPoints.set(PlayerColor.Green, 37); 
-        this.branchPoints.set(PlayerColor.Yellow,11);
+        this.branchPoints.set(PlayerColor.Red,   11);
+        this.branchPoints.set(PlayerColor.Green, 24); 
+        this.branchPoints.set(PlayerColor.Yellow,37);
         //----------------- Added by Smit
 
         // Generate Home,Column and finish tiles for each player
@@ -60,7 +60,7 @@ export class Board implements IBoardReader{
                 homePath.push(columnId); //Added by Smit
             }
 
-            // Finish tile)
+            // Finish tile
             const finishId = `${color}_FINISH`;
             this.tiles.set(finishId, new Tile(finishId, TileType.Finish, color));
             homePath.push(finishId); //Added by Smit
@@ -92,10 +92,10 @@ export class Board implements IBoardReader{
         const targetTile = this.getTile(tileId);
         if (!targetTile) throw new Error(`Board Configuration Error: Tile ID ${tileId} does not exist.`);
         targetTile.currentFigures = targetTile.currentFigures.filter(
-            f => f.id === figureId
+        f => f.id !== figureId
         );
-    } // Edited by Smit - removed color parameter since now we can directly fetch the specific Figure using Figure.currentTileId
-
+    }
+    
     public moveFigure(figure: Figure, fromTileId: string, toTileId: string): void {
         this.removeFigureFromTile(figure.id, fromTileId); //Edited by Smit - removed color Parameter since now we can directly fetch the specific Figure using Figure.currentTileId
         this.placeFigure(figure, toTileId);
@@ -124,9 +124,13 @@ export class Board implements IBoardReader{
 
     const branchIndex = this.branchPoints.get(color)!;
     const homePath    = this.homePaths.get(color)!;
-
-    // --- Case A: piece is already in the home column ---
-    if (fromTileId.startsWith(`${color}_COLUMN`) || fromTileId === `${color}_FINISH`) {
+    
+    // --- Case A: piece is already in the at BASE ---
+    if (fromTileId.includes("BASE")) {
+    return this.trackPath[this.entryPoints.get(color)!];
+    }
+    // --- Case B: piece is already in the home column ---
+    if (fromTileId.startsWith(`${color}_COLUMN`)) {
         const currentHomeIndex = homePath.indexOf(fromTileId);
         const targetHomeIndex  = currentHomeIndex + steps;
 
@@ -134,11 +138,10 @@ export class Board implements IBoardReader{
         return homePath[targetHomeIndex];
     }
 
-    // --- Case B: piece is on the main track ---
+    // --- Case C: piece is on the main track ---
     const currentTrackIndex = this.trackPath.indexOf(fromTileId);
     let   remaining         = steps;
     let   cursor            = currentTrackIndex;
-
     while (remaining > 0) {
         // Check if the NEXT step crosses the branch point
         const nextTrackIndex = (cursor + 1) % 52;
@@ -153,6 +156,11 @@ export class Board implements IBoardReader{
 
         cursor = nextTrackIndex;
         remaining--;
+
+        // Check branch AFTER last step too — piece may land exactly on branch point
+        if (remaining === 0 && cursor === branchIndex) {
+            return homePath[0]; // lands exactly on branch = enters COLUMN_0
+        }
     }
 
     return this.trackPath[cursor];
@@ -164,7 +172,7 @@ export class Board implements IBoardReader{
     const finishId    = `${color}_FINISH`;
 
     // Already in home column
-    if (fromTileId.startsWith(`${color}_COLUMN`) || fromTileId === finishId) {
+    if (fromTileId.startsWith(`${color}_COLUMN`)) {
         const currentHomeIndex = homePath.indexOf(fromTileId);
         return homePath.length - 1 - currentHomeIndex; // steps left to FINISH
     }
@@ -182,7 +190,7 @@ export class Board implements IBoardReader{
     // +1 to enter COLUMN_0, then 5 more to reach FINISH (index 5 in homePath)
     const stepsInsideHome = homePath.length; // COLUMN_0 through FINISH = 6 steps
     return stepsTobranchPoint + stepsInsideHome;
-}
+    }
     public getEntryTileId(color: PlayerColor): string {
         const index = this.entryPoints.get(color)!;
         return this.trackPath[index];
@@ -190,6 +198,66 @@ export class Board implements IBoardReader{
     // New method — RuleEngine needs this to check occupants on a tile
     public getOccupants(tileId: string): Figure[] {
         return this.getTile(tileId)?.currentFigures ?? [];
+    }
+    //These Functions are for RandomEvents Calculations
+    // Returns track index for a given tileId — null if not on track
+    public getTrackIndex(tileId: string): number | null {
+    const index = this.trackPath.indexOf(tileId);
+    return index === -1 ? null : index;
+    }
+
+    // Earthquake-only path computation — stays on track, no home column branching
+    // Negative steps = backward
+    public computeDestinationOnTrackOnly(fromTileId: string, steps: number): string | null {
+    const currentIndex = this.trackPath.indexOf(fromTileId);
+    if (currentIndex === -1) return null; // not on main track
+
+    const newIndex = ((currentIndex + steps) % 52 + 52) % 52; // handles negative
+    return this.trackPath[newIndex];
+    }
+
+    // Returns all tile IDs between fromTileId and toCellId (exclusive of both ends)
+    // Used by RuleEngine to check for barriers along the path
+    public getIntermediatePath(
+    fromTileId: string,
+    steps:      number,
+    color:      PlayerColor,
+    ): string[] {
+    if (steps <= 1) return []; // no intermediate tiles for 1 step
+
+    const path: string[] = [];
+
+    const fromIndex = this.trackPath.indexOf(fromTileId);
+    const branchIndex = this.branchPoints.get(color)!;
+
+    let cursor   = fromTileId;
+    let remaining = steps - 1; // exclude destination itself
+
+    for (let i = 0; i < remaining; i++) {
+        const currentIndex = this.trackPath.indexOf(cursor);
+
+        if (currentIndex === -1) {
+        // Already in home column — walk home path
+        const homePath   = this.homePaths.get(color)!;
+        const homeIndex  = homePath.indexOf(cursor);
+        if (homeIndex === -1 || homeIndex + 1 >= homePath.length) break;
+        cursor = homePath[homeIndex + 1];
+        } else if (currentIndex === branchIndex) {
+        // Entering home column
+        const homePath = this.homePaths.get(color)!;
+        cursor = homePath[0];
+        } else {
+        // Still on main track
+        cursor = this.trackPath[(currentIndex + 1) % 52];
+        }
+
+        path.push(cursor);
+    }
+
+    // Remove the destination tile itself (last element)
+    path.pop();
+
+    return path;
     }
     //-----------Added by Smit
 }

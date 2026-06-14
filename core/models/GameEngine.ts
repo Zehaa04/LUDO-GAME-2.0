@@ -2,11 +2,15 @@
 
 import { Board }             from "./Board";
 import { Player }            from "./Player";
-import { RuleEngine }        from "./RuleEngine";
+import { RuleContext, RuleEngine }        from "./RuleEngine";
 import { PlayerColor }       from "./types";
 import { IDiceService }      from "../ports/IDiceService";
 import { IGameRepository }   from "../ports/IGameRepository";
-import { MoveRequest,  MoveResponse }      from "./Move";
+import { MoveRequest,  MoveResponse, MoveDelta }      from "./Move";
+import { PlayerScore, ScoreCalculator, ScoreEvent } from "./ScoreCalculator";
+import { ChallengeTracker, MoveContext } from "./ChallengeTracker";
+import { RandomEventResult, RandomEventService } from "./RandomEventService";
+import { Figure } from "./Figure";
 
 // -----------------------------------------------------------------------
 // Config received from Game class
@@ -18,6 +22,7 @@ export interface GameEngineConfig {
   randomEvents:        boolean;
   playerNames:         string[];
   numOfAiPlayers:      number;
+  playerColors?:       PlayerColor[]; // optional, overrides random shuffle for TEST Purposes
 }
 
 // -----------------------------------------------------------------------
@@ -30,6 +35,9 @@ export interface GameSnapshot {
   consecutiveSixes:  number;
   isGameOver:        boolean;
   winnerId:          string | null;
+  lastRandomEvent?:  RandomEventResult | null;
+  figuresOnFire?:    { figureId: number; saveRoll: number }[];
+  scores?:           PlayerScore[];
   players: {
     name:    string;
     color:   string;
@@ -67,16 +75,31 @@ export class GameEngine {
     PlayerColor.Yellow,
   ];
 
+ 
+  private readonly scoreCalculator:  ScoreCalculator;
+  private readonly challengeTracker: ChallengeTracker;
+  private readonly randomEventService: RandomEventService;
+  private          totalTurns:       number = 0;
+  private lastRandomEvent: RandomEventResult | null = null;
+  private shieldedThisTurn: Set<number> = new Set();
+
+  private isGameOver: boolean  = false;
+  private winnerId:   string | null = null;
+  private readonly onGameEnd: () => void;
+
+
   constructor(
     gameId:         string,
     config:         GameEngineConfig,
     diceService:    IDiceService,
     gameRepository: IGameRepository,
+    onGameEnd:   () => void,
   ) {
     this.config      = config;
     this.diceService = diceService;
     this.gameRepo    = gameRepository;
     this.gameId      = gameId;
+    this.onGameEnd = onGameEnd;
 
     // --- Validate total player count ---
     const totalPlayers = config.playerNames.length + config.numOfAiPlayers;
@@ -86,7 +109,9 @@ export class GameEngine {
 
     // --- Assign colors randomly ---
     // TODO: replace with Frontend color preferences once decided
-    const shuffledColors = GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
+    const shuffledColors = config.playerColors
+      ? config.playerColors  // use fixed colors if provided
+      : GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
 
     // --- Initialize Players — humans first, then AI ---
     this.players = [];
@@ -119,6 +144,23 @@ export class GameEngine {
       randomEvents:        config.randomEvents,
     });
 
+    const multiplier = [
+      config.noSafeSpace,
+      config.friendlyFire,
+      config.restrictedMovements,
+      config.randomEvents,
+    ].filter(Boolean).length;
+
+
+    const playerNamesList = this.players.map(p => p.name);
+
+    this.scoreCalculator    = new ScoreCalculator(config, playerNamesList);
+    this.challengeTracker   = new ChallengeTracker(
+      this.scoreCalculator,
+      playerNamesList,
+      multiplier,
+    );
+    this.randomEventService = new RandomEventService();
     // --- Write initial game state to DB ---
     // TODO: uncomment once saveInitialState is implemented
     // await this.gameRepo.saveInitialState(this.buildSnapshot());
@@ -133,126 +175,276 @@ export class GameEngine {
   // GameEngine calls IDiceService (HTTP adapter behind the port)
   // Returns dice value to forward to Frontend
   // -----------------------------------------------------------------------
-  public async rollDice(playerName: string): Promise<number> {
-    this.assertCurrentPlayer(playerName);
+public async rollDice(playerName: string): Promise<number> {
+  this.assertCurrentPlayer(playerName);
 
-    // IDiceService.roll() internally calls the dice microservice over HTTP
-    // GameEngine has no knowledge of how the HTTP call is made
-    const diceValue        = await this.diceService.roll();
-    this.lastDiceValue     = diceValue;
+  const diceValue    = await this.diceService.roll();
+  this.lastDiceValue = diceValue;
 
-    // Track consecutive sixes
-    if (diceValue === 6) {
-      this.consecutiveSixes++;
-    } else {
-      this.consecutiveSixes = 0;
-    }
+  // Fire rescue check
+  if (this.config.randomEvents && this.randomEventService.hasFiguresOnFire()) {
+    const fireData = this.randomEventService.getFiguresOnFire();
 
-    // Three 6s in a row — send last moved piece back to Home, end turn
-    if (this.consecutiveSixes === 3) {
-      this.handleThreeSixes();
-      // TODO: await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
+    for (const [figureId, data] of fireData) {
+      if (data.playerName !== playerName) continue;
+
+      const rescue = this.randomEventService.resolveFireRescue(
+        figureId,
+        diceValue,
+        this.players,
+        this.board,
+      );
+
+      if (rescue && !rescue.saved) {
+        this.board.moveFigure(rescue.figure, rescue.figure.currentTileId, rescue.homeSlot);
+      }
+
+      this.advanceTurn();
+      await this.gameRepo.saveStateAfterRoll(this.buildSnapshot()); // ← TODO resolved
       return diceValue;
     }
+  }
 
-    // TODO: await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
+  // Consecutive sixes
+  if (diceValue === 6) {
+    this.consecutiveSixes++;
+  } else {
+    this.consecutiveSixes = 0;
+  }
+
+  if (this.consecutiveSixes === 3) {
+    this.handleThreeSixes();
+    await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
     return diceValue;
   }
+
+  await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
+  return diceValue;
+}
 
   // -----------------------------------------------------------------------
   // Step 2 — Player selects a piece (Move Request)
   // Format: { currentPlayerTurn: playerName, diceValue, pieceId }
   // -----------------------------------------------------------------------
-  public handleMoveRequest(request: MoveRequest): MoveResponse {
-    this.assertCurrentPlayer(request.currentPlayerTurn);
-    this.assertDiceRolled(request.diceValue);
+public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
+  this.assertCurrentPlayer(request.currentPlayerTurn);
+  this.assertDiceRolled(request.diceValue);
 
-    const player = this.currentPlayer();
-    const figure = player.figures.find(f => f.id === request.pieceId);
+  const player = this.currentPlayer();
+  const figure = player.figures.find(f => f.id === request.pieceId);
 
-    // Guard — piece must belong to current player
-    if (!figure) {
-      return { valid: false, reason: "WRONG_PIECE_SELECTED" };
-    }
-
-    // Compute destination — returns null if move overshoots home column
-    const toCellId = this.board.computeDestination(
-      figure.currentTileId,
-      request.diceValue,
-      player.color,
-    );
-
-    if (toCellId === null) {
-      return { valid: false, reason: "EXCEEDS_HOME_COLUMN" };
-    }
-
-    // Categorize — potential capture or traversal
-    const occupants   = this.board.getOccupants(toCellId);
-    const isTraversal = occupants.length === 0;
-
-    // Build read-only context for RuleEngine
-    const context = this.buildRuleContext();
-
-    // Delegate validation to RuleEngine
-    const result = isTraversal
-      ? this.ruleEngine.validateTraversal(figure, toCellId, request.diceValue, context)
-      : this.ruleEngine.validateCapture(figure, toCellId, occupants, request.diceValue, context);
-
-    if (!result.valid) {
-      // Send rejection back — Frontend lets player pick a different piece
-      return { valid: false, reason: result.reason };
-    }
-
-    // --- Apply move ---
-    this.board.moveFigure(figure, figure.currentTileId, toCellId);
-    this.lastMovedFigureId = figure.id;
-
-    // Track moved piece for restricted movement
-    if (this.config.restrictedMovements) {
-      this.movedPieceIdsThisCycle.add(figure.id);
-    }
-
-    // Reset restricted movement cycle if piece entered or left board
-    if (result.restrictedReset) {
-      this.movedPieceIdsThisCycle.clear();
-    }
-
-    // Handle capture — send captured piece back to its Home
-    if (result.capturedFigure) {
-      const captured   = result.capturedFigure;
-      const homeSlot   = `${captured.color}_BASE_${captured.id}`;
-      this.board.moveFigure(captured, captured.currentTileId, homeSlot);
-    }
-
-    // Advance turn unless extra roll was granted
-    if (!result.grantsExtraRoll) {
-      this.advanceTurn();
-    } else {
-      this.lastDiceValue = null; // same player rolls again
-    }
-
-    // TODO: await this.gameRepo.saveStateAfterMove(this.buildSnapshot());
-    return { valid: true };
+  if (!figure) {
+    return { valid: false, reason: "WRONG_PIECE_SELECTED" };
   }
 
+  // Capture fromTileId BEFORE move is applied
+  const fromTileId = figure.currentTileId;
+
+  const toCellId = this.board.computeDestination(
+    figure.currentTileId,
+    request.diceValue,
+    player.color,
+  );
+
+  if (toCellId === null) {
+    return { valid: false, reason: "EXCEEDS_HOME_COLUMN" };
+  }
+
+  const occupants   = this.board.getOccupants(toCellId);
+  const isTraversal = occupants.length === 0;
+  const context = this.buildRuleContext(figure, toCellId, request.diceValue);
+
+  const result = isTraversal
+    ? this.ruleEngine.validateTraversal(figure, toCellId, request.diceValue, context)
+    : this.ruleEngine.validateCapture(figure, toCellId, occupants, request.diceValue, context)
+
+  if (!result.valid) {
+    return { valid: false, reason: result.reason };
+  }
+
+  // --- Apply move ---
+  this.board.moveFigure(figure, fromTileId, toCellId);
+  this.lastMovedFigureId = figure.id;
+
+  if (this.config.restrictedMovements) {
+    this.movedPieceIdsThisCycle.add(figure.id);
+  }
+
+  if (result.restrictedReset) {
+    this.movedPieceIdsThisCycle.clear();
+  }
+
+   // --- Build delta AFTER move is applied ---
+  const delta: MoveDelta = {
+    movedFigure: {
+      playerName: player.name,
+      figureId:   figure.id,
+      fromTileId,              // captured before move
+      toTileId:   toCellId,    // destination
+    },
+    nextPlayerName:  "",       // filled after turn logic below
+    grantsExtraRoll: result.grantsExtraRoll ?? false,
+    formsBarricade:  result.formsBarricade  ?? false,
+  };
+  
+  if (this.hasPlayerWon(player)) {
+    this.isGameOver = true;
+    this.winnerId   = player.name;
+    this.challengeTracker.evaluateEndGame(this.players.map(p => p.name));
+    this.onGameEnd(); // triggers Game.endGame()
+    return {
+      valid:    true,
+      delta,
+      snapshot: this.buildSnapshot(),
+    };
+  }
+
+
+  // --- Handle capture ---
+  if (result.capturedFigure) {
+    const captured  = result.capturedFigure;
+    const homeSlot  = `${captured.color}_BASE_${captured.id}`;
+    this.board.moveFigure(captured, captured.currentTileId, homeSlot);
+
+    delta.capturedFigure = {
+      playerName:  this.getPlayerByColor(captured.color)?.name ?? "",
+      figureId:    captured.id,
+      sentToTileId: homeSlot,
+    };
+  }
+  
+  // --- Score ---
+  const scoreEvent: ScoreEvent = {
+    capturedEnemy:    !!result.capturedFigure &&
+                      result.capturedFigure.color !== player.color,
+    broughtPieceHome: toCellId.includes("FINISH"),
+    wonGame:          this.hasPlayerWon(player),
+  };
+  this.scoreCalculator.recordMoveScore(player.name, scoreEvent);
+
+  // --- Challenges ---
+  const moveContext: MoveContext = {
+    movingPlayerName:   player.name,
+    capturedPlayerName: result.capturedFigure
+      ? this.getPlayerByColor(result.capturedFigure.color)?.name ?? null
+      : null,
+    capturedFigureId:   result.capturedFigure?.id ?? null,
+    figureReachedHome:  toCellId.includes("FINISH"),
+    allFiguresHome:     this.hasPlayerWon(player),
+    enemyOneTileBehind: this.isEnemyOneTileBehind(player, toCellId),
+  };
+  this.challengeTracker.evaluate(moveContext, this.players.map(p => p.name));
+
+  // --- Shield expiry --- expire shields after each turn
+  this.expireShields();
+  // --- Advance turn or grant extra roll ---
+  if (!result.grantsExtraRoll) {
+    this.advanceTurn();
+  } else {
+    this.lastDiceValue = null;
+  }
+
+  // Fill nextPlayerName AFTER turn has advanced
+  delta.nextPlayerName = this.currentPlayer().name;
+
+  await this.gameRepo.saveStateAfterMove(this.buildSnapshot());
+  
+  return {
+    valid:    true,
+    delta,
+    snapshot: this.buildSnapshot(),
+  };
+}
+
+  public getFinalScores(): PlayerScore[] {
+  return this.scoreCalculator.getFinalScores();
+  }
   // -----------------------------------------------------------------------
   // Called on reconnect / refresh — returns full current state
   // -----------------------------------------------------------------------
   public getSnapshot(): GameSnapshot {
     return this.buildSnapshot();
   }
+  // GameEngine.ts — new public method
+public skipMove(playerName: string): GameSnapshot {
+  this.assertCurrentPlayer(playerName);
+
+  // Can only skip after dice has been rolled
+  if (this.lastDiceValue === null) {
+    throw new Error("Cannot skip before rolling dice.");
+  }
+
+  // Verify no valid moves exist — cannot skip if a move is available
+  const player        = this.currentPlayer();
+  const hasValidMove  = player.figures.some(figure => {
+    const toCellId = this.board.computeDestination(
+      figure.currentTileId,
+      this.lastDiceValue!,
+      player.color,
+    );
+    if (toCellId === null) return false;
+
+    const occupants   = this.board.getOccupants(toCellId);
+    const isTraversal = occupants.length === 0;
+    const context     = this.buildRuleContext(figure, toCellId, this.lastDiceValue!);
+
+    const result = isTraversal
+      ? this.ruleEngine.validateTraversal(figure, toCellId, this.lastDiceValue!, context)
+      : this.ruleEngine.validateCapture(figure, toCellId, occupants, this.lastDiceValue!, context);
+
+    return result.valid;
+  });
+
+  if (hasValidMove) {
+    throw new Error("Cannot skip — a valid move exists. You must move a piece.");
+  }
+
+  this.advanceTurn();
+  return this.buildSnapshot();
+}
 
   // =========================================================================
   // PRIVATE — Turn management
   // =========================================================================
 
+  // In advanceTurn — check random events and Shield Expiration
   private advanceTurn(): void {
-    this.currentPlayerIndex     = (this.currentPlayerIndex + 1) % this.players.length;
-    this.lastDiceValue          = null;
-    this.consecutiveSixes       = 0;
-    this.lastMovedFigureId      = null;
-    this.movedPieceIdsThisCycle.clear();
+  // Expire shields that were granted in the previous turn
+  this.players.forEach(player => {
+    player.figures.forEach(figure => {
+      if (figure.isShielded && !this.shieldedThisTurn.has(figure.id)) {
+        figure.isShielded = false; // expired
+      }
+    });
+  });
+
+  // Move this turn's shields to "previous" for next expiry check
+  this.shieldedThisTurn.clear();
+
+  this.currentPlayerIndex     = (this.currentPlayerIndex + 1) % this.players.length;
+  this.lastDiceValue          = null;
+  this.consecutiveSixes       = 0;
+  this.lastMovedFigureId      = null;
+  this.totalTurns++;
+  this.movedPieceIdsThisCycle.clear();
+  this.lastRandomEvent        = null;
+
+  if (this.config.randomEvents) {
+    const eventResult = this.randomEventService.checkAndTrigger(
+      this.players,
+      this.board,
+      this.totalTurns,
+    );
+    if (eventResult) {
+      this.lastRandomEvent = eventResult;
+
+      // Track newly shielded figures
+      eventResult.affected
+        .filter(a => a.isShielded)
+        .forEach(a => this.shieldedThisTurn.add(a.figureId));
+    }
   }
+}
 
   private handleThreeSixes(): void {
     if (this.lastMovedFigureId !== null) {
@@ -271,13 +463,21 @@ export class GameEngine {
   // Board is passed as IBoardReader — RuleEngine gets read-only access
   // =========================================================================
 
-  private buildRuleContext() {
-    return {
-      board:                  this.board,  // Board implements IBoardReader
-      movedPieceIdsThisCycle: this.movedPieceIdsThisCycle as ReadonlySet<number>,
-      intermediatePath:       [] as string[], // TODO: compute via Board path logic
-    };
-  }
+  private buildRuleContext(
+  figure:    Figure,
+  toCellId:  string,
+  diceValue: number,
+    ): RuleContext {
+      return {
+        board: this.board,
+        movedPieceIdsThisCycle: this.movedPieceIdsThisCycle as ReadonlySet<number>,
+        intermediatePath: this.board.getIntermediatePath(
+          figure.currentTileId,
+          diceValue,
+          figure.color as PlayerColor,
+        ),
+      };
+    }
 
   // =========================================================================
   // PRIVATE — Snapshot builder
@@ -289,8 +489,8 @@ export class GameEngine {
       currentPlayerName: this.currentPlayer().name,
       lastDiceValue:     this.lastDiceValue,
       consecutiveSixes:  this.consecutiveSixes,
-      isGameOver:        false,   // TODO: add win condition check
-      winnerId:          null,
+      isGameOver:        this.isGameOver,
+      winnerId:          this.winnerId,
       players: this.players.map(p => ({
         name:    p.name,
         color:   p.color,
@@ -302,7 +502,12 @@ export class GameEngine {
           isShielded:    f.isShielded,
         })),
       })),
-    };
+      lastRandomEvent: this.lastRandomEvent,
+      figuresOnFire:   [...this.randomEventService.getFiguresOnFire().entries()].map(
+        ([figureId, data]) => ({ figureId, saveRoll: data.saveRoll })
+      ),
+      scores: this.scoreCalculator.getFinalScores(),
+      };
   }
 
   // =========================================================================
@@ -342,5 +547,37 @@ export class GameEngine {
       [colors[i], colors[j]] = [colors[j], colors[i]];
     }
     return colors;
+  }
+
+  private getPlayerByColor(color: PlayerColor): Player | undefined {
+  return this.players.find(p => p.color === color);
+ }
+
+ // New helper methods
+
+private hasPlayerWon(player: Player): boolean {
+  return player.figures.every(f => f.currentTileId === `${player.color}_FINISH`);
+}
+
+private expireShields(): void {
+  // Shields last exactly 1 turn — clear after each turn advances
+  this.players.forEach(player => {
+    player.figures.forEach(figure => {
+      figure.isShielded = false;
+    });
+  });
+ }
+
+private isEnemyOneTileBehind(player: Player, currentTileId: string): boolean {
+  // Check if any enemy piece is exactly 1 tile behind current player's piece
+  const currentIndex = this.board.getTrackIndex(currentTileId);
+  if (currentIndex === null) return false;
+
+  const oneBehind = (currentIndex - 1 + 52) % 52;
+  const tileId    = `TRACK_${oneBehind}`;
+
+  return this.players
+    .filter(p => p.name !== player.name)
+    .some(p => p.figures.some(f => f.currentTileId === tileId));
   }
 }
