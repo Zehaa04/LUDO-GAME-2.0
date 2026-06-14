@@ -1,23 +1,75 @@
 import request from "supertest";
+import { __resetMockGames } from "../src/dbAdapter";
 
 jest.mock("../src/middleware/auth", () => ({
   checkJwt: (req: any, res: any, next: any) => {
     const authHeader = req.headers?.authorization;
+    const expectedIssuer = "http://localhost:8080/realms/isep-01";
+
+    const decodePayload = (token: string) => {
+      const parts = token.split(".");
+      if (parts.length !== 3) {
+        return null;
+      }
+      try {
+        const payload = JSON.parse(
+          Buffer.from(parts[1], "base64url").toString("utf8")
+        );
+        return payload;
+      } catch {
+        return null;
+      }
+    };
+
     if (!authHeader) {
       return res.status(401).json({ error: "Unauthorized" });
     }
-    if (authHeader === "Bearer valid-test-token") {
-      req.auth = { sub: "test-user" };
+
+    if (!authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    const token = authHeader.replace("Bearer ", "");
+
+    // Backward-compatible static token for existing auth smoke case.
+    if (token === "valid-test-token") {
+      req.auth = { sub: "test-user", iss: expectedIssuer };
       return next();
     }
+
+    const payload = decodePayload(token);
+    if (!payload) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    if (payload.iss !== expectedIssuer) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    if (typeof payload.exp === "number" && payload.exp < Math.floor(Date.now() / 1000)) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
     return res.status(401).json({ error: "Unauthorized" });
   },
 }));
 
 import { createApp } from "../src/app";
 
+const toBase64Url = (obj: object) =>
+  Buffer.from(JSON.stringify(obj), "utf8").toString("base64url");
+
+const buildUnsignedJwt = (payload: object) => {
+  const header = { alg: "none", typ: "JWT" };
+  return `${toBase64Url(header)}.${toBase64Url(payload)}.signature`;
+};
+
 describe("Backend smoke / contract tests", () => {
   const app = createApp();
+
+  beforeEach(() => {
+    __resetMockGames();
+  });
 
   it("GET /health returns ok status", async () => {
     const res = await request(app).get("/health");
@@ -29,6 +81,69 @@ describe("Backend smoke / contract tests", () => {
     const res = await request(app).get("/api/games");
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
+  });
+
+  it("GET /api/games?level=<0..4> returns only matching levels", async () => {
+    for (const level of [0, 1, 2, 3, 4]) {
+      const created = await request(app).post("/api/games").send({ level });
+      expect(created.status).toBe(201);
+      expect(created.body.level).toBe(level);
+    }
+
+    for (const level of [0, 1, 2, 3, 4]) {
+      const res = await request(app).get(`/api/games?level=${level}`);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body.length).toBe(1);
+      for (const game of res.body) {
+        expect(game.level).toBe(level);
+      }
+    }
+  });
+
+  it("GET /api/games with valid level and no matching games returns []", async () => {
+    const created = await request(app).post("/api/games").send({ level: 0 });
+    expect(created.status).toBe(201);
+
+    const res = await request(app).get("/api/games?level=4");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  it("GET /api/games rejects invalid query levels (including 2.5)", async () => {
+    for (const invalidLevel of ["-1", "5", "abc", "2.5"]) {
+      const res = await request(app).get(`/api/games?level=${invalidLevel}`);
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        error: "Invalid level. Must be 0, 1, 2, 3, or 4",
+      });
+    }
+  });
+
+  it("POST /api/games rejects invalid body levels (including 2.5)", async () => {
+    for (const invalidLevel of [-1, 5, "abc", 2.5]) {
+      const res = await request(app).post("/api/games").send({ level: invalidLevel });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        error: "Invalid level. Must be 0, 1, 2, 3, or 4",
+      });
+    }
+  });
+
+  it("POST /api/games without level defaults to level 0", async () => {
+    const res = await request(app).post("/api/games");
+    expect(res.status).toBe(201);
+    expect(res.body).toHaveProperty("id");
+    expect(res.body).toHaveProperty("level", 0);
+  });
+
+  it("POST /api/games with explicit valid levels 0..4 persists matching level", async () => {
+    for (const level of [0, 1, 2, 3, 4]) {
+      const res = await request(app).post("/api/games").send({ level });
+      expect(res.status).toBe(201);
+      expect(res.body).toHaveProperty("id");
+      expect(res.body).toHaveProperty("level", level);
+    }
   });
 
   it("POST /api/games creates a game and is retrievable", async () => {
@@ -57,5 +172,36 @@ describe("Backend smoke / contract tests", () => {
       .get("/protected")
       .set("Authorization", "Bearer valid-test-token");
     expect(res.status).toBe(200);
+  });
+
+  it("GET /protected rejects token from wrong issuer/realm", async () => {
+    const token = buildUnsignedJwt({
+      sub: "test-user",
+      iss: "http://localhost:8080/realms/wrong-realm",
+      exp: Math.floor(Date.now() / 1000) + 60,
+    });
+    const res = await request(app)
+      .get("/protected")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(401);
+  });
+
+  it("GET /protected rejects malformed bearer token", async () => {
+    const res = await request(app)
+      .get("/protected")
+      .set("Authorization", "Bearer invalid.token.value");
+    expect(res.status).toBe(401);
+  });
+
+  it("GET /protected rejects expired token", async () => {
+    const token = buildUnsignedJwt({
+      sub: "test-user",
+      iss: "http://localhost:8080/realms/isep-01",
+      exp: Math.floor(Date.now() / 1000) - 60,
+    });
+    const res = await request(app)
+      .get("/protected")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(401);
   });
 });

@@ -1,0 +1,59 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { resolveApiBaseUrl } from "./config";
+
+const SRC_DIR = join(process.cwd(), "src");
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const fullPath = join(dir, entry);
+    if (statSync(fullPath).isDirectory()) {
+      return walk(fullPath);
+    }
+    return [fullPath];
+  });
+}
+
+describe("Frontend API base URL consistency", () => {
+  it("prefers configured VITE_API_URL and falls back to localhost only when missing", () => {
+    expect(
+      resolveApiBaseUrl({ VITE_API_URL: "http://backend:3000" } as ImportMetaEnv)
+    ).toBe("http://backend:3000");
+    expect(resolveApiBaseUrl({} as ImportMetaEnv)).toBe("http://localhost:3000");
+  });
+
+  it("does not hardcode localhost API URL outside config.ts", () => {
+    const sourceFiles = walk(SRC_DIR).filter((filePath) => {
+      const extension = extname(filePath);
+      return (
+        (extension === ".ts" || extension === ".tsx") &&
+        !filePath.endsWith(".test.ts") &&
+        !filePath.endsWith(".test.tsx") &&
+        !filePath.endsWith("/config.ts")
+      );
+    });
+
+    for (const filePath of sourceFiles) {
+      const content = readFileSync(filePath, "utf8");
+      expect(content).not.toMatch(/https?:\/\/localhost:3000/);
+    }
+  });
+
+  it("uses API_BASE_URL for runtime fetch calls", () => {
+    const sourceFiles = walk(SRC_DIR).filter((filePath) => {
+      const extension = extname(filePath);
+      return (
+        extension === ".tsx" &&
+        !filePath.endsWith(".test.tsx")
+      );
+    });
+
+    for (const filePath of sourceFiles) {
+      const content = readFileSync(filePath, "utf8");
+      if (content.includes("fetch(")) {
+        expect(content).toContain("API_BASE_URL");
+      }
+    }
+  });
+});

@@ -8,14 +8,17 @@ stages:
   - build
   - smoke
   - seed
+  - services
   - backend
+  - frontend
+  - e2e
 
 default:
   image: docker:27.1.2-cli
   services:
     - docker:27.1.2-dind
   before_script:
-    - apk add --no-cache bash curl python3 nodejs npm docker-cli-compose
+    - apk add --no-cache bash curl python3 nodejs npm docker-cli-compose ripgrep
 
 smoke_stack_auth:
   stage: smoke
@@ -28,6 +31,11 @@ validate_compose:
   stage: validate
   script:
     - docker compose config
+
+docs_consistency:
+  stage: validate
+  script:
+    - npm run test:docs
 
 prisma_validate:
   stage: validate
@@ -49,8 +57,27 @@ seed_repeatability:
   after_script:
     - docker compose down -v --remove-orphans || true
 
+dice_service_tests:
+  stage: services
+  script:
+    - npm --prefix dice-service ci
+    - npm run test:dice
+
 backend_contract_tests:
   stage: backend
   script:
     - npm --prefix backend ci
     - npm run test:backend
+
+frontend_ui_tests:
+  stage: frontend
+  script:
+    - npm --prefix frontend ci
+    - npm run test:frontend
+
+e2e_codeception:
+  stage: e2e
+  script:
+    - npm run test:e2e
+  after_script:
+    - docker compose -f docker-compose.yml -f docker-compose.test.yml down -v --remove-orphans || true
