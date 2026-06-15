@@ -1,11 +1,17 @@
 import { randomUUID } from "crypto";
 import { IGameManagementRepository } from "../../ports/IGameManagementRepository";
+import { IGameEventRepository } from "../../ports/IGameEventRepository";
+import { IEventPublisher } from "../../ports/IEventPublisher";
 import { GameState } from "@core/game.types";
-import { createGameEvent } from "../../events/createGameEvent";
-import { GameEventType } from "../../events/GameEventType";
+import { createGameEvent } from "@core/domain/createGameEvent";
+import { GameEventType } from "@core/domain/GameEventType";
 
 export class GameService {
-  constructor(private gameRepository: IGameManagementRepository) {}
+  constructor(
+    private gameRepository: IGameManagementRepository,
+    private eventRepository: IGameEventRepository,
+    private eventPublisher: IEventPublisher
+  ) {}
 
   async getAllGames(level?: number, status: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE"): Promise<GameState[]> {
     return this.gameRepository.getAllGamesByStatus(status, level);
@@ -25,6 +31,8 @@ export class GameService {
       level: level
     };
 
+    await this.gameRepository.saveGame(newGame);
+
     const gameStartedEvent = createGameEvent(
       newGame.id,
       GameEventType.GAME_STARTED,
@@ -34,9 +42,11 @@ export class GameService {
       }
     );
 
-    console.log("EVENT CREATED:", gameStartedEvent);
+    await Promise.all([
+      this.eventRepository.saveEvent(gameStartedEvent),
+      this.eventPublisher.publish(gameStartedEvent)
+    ]);
 
-    await this.gameRepository.saveGame(newGame);
     return newGame;
   }
 }
