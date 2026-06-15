@@ -1,25 +1,18 @@
 import { PrismaClient as MainPrismaClient, GameStatus } from "@prisma/client-main";
 import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
-
 import { GameState } from "@core/game.types";
 import { IGameManagementRepository } from "../../../ports/IGameManagementRepository";
 
 export class GameManagementRepository implements IGameManagementRepository {
-
   constructor(
-      private mainDb: MainPrismaClient,
-      private gameDb: GamePrismaClient
+    private mainDb: MainPrismaClient,
+    private gameDb: GamePrismaClient
   ) {}
 
   async getAllGamesByStatus(status: "LOBBY" | "ACTIVE" | "FINISHED", level?: number): Promise<GameState[]> {
-    let dbStatus: GameStatus;
-    if (status === "FINISHED") {
-      dbStatus = GameStatus.Completed;
-    } else {
-      dbStatus = GameStatus.InProgress;
-    }
-
+    const dbStatus = status === "FINISHED" ? GameStatus.Completed : GameStatus.InProgress;
     const whereClause: any = { gameStatus: dbStatus };
+
     if (level !== undefined) {
       whereClause.level = level;
     }
@@ -35,24 +28,24 @@ export class GameManagementRepository implements IGameManagementRepository {
       }
     });
 
-    const gameIds = games.map((g) => g.id);
+    const gameIds = games.map((game) => game.id);
     const snapshots = await this.gameDb.gameState.findMany({
       where: { gameId: { in: gameIds } },
-      orderBy: [{ gameId: "asc" }, { serialNo: "desc" }],
+      orderBy: [{ gameId: "asc" }, { serialNo: "desc" }]
     });
 
     const latestSnapshotMap = new Map<string, any>();
-    for (const snap of snapshots) {
-      if (!latestSnapshotMap.has(snap.gameId)) {
-        latestSnapshotMap.set(snap.gameId, snap.gameState);
+    for (const snapshot of snapshots) {
+      if (!latestSnapshotMap.has(snapshot.gameId)) {
+        latestSnapshotMap.set(snapshot.gameId, snapshot.gameState);
       }
     }
 
-    return games.map((g) => this.mapPrismaGameToGameState(g, latestSnapshotMap.get(g.id)));
+    return games.map((game) => this.mapPrismaGameToGameState(game, latestSnapshotMap.get(game.id)));
   }
 
   async getGameById(id: string): Promise<GameState | null> {
-    const mainGame = await this.mainDb.game.findUnique({
+    const game = await this.mainDb.game.findUnique({
       where: { id },
       include: {
         players: {
@@ -63,14 +56,16 @@ export class GameManagementRepository implements IGameManagementRepository {
       }
     });
 
-    if (!mainGame) return null;
+    if (!game) {
+      return null;
+    }
 
     const latestSnapshot = await this.gameDb.gameState.findFirst({
-      where: { gameId: id },
-      orderBy: { serialNo: "desc" },
+      where: { gameId: game.id },
+      orderBy: { serialNo: "desc" }
     });
 
-    return this.mapPrismaGameToGameState(mainGame, latestSnapshot?.gameState);
+    return this.mapPrismaGameToGameState(game, latestSnapshot?.gameState);
   }
 
   async saveGame(game: GameState): Promise<void> {
@@ -79,8 +74,7 @@ export class GameManagementRepository implements IGameManagementRepository {
         id: game.id,
         gameFormat: "Individual",
         level: game.level,
-        mode: "Online",
-        gameStatus: game.status === "FINISHED" ? GameStatus.Completed : GameStatus.InProgress,
+        gameStatus: GameStatus.InProgress,
         initialState: game.pawnPositions ? (game.pawnPositions as any) : {},
       }
     });
@@ -93,30 +87,39 @@ export class GameManagementRepository implements IGameManagementRepository {
         gameStatus: game.status === "FINISHED" ? GameStatus.Completed : GameStatus.InProgress,
       }
     });
+
+    const maxSerial = await this.gameDb.gameState.aggregate({
+      where: { gameId: game.id },
+      _max: { serialNo: true }
+    });
+
+    const nextSerial = (maxSerial._max.serialNo || 0) + 1;
+
+    await this.gameDb.gameState.create({
+      data: {
+        gameId: game.id,
+        serialNo: nextSerial,
+        gameState: game as any
+      }
+    });
   }
 
   private mapPrismaGameToGameState(gameRecord: any, latestSnapshotData?: any): GameState {
-    const players = gameRecord.players ? gameRecord.players.map((pg: any) => pg.player.id) : [];
-
-    let domainStatus: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE";
-    if (gameRecord.gameStatus === GameStatus.Completed) {
-      domainStatus = "FINISHED";
-    } else if (gameRecord.gameStatus === GameStatus.InProgress && players.length === 0) {
-      domainStatus = "LOBBY";
-    }
-
+    const players = gameRecord.players.map((pg: any) => pg.player.nickname);
     const rawLevel = gameRecord.level;
     const cleanLevel: 0 | 1 | 2 | 3 | 4 = [0, 1, 2, 3, 4].includes(rawLevel)
-        ? (rawLevel as 0 | 1 | 2 | 3 | 4)
-        : 0;
+      ? (rawLevel as 0 | 1 | 2 | 3 | 4)
+      : 0;
+
+    const domainStatus = gameRecord.gameStatus === GameStatus.Completed ? "FINISHED" : "ACTIVE";
 
     return {
       id: gameRecord.id,
-      status: domainStatus,
-      players: players,
-      pawnPositions: latestSnapshotData?.pawnPositions || gameRecord.initialState || {},
-      currentTurn: latestSnapshotData?.currentTurn || "RED",
-      level: cleanLevel
+      status: latestSnapshotData?.status ?? domainStatus,
+      players: latestSnapshotData?.players ?? players,
+      pawnPositions: latestSnapshotData?.pawnPositions ?? gameRecord.initialState ?? {},
+      currentTurn: latestSnapshotData?.currentTurn ?? "RED",
+      level: latestSnapshotData?.level ?? cleanLevel
     };
   }
 }
