@@ -1,5 +1,9 @@
 import request from "supertest";
-import { __resetMockGames } from "../src/dbAdapter";
+import type { GameState } from "../../core/game.types";
+import type { IGameManagementRepository } from "../src/ports/IGameManagementRepository";
+import { GameService } from "../src/application/services/GameService";
+
+const mockGames = new Map<string, GameState>();
 
 jest.mock("../src/middleware/auth", () => ({
   checkJwt: (req: any, res: any, next: any) => {
@@ -31,7 +35,6 @@ jest.mock("../src/middleware/auth", () => ({
 
     const token = authHeader.replace("Bearer ", "");
 
-    // Backward-compatible static token for existing auth smoke case.
     if (token === "valid-test-token") {
       req.auth = { sub: "test-user", iss: expectedIssuer };
       return next();
@@ -56,6 +59,22 @@ jest.mock("../src/middleware/auth", () => ({
 
 import { createApp } from "../src/app";
 
+const testRepository: IGameManagementRepository = {
+  getAllGamesByStatus: async (status, level) => {
+    const games = Array.from(mockGames.values()).filter(game =>
+      status === "FINISHED" ? game.status === "FINISHED" : game.status !== "FINISHED"
+    );
+    return level === undefined ? games : games.filter(game => game.level === level);
+  },
+  getGameById: async (id: string) => mockGames.get(id) || null,
+  saveGame: async (game: GameState) => {
+    mockGames.set(game.id, game);
+  },
+  updateGame: async (game: GameState) => {
+    mockGames.set(game.id, game);
+  }
+};
+
 const toBase64Url = (obj: object) =>
   Buffer.from(JSON.stringify(obj), "utf8").toString("base64url");
 
@@ -65,10 +84,10 @@ const buildUnsignedJwt = (payload: object) => {
 };
 
 describe("Backend smoke / contract tests", () => {
-  const app = createApp();
+  const app = createApp({ gameService: new GameService(testRepository) });
 
   beforeEach(() => {
-    __resetMockGames();
+    mockGames.clear();
   });
 
   it("GET /health returns ok status", async () => {
