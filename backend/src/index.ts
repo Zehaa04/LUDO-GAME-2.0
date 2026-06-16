@@ -3,6 +3,8 @@ import { createApp } from "./app";
 import { loadConfig } from "./config/env";
 import { configureRealtimeServer } from "./adapters/in/realtime/configureRealtimeServer";
 import { GameManagementRepository } from "./adapters/out/repositories/GameManagementRepository";
+import { GameEventRepository } from "./adapters/out/repositories/GameEventRepository";
+import { ConsoleEventPublisher } from "./adapters/out/publishers/ConsoleEventPublisher";
 import { SocketGameRealtimePublisher } from "./adapters/out/realtime/SocketGameRealtimePublisher";
 import { GameService } from "./application/services/GameService";
 import { ReadinessService } from "./application/services/ReadinessService";
@@ -16,12 +18,14 @@ const mainDb = new MainPrismaClient({ datasources: { db: { url: config.databaseU
 const gameDb = new GamePrismaClient({ datasources: { db: { url: config.gameDatabaseUrl } } });
 
 const gameRepository = new GameManagementRepository(mainDb, gameDb);
-const gameService = new GameService(gameRepository);
+const eventRepository = new GameEventRepository(gameDb);
+const eventPublisher = new ConsoleEventPublisher();
 const realtimePublisher = new SocketGameRealtimePublisher();
 const readinessService = new ReadinessService([
   new PrismaReadinessCheck("db-main", mainDb),
   new PrismaReadinessCheck("db-game", gameDb),
 ]);
+const gameService = new GameService(gameRepository, eventRepository, eventPublisher);
 
 const app = createApp({
   gameService,

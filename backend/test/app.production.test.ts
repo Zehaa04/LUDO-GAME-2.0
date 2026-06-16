@@ -3,6 +3,8 @@ import { GameState } from "@core/game.types";
 import { GameService } from "../src/application/services/GameService";
 import { ReadinessService } from "../src/application/services/ReadinessService";
 import { IGameManagementRepository } from "../src/ports/IGameManagementRepository";
+import { IGameEventRepository } from "../src/ports/IGameEventRepository";
+import { IEventPublisher } from "../src/ports/IEventPublisher";
 import { IGameRealtimePublisher } from "../src/ports/IGameRealtimePublisher";
 
 jest.mock("../src/middleware/auth", () => ({
@@ -35,21 +37,31 @@ class InMemoryGameManagementRepository implements IGameManagementRepository {
   }
 }
 
+const eventRepository: IGameEventRepository = {
+  saveEvent: async () => undefined,
+  getEventsByGameId: async () => [],
+  getAllEvents: async () => [],
+};
+
+const eventPublisher: IEventPublisher = {
+  publish: async () => undefined,
+};
+
 const buildApp = (readinessService?: ReadinessService, isProduction = false) => {
   const repository = new InMemoryGameManagementRepository();
-  const gameService = new GameService(repository);
+  const gameService = new GameService(repository, eventRepository, eventPublisher);
   return createApp({ gameService, readinessService, isProduction });
 };
 
 const buildAppWithRepository = (repository: IGameManagementRepository, isProduction = false) => {
-  const gameService = new GameService(repository);
+  const gameService = new GameService(repository, eventRepository, eventPublisher);
   return createApp({ gameService, isProduction });
 };
 
 describe("production app behavior", () => {
   it("publishes created games to the realtime publisher", async () => {
     const repository = new InMemoryGameManagementRepository();
-    const gameService = new GameService(repository);
+    const gameService = new GameService(repository, eventRepository, eventPublisher);
     const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
       gameCreated: jest.fn(),
       gameUpdated: jest.fn(),

@@ -1,6 +1,5 @@
 import { PrismaClient as MainPrismaClient, GameStatus } from "@prisma/client-main";
 import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
-
 import { GameState } from "@core/game.types";
 import { IGameManagementRepository } from "../../../ports/IGameManagementRepository";
 
@@ -32,7 +31,7 @@ export class GameManagementRepository implements IGameManagementRepository {
     const gameIds = games.map((game) => game.id);
     const snapshots = await this.gameDb.gameState.findMany({
       where: { gameId: { in: gameIds } },
-      orderBy: [{ gameId: "asc" }, { serialNo: "desc" }],
+      orderBy: [{ gameId: "asc" }, { serialNo: "desc" }]
     });
 
     const latestSnapshotMap = new Map<string, any>();
@@ -46,7 +45,7 @@ export class GameManagementRepository implements IGameManagementRepository {
   }
 
   async getGameById(id: string): Promise<GameState | null> {
-    const mainGame = await this.mainDb.game.findUnique({
+    const game = await this.mainDb.game.findUnique({
       where: { id },
       include: {
         players: {
@@ -57,48 +56,26 @@ export class GameManagementRepository implements IGameManagementRepository {
       }
     });
 
-    if (!mainGame) return null;
+    if (!game) {
+      return null;
+    }
 
     const latestSnapshot = await this.gameDb.gameState.findFirst({
-      where: { gameId: id },
-      orderBy: { serialNo: "desc" },
+      where: { gameId: game.id },
+      orderBy: { serialNo: "desc" }
     });
 
-    return this.mapPrismaGameToGameState(mainGame, latestSnapshot?.gameState);
+    return this.mapPrismaGameToGameState(game, latestSnapshot?.gameState);
   }
 
   async saveGame(game: GameState): Promise<void> {
-    await this.mainDb.game.upsert({
-      where: { id: game.id },
-      update: {
-        level: game.level,
-        gameStatus: game.status === "FINISHED" ? GameStatus.Completed : GameStatus.InProgress,
-        initialState: game.pawnPositions ? (game.pawnPositions as any) : {},
-      },
-      create: {
+    await this.mainDb.game.create({
+      data: {
         id: game.id,
         gameFormat: "Individual",
         level: game.level,
-        mode: "Online",
-        gameStatus: game.status === "FINISHED" ? GameStatus.Completed : GameStatus.InProgress,
+        gameStatus: GameStatus.InProgress,
         initialState: game.pawnPositions ? (game.pawnPositions as any) : {},
-      }
-    });
-
-    await this.gameDb.gameState.upsert({
-      where: {
-        gameId_serialNo: {
-          gameId: game.id,
-          serialNo: 1
-        }
-      },
-      update: {
-        gameState: game as any
-      },
-      create: {
-        gameId: game.id,
-        serialNo: 1,
-        gameState: game as any
       }
     });
   }
@@ -111,34 +88,30 @@ export class GameManagementRepository implements IGameManagementRepository {
       }
     });
 
-    const latestSnapshot = await this.gameDb.gameState.findFirst({
+    const maxSerial = await this.gameDb.gameState.aggregate({
       where: { gameId: game.id },
-      orderBy: { serialNo: "desc" },
+      _max: { serialNo: true }
     });
+
+    const nextSerial = (maxSerial._max.serialNo || 0) + 1;
 
     await this.gameDb.gameState.create({
       data: {
         gameId: game.id,
-        serialNo: (latestSnapshot?.serialNo || 0) + 1,
+        serialNo: nextSerial,
         gameState: game as any
       }
     });
   }
 
   private mapPrismaGameToGameState(gameRecord: any, latestSnapshotData?: any): GameState {
-    const players = gameRecord.players ? gameRecord.players.map((playerGame: any) => playerGame.player.id) : [];
-
-    let domainStatus: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE";
-    if (gameRecord.gameStatus === GameStatus.Completed) {
-      domainStatus = "FINISHED";
-    } else if (gameRecord.gameStatus === GameStatus.InProgress && players.length === 0) {
-      domainStatus = "LOBBY";
-    }
-
+    const players = gameRecord.players.map((pg: any) => pg.player.nickname);
     const rawLevel = gameRecord.level;
     const cleanLevel: 0 | 1 | 2 | 3 | 4 = [0, 1, 2, 3, 4].includes(rawLevel)
       ? (rawLevel as 0 | 1 | 2 | 3 | 4)
       : 0;
+
+    const domainStatus = gameRecord.gameStatus === GameStatus.Completed ? "FINISHED" : "ACTIVE";
 
     return {
       id: gameRecord.id,

@@ -7,4 +7,7 @@ module.exports = {
   },
   clearMocks: true,
   resetMocks: true,
+  moduleNameMapper: {
+    '^@core/(.*)$': '<rootDir>/../core/$1',
+  },
 };
