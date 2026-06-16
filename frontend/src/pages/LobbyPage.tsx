@@ -1,18 +1,28 @@
 import { useNavigate } from "react-router-dom";
 import { Lobby } from "../components/Lobby";
+import { getLevelSettings } from "../game/ludoRules";
 
 function LobbyPage() {
   const navigate = useNavigate();
 
   return (
     <Lobby
-      onJoinGame={(gameId) => {
+      onJoinGame={(gameId, level, playerCount) => {
         localStorage.setItem("joined-room", gameId);
+        localStorage.setItem("player-count", String(playerCount));
+        localStorage.setItem("ludo-level", String(level));
+        localStorage.setItem(
+          "ludo-settings",
+          JSON.stringify(getLevelSettings(level))
+        );
+
         navigate("/game");
       }}
       onCreateGame={(players) => {
+        localStorage.removeItem("joined-room");
         localStorage.setItem("player-count", String(players));
-        navigate("/game");
+
+        navigate("/levels");
       }}
       isDarkMode={true}
     />

@@ -2,15 +2,39 @@
 import { useState } from "react";
 
 type LobbyProps = {
-  onJoinGame: (gameId: string) => void;
-  onCreateGame: (level: number) => void;
+  onJoinGame: (gameId: string, level: number, playerCount: number) => void;
+  onCreateGame: (players: number) => void;
   isDarkMode?: boolean;
 };
 
 const rooms = [
-  { id: "room-1", name: "Classic Room", players: "2/4", color: "blue", dot: "\u{1F535}" },
-  { id: "room-2", name: "Fast Match", players: "1/2", color: "green", dot: "\u{1F7E2}" },
-  { id: "room-3", name: "Friends Lobby", players: "3/4", color: "yellow", dot: "\u{1F7E1}" },
+  {
+    id: "room-1",
+    name: "Classic Room",
+    currentPlayers: 2,
+    maxPlayers: 4,
+    level: 0,
+    color: "blue",
+    dot: "\u{1F535}",
+  },
+  {
+    id: "room-2",
+    name: "Fast Match",
+    currentPlayers: 1,
+    maxPlayers: 2,
+    level: 2,
+    color: "green",
+    dot: "\u{1F7E2}",
+  },
+  {
+    id: "room-3",
+    name: "Friends Lobby",
+    currentPlayers: 3,
+    maxPlayers: 4,
+    level: 4,
+    color: "yellow",
+    dot: "\u{1F7E1}",
+  },
 ];
 
 export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
@@ -29,7 +53,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         <div className="brand-row">
           <div className="ludo-logo">
             <div className="logo-ring" />
-            <div className="logo-dice">âš‚</div>
+            <div className="logo-dice">🎲</div>
           </div>
 
           <div>
@@ -49,10 +73,10 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             <span className="badge">Online Lobby</span>
             <h2>Start your next match</h2>
             <p>
-              Premium Ludo experience with AI battles, online matches and private rooms.
+              Premium Ludo experience with AI battles, online matches and
+              private rooms.
             </p>
-</div>
-        
+          </div>
 
           <div className="preview-card">
             <div className="modern-board">
@@ -73,10 +97,13 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             <span>3 options</span>
           </div>
 
-          <button onClick={() => {
+          <button
+            onClick={() => {
               localStorage.setItem("game-mode", "ai");
               onCreateGame(2);
-            }} className="mode-item">
+            }}
+            className="mode-item"
+          >
             <span className="mode-icon">{"\u2726"}</span>
             <div>
               <strong>1 vs KI</strong>
@@ -85,7 +112,10 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
           </button>
 
           <button
-            onClick={() => onJoinGame("online-match")}
+            onClick={() => {
+              localStorage.setItem("game-mode", "online");
+              onJoinGame("online-match", 0, 4);
+            }}
             className="mode-item"
           >
             <span className="mode-icon">{"\u25C9"}</span>
@@ -120,10 +150,22 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
                 <strong>
                   {room.dot} {room.name}
                 </strong>
-                <p>{room.players} players online</p>
+
+                <p>
+                  {room.currentPlayers}/{room.maxPlayers} players online
+                </p>
+
+                <span className="room-level">Level {room.level}</span>
               </div>
 
-              <button onClick={() => onJoinGame(room.id)}>Join</button>
+              <button
+                onClick={() => {
+                  localStorage.setItem("game-mode", "online");
+                  onJoinGame(room.id, room.level, room.maxPlayers);
+                }}
+              >
+                Join
+              </button>
             </div>
           ))}
         </section>
@@ -179,6 +221,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               <button
                 className="primary-btn"
                 onClick={() => {
+                  localStorage.setItem("game-mode", "private-room");
                   localStorage.setItem("room-name", roomName || "My Room");
                   onCreateGame(players);
                   setShowCreateRoom(false);
