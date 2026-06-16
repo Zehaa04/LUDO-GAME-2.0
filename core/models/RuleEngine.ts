@@ -1,5 +1,3 @@
-// core/models/RuleEngine.ts
-
 import { Figure }        from "./Figure";
 import { PlayerColor,
          TileType }      from "./types";

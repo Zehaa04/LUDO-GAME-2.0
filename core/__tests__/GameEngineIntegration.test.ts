@@ -2,7 +2,7 @@ import { GameEngine, GameEngineConfig } from "../models/GameEngine";
 import { IDiceService }                 from "../ports/IDiceService";
 import { IGameRepository }              from "../ports/IGameRepository";
 import { PlayerColor }                  from "../models/types";
-import { Figure } from "models/Figure";
+import { Figure } from "../models/Figure";
 
 // -----------------------------------------------------------------------
 // Helpers

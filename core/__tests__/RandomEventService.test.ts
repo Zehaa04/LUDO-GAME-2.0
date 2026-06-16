@@ -1,5 +1,3 @@
-// core/__tests__/RandomEventService.test.ts
-
 import { RandomEventService, RandomEventType } from "../models/RandomEventService";
 import { Player }   from "../models/Player";
 import { Board }    from "../models/Board";

@@ -1,5 +1,3 @@
-// core/models/GameEngine.ts
-
 import { Board }             from "./Board";
 import { Player }            from "./Player";
 import { RuleContext, RuleEngine }        from "./RuleEngine";
@@ -73,6 +71,14 @@ export class GameEngine {
     PlayerColor.Blue,
     PlayerColor.Green,
     PlayerColor.Yellow,
+    PlayerColor.Alien,
+    PlayerColor.Magician,
+    PlayerColor.Robot,
+    PlayerColor.Ghost,
+    PlayerColor.Fox,
+    PlayerColor.Hare,
+    PlayerColor.Owl,
+    PlayerColor.Tortoise,
   ];
 
  

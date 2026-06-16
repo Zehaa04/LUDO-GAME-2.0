@@ -1,6 +1,44 @@
-// backend/src/index.ts
+import { existsSync } from "fs";
+import { resolve } from "path";
+import dotenv from "dotenv";
 
-import { createApp }                             from "./app";
+const envPaths = [
+  resolve(__dirname, "../.env"),
+  resolve(__dirname, "../.env.example"),
+  resolve(process.cwd(), ".env"),
+  resolve(process.cwd(), ".env.example"),
+];
+
+let envLoaded = false;
+for (const envFile of envPaths) {
+  if (!existsSync(envFile)) continue;
+  const result = dotenv.config({ path: envFile });
+  if (result.error) throw result.error;
+  envLoaded = true;
+  if (envFile.endsWith(".env.example")) {
+    console.warn("Loaded backend environment from .env.example");
+  }
+  break;
+}
+
+if (!envLoaded) {
+  dotenv.config();
+}
+
+if (!process.env.DATABASE_URL || !process.env.GAME_DATABASE_URL) {
+  console.warn(
+    "[Backend] DATABASE_URL or GAME_DATABASE_URL is not set after env loading. " +
+    "Game DB persistence will be disabled unless these variables are present.",
+  );
+} else {
+  console.log(
+    `[Backend] Loaded env: DATABASE_URL=${process.env.DATABASE_URL ? "yes" : "no"}, GAME_DATABASE_URL=${process.env.GAME_DATABASE_URL ? "yes" : "no"}`,
+  );
+}
+//************************
+// This for DB Connection Troubleshooting, while Testing */
+
+
 import { createServer }                          from "http";
 import { Server }                                from "socket.io";
 import type { IGameRepository }                  from "../../core/ports/IGameRepository";
@@ -10,17 +48,17 @@ import { DiceHttpAdapter }                       from "../../core/infrastructure
 import { SocketAdapter }                         from "./adapters/in/SocketAdapter";
 import type { IDiceService }                     from "../../core/ports/IDiceService";
 
-// Prisma client is optional for lightweight testing. Try to require at runtime.
+// Prisma clients are optional for lightweight testing. Try to require them at runtime.
 let MainPrismaClient: any = null;
 let GamePrismaClient: any = null;
-// Disabled for now — use InMemoryGameRepository for testing
-// try {
-//   // eslint-disable-next-line @typescript-eslint/no-var-requires
-//   MainPrismaClient = require("@prisma/client").PrismaClient;
-//   GamePrismaClient = require("@prisma/client").PrismaClient;
-// } catch (err) {
-//   console.warn("@prisma/client not available — running without DB clients");
-// }
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  MainPrismaClient = require("@prisma/client-main").PrismaClient;
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  GamePrismaClient = require("@prisma/client-game").PrismaClient;
+} catch (err) {
+  console.warn("Prisma clients not available — running without DB clients");
+}
 
 class InMemoryGameRepository implements IGameRepository {
   private readonly snapshots = new Map<string, GameSnapshot>();
@@ -95,23 +133,30 @@ const diceService: IDiceService = process.env.DICE_SERVICE_URL
   ? new DiceHttpAdapter(process.env.DICE_SERVICE_URL)
   : new RandomDiceService();
 
-// --- Express app ---
-const app    = createApp();
-const server = createServer(app);
+async function bootstrap() {
+  const { createApp } = await import("./app");
+  const app = createApp();
+  const server = createServer(app);
 
-// --- Socket.IO ---
-const io = new Server(server, {
-  cors: { origin: "*" }, // TODO: tighten in production
-});
+  // --- Socket.IO ---
+  const io = new Server(server, {
+    cors: { origin: "*" }, // TODO: tighten in production
+  });
 
-const socketAdapter = new SocketAdapter(io, diceService, gameRepository);
+  const socketAdapter = new SocketAdapter(io, diceService, gameRepository);
 
-io.on("connection", (socket) => {
-  console.log(`Client connected: ${socket.id}`);
-  socketAdapter.registerEvents(socket);
-});
+  io.on("connection", (socket) => {
+    console.log(`Client connected: ${socket.id}`);
+    socketAdapter.registerEvents(socket);
+  });
 
-// --- Start ---
-server.listen(port, () => {
-  console.log(`Backend listening on :${port}`);
+  // --- Start ---
+  server.listen(port, () => {
+    console.log(`Backend listening on :${port}`);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error("Backend bootstrap failed", err);
+  process.exit(1);
 });

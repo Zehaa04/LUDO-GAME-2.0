@@ -3,6 +3,14 @@ export enum PlayerColor {
     Blue = 'blue',
     Green = 'green',
     Yellow = 'yellow',
+    Alien = 'alien',
+    Magician = 'magician',
+    Robot = 'robot',
+    Ghost = 'ghost',
+    Fox = 'fox',
+    Hare = 'hare',
+    Owl = 'owl',
+    Tortoise = 'tortoise',
 }
 
 export enum TileType {

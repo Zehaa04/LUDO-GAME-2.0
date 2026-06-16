@@ -1,5 +1,3 @@
-// core/models/Move.ts
-
 import { GameSnapshot } from "./GameEngine";
 
 export interface MoveRequest {

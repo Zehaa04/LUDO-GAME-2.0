@@ -1,5 +1,3 @@
-// domain/ports/IBoardReader.ts
-
 import { Figure }      from "../models/Figure";
 import { Tile }        from "../models/Tile";
 import { PlayerColor } from "../models/types";

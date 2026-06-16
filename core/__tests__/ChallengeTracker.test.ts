@@ -1,5 +1,3 @@
-// core/__tests__/ChallengeTracker.test.ts
-
 import { ChallengeTracker, MoveContext } from "../models/ChallengeTracker";
 import { ScoreCalculator }               from "../models/ScoreCalculator";
 

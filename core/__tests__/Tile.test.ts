@@ -1,5 +1,3 @@
-// core/__tests__/Tile.test.ts
-
 import { Tile }                  from "../models/Tile";
 import { Figure }                from "../models/Figure";
 import { PlayerColor, TileType } from "../models/types";

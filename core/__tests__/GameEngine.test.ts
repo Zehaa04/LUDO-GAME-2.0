@@ -1,12 +1,8 @@
-// core/__tests__/GameEngine.test.ts
-
 import { GameEngine, GameEngineConfig } from "../models/GameEngine";
 import { IDiceService }                 from "../ports/IDiceService";
 import { IGameRepository }              from "../ports/IGameRepository";
 
-// -----------------------------------------------------------------------
-// Stubs
-// -----------------------------------------------------------------------
+
 const makeDice = (value: number): IDiceService => ({
   roll: async () => value,
 });

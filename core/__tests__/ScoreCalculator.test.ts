@@ -1,5 +1,3 @@
-// core/__tests__/ScoreCalculator.test.ts
-
 import { ScoreCalculator } from "../models/ScoreCalculator";
 
 describe("ScoreCalculator — Basic Rules (no multiplier)", () => {

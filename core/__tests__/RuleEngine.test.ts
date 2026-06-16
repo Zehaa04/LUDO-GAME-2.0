@@ -1,5 +1,3 @@
-// core/__tests__/RuleEngine.test.ts
-
 import { RuleEngine, RuleConfig, RejectionReason } from "../models/RuleEngine";
 import { Figure }                from "../models/Figure";
 import { PlayerColor, TileType } from "../models/types";

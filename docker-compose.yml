@@ -34,10 +34,10 @@ services:
       KEYCLOAK_CLIENT_ID: backend
     ports:
       - "3000:3000"
-    #depends_on:
-     # - db-main
-      #- db-game
-      #- keycloak
+    depends_on:
+      - db-main
+      - db-game
+      - keycloak
     volumes:
       - ./backend:/app
       - ./core:/core

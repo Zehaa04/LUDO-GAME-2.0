@@ -1,5 +1,3 @@
-// core/models/ScoreCalculator.ts
-
 import { RuleConfig } from "./RuleEngine";
 
 // -----------------------------------------------------------------------

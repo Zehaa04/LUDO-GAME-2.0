@@ -1,5 +1,3 @@
-// core/__tests__/Player.test.ts
-
 import { Player }                   from "../models/Player";
 import { PlayerColor, FigureState } from "../models/types";
 

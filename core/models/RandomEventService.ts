@@ -1,5 +1,3 @@
-// core/models/RandomEventService.ts
-
 import { Board }       from "./Board";
 import { Player }      from "./Player";
 import { Figure }      from "./Figure";

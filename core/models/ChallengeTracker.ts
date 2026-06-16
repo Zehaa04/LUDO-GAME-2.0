@@ -1,10 +1,6 @@
-// core/models/ChallengeTracker.ts
-
 import { ScoreCalculator } from "./ScoreCalculator";
 
-// -----------------------------------------------------------------------
-// XP values from PDF
-// -----------------------------------------------------------------------
+
 const XP = {
   PAYBACK:          30,
   FASTEST_RUNNER:   100,
@@ -13,7 +9,7 @@ const XP = {
   AGGRESSIVE:       100,
 };
 
-// Increments from PDF
+
 const XP_INC = {
   PAYBACK:          20,
   FASTEST_RUNNER:   "x2",  // multiplier not flat increment

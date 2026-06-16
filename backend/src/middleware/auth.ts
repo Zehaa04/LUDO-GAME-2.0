@@ -1,3 +1,5 @@
+import type { GetVerificationKey } from "express-jwt";
+import type { Secret } from "jsonwebtoken";
 import { expressjwt as jwt } from "express-jwt";
 import jwksRsa from "jwks-rsa";
 
@@ -13,7 +15,7 @@ export const checkJwt = jwt({
     cache: true,
     rateLimit: true,
     jwksUri,
-  }),
+  }) as unknown as Secret | GetVerificationKey,
   issuer,
   algorithms: ["RS256"],
 });

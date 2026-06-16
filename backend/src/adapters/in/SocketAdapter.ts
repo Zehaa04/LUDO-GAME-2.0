@@ -24,9 +24,15 @@ export class SocketAdapter {
     // ------------------------------------------------------------------
     // Frontend emits "create_game" with full lobby config
     // ------------------------------------------------------------------
-    socket.on("create_game", (config: GameConfig) => {
+    socket.on("create_game", async (config: GameConfig) => {
       try {
         const game = new Game(config, this.diceService, this.gameRepository);
+        await this.gameRepository.saveInitialState(
+          game.getSnapshot(),
+          config.gameFormat,
+          config.level,
+          config.mode,
+        );
         this.activeGames.set(game.gameId, game);
         socket.join(game.gameId);
         socket.emit("game_created", { gameId: game.gameId });
