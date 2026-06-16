@@ -747,3 +747,141 @@
     padding: 15px;
   }
 }
+/* =========================
+   SINGLE ROOM INSIDE GAME MODES
+========================= */
+
+.lobby-layout {
+  grid-template-columns: 1fr;
+}
+
+.modes-card {
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.modes-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.modes-list .mode-item {
+  margin-bottom: 0;
+  min-height: 126px;
+  align-items: flex-start;
+}
+
+.available-room {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.room-header-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.room-header-line h4 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.6px;
+}
+
+.room-header-line p {
+  margin: 6px 0 0;
+  color: #cbd5e1;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.room-label {
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.16);
+  color: #bfdbfe;
+  font-size: 12px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+
+.compact-room {
+  margin-bottom: 0;
+  padding: 20px;
+  border-radius: 24px;
+}
+
+.compact-room .room-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.room-status-dot {
+  width: 18px;
+  height: 18px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: #3b82f6;
+  box-shadow: 0 0 22px rgba(59, 130, 246, 0.75);
+  flex-shrink: 0;
+}
+
+.compact-room.blue {
+  border-left: 4px solid #3b82f6;
+}
+
+.compact-room button {
+  padding: 13px 25px;
+  border-radius: 16px;
+  font-weight: 850;
+}
+
+.room-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.compact-room .room-level,
+.room-players {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #cbd5e1 !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  opacity: 1 !important;
+  margin-top: 0 !important;
+}
+
+@media (max-width: 950px) {
+  .modes-list {
+    grid-template-columns: 1fr;
+  }
+
+  .modes-list .mode-item {
+    min-height: auto;
+  }
+}
+
+@media (max-width: 620px) {
+  .room-header-line,
+  .compact-room {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .compact-room button {
+    width: 100%;
+  }
+}

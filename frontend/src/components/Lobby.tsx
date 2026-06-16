@@ -15,25 +15,6 @@ const rooms = [
     maxPlayers: 4,
     level: 0,
     color: "blue",
-    dot: "\u{1F535}",
-  },
-  {
-    id: "room-2",
-    name: "Fast Match",
-    currentPlayers: 1,
-    maxPlayers: 2,
-    level: 2,
-    color: "green",
-    dot: "\u{1F7E2}",
-  },
-  {
-    id: "room-3",
-    name: "Friends Lobby",
-    currentPlayers: 3,
-    maxPlayers: 4,
-    level: 4,
-    color: "yellow",
-    dot: "\u{1F7E1}",
   },
 ];
 
@@ -100,87 +81,96 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             </div>
           </div>
         </section>
-
-        {/* GAME MODES */}
+        {/* GAME MODES + ROOM */}
         <section className="panel modes-card">
           <div className="panel-title">
             <h3>Game Modes</h3>
-            <span>3 options</span>
+            <span>3 modes + 1 room</span>
           </div>
 
-          <button
-            onClick={() => {
-              localStorage.setItem("game-mode", "ai");
-              onCreateGame(2);
-            }}
-            className="mode-item"
-          >
-            <span className="mode-icon">{"\u2726"}</span>
-            <div>
-              <strong>1 vs AI</strong>
-              <p>Play instantly against intelligent AI.</p>
-            </div>
-          </button>
-
-          <button
-            onClick={() => {
-              localStorage.setItem("game-mode", "online");
-              onJoinGame("online-match", 0, 4);
-            }}
-            className="mode-item"
-          >
-            <span className="mode-icon">{"\u25C9"}</span>
-            <div>
-              <strong>Online Match</strong>
-              <p>Play against real players online.</p>
-            </div>
-          </button>
-
-          <button
-            onClick={() => setShowCreateRoom(true)}
-            className="mode-item"
-          >
-            <span className="mode-icon">{"\u25C6"}</span>
-            <div>
-              <strong>Create Room</strong>
-              <p>Create your private room and invite friends.</p>
-            </div>
-          </button>
-        </section>
-
-        {/* ACTIVE GAMES */}
-        <section className="panel games-card">
-          <div className="panel-title">
-            <h3>Active Games</h3>
-            <span>{rooms.length} rooms</span>
-          </div>
-
-          {rooms.map((room) => (
-            <div className={`game-item ${room.color}`} key={room.id}>
+          <div className="modes-list">
+            <button
+              onClick={() => {
+                localStorage.setItem("game-mode", "ai");
+                onCreateGame(2);
+              }}
+              className="mode-item"
+            >
+              <span className="mode-icon">{"\u2726"}</span>
               <div>
-                <strong>
-                  {room.dot} {room.name}
-                </strong>
+                <strong>1 vs AI</strong>
+                <p>Play instantly against intelligent AI.</p>
+              </div>
+            </button>
 
-                <p>
-                  {room.currentPlayers}/{room.maxPlayers} players online
-                </p>
+            <button
+              onClick={() => {
+                localStorage.setItem("game-mode", "online");
+                onJoinGame("online-match", 0, 4);
+              }}
+              className="mode-item"
+            >
+              <span className="mode-icon">{"\u25C9"}</span>
+              <div>
+                <strong>Online Match</strong>
+                <p>Play against real players online.</p>
+              </div>
+            </button>
 
-                <span className="room-level">Level {room.level}</span>
+            <button
+              onClick={() => setShowCreateRoom(true)}
+              className="mode-item"
+            >
+              <span className="mode-icon">{"\u25C6"}</span>
+              <div>
+                <strong>Create Room</strong>
+                <p>Create your private room and invite friends.</p>
+              </div>
+            </button>
+          </div>
+
+          <div className="available-room">
+            <div className="room-header-line">
+              <div>
+                <h4>Available Room</h4>
+                <p>Join an open room and start playing online.</p>
               </div>
 
-              <button
-                onClick={() => {
-                  localStorage.setItem("game-mode", "online");
-                  onJoinGame(room.id, room.level, room.maxPlayers);
-                }}
-              >
-                Join
-              </button>
+              <span className="room-label">1 room</span>
             </div>
-          ))}
+
+            {rooms.map((room) => (
+              <div className={"game-item compact-room " + room.color} key={room.id}>
+                <div className="room-info">
+                  <span className="room-status-dot" />
+
+                  <div>
+                    <strong>{room.name}</strong>
+
+                    <p>
+                      {room.currentPlayers}/{room.maxPlayers} players online
+                    </p>
+
+                    <div className="room-meta">
+                      <span className="room-level">Level {room.level}</span>
+                      <span className="room-players">Open match</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => {
+                    localStorage.setItem("game-mode", "online");
+                    onJoinGame(room.id, room.level, room.maxPlayers);
+                  }}
+                >
+                  Join
+                </button>
+              </div>
+            ))}
+          </div>
         </section>
-      </main>
+        </main>
 
       {/* RULES MODAL */}
       {showRules && (
