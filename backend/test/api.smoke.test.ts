@@ -1,6 +1,8 @@
 import request from "supertest";
 import type { GameState } from "../../core/game.types";
 import type { IGameManagementRepository } from "../src/ports/IGameManagementRepository";
+import type { IGameEventRepository } from "../src/ports/IGameEventRepository";
+import type { IEventPublisher } from "../src/ports/IEventPublisher";
 import { GameService } from "../src/application/services/GameService";
 
 const mockGames = new Map<string, GameState>();
@@ -83,8 +85,20 @@ const buildUnsignedJwt = (payload: object) => {
   return `${toBase64Url(header)}.${toBase64Url(payload)}.signature`;
 };
 
+const testEventRepository: IGameEventRepository = {
+  saveEvent: async () => undefined,
+  getEventsByGameId: async () => [],
+  getAllEvents: async () => [],
+};
+
+const testEventPublisher: IEventPublisher = {
+  publish: async () => undefined,
+};
+
 describe("Backend smoke / contract tests", () => {
-  const app = createApp({ gameService: new GameService(testRepository) });
+  const app = createApp({
+    gameService: new GameService(testRepository, testEventRepository, testEventPublisher)
+  });
 
   beforeEach(() => {
     mockGames.clear();

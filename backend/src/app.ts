@@ -1,32 +1,64 @@
 import cors from "cors";
-import express from "express";
-// Optional: in Docker we pass env vars via compose; locally devs may use .env.
-// If dotenv isn't installed in a given runtime image, don't fail startup.
+import express, { NextFunction, Request, Response } from "express";
 try {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   require("dotenv/config");
 } catch {
-  // ignore
 }
 
 import { checkJwt } from "./middleware/auth";
+import { createErrorHandler } from "./middleware/errorHandler";
 import { GameService } from "./application/services/GameService";
+import { ReadinessService } from "./application/services/ReadinessService";
+import { IGameRealtimePublisher } from "./ports/IGameRealtimePublisher";
 
 interface AppDependencies {
   gameService: GameService;
+  readinessService?: ReadinessService;
+  realtimePublisher?: IGameRealtimePublisher;
+  corsOrigins?: string[];
+  isProduction?: boolean;
 }
 
-export function createApp({ gameService }: AppDependencies) {
+type AsyncRouteHandler = (req: Request, res: Response, next: NextFunction) => Promise<unknown>;
+
+const asyncHandler = (handler: AsyncRouteHandler) => {
+  return (req: Request, res: Response, next: NextFunction) => {
+    void handler(req, res, next).catch(next);
+  };
+};
+
+export function createApp({
+  gameService,
+  readinessService,
+  realtimePublisher,
+  corsOrigins,
+  isProduction = false,
+}: AppDependencies) {
   const app = express();
 
-  app.use(cors());
-  app.use(express.json());
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
+  app.use(cors(corsOrigins ? { origin: corsOrigins } : undefined));
+  app.use(express.json({ limit: "1mb" }));
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "ludo-backend" });
   });
 
-  app.get("/api/games", async (req, res) => {
+  app.get("/ready", asyncHandler(async (_req, res) => {
+    if (!readinessService) {
+      return res.json({ status: "ready", checks: [] });
+    }
+
+    const report = await readinessService.getReadiness();
+    return res.status(report.status === "ready" ? 200 : 503).json(report);
+  }));
+
+  app.get("/api/games", asyncHandler(async (req, res) => {
     const rawLevel = req.query.level;
     let level: number | undefined;
 
@@ -39,10 +71,10 @@ export function createApp({ gameService }: AppDependencies) {
     }
 
     const games = await gameService.getAllGames(level);
-    res.json(games);
-  });
+    return res.json(games);
+  }));
 
-  app.post("/api/games", async (req, res) => {
+  app.post("/api/games", asyncHandler(async (req, res) => {
     const level = req.body.level !== undefined ? Number(req.body.level) : 0;
 
     if (!Number.isInteger(level) || ![0, 1, 2, 3, 4].includes(level)) {
@@ -50,17 +82,24 @@ export function createApp({ gameService }: AppDependencies) {
     }
 
     const game = await gameService.createGame(level as 0 | 1 | 2 | 3 | 4);
-    res.status(201).json(game);
-  });
+    realtimePublisher?.gameCreated(game);
+    return res.status(201).json(game);
+  }));
 
-  app.get("/api/games/:id", async (req, res) => {
+  app.get("/api/games/:id", asyncHandler(async (req, res) => {
     const game = await gameService.getGameById(req.params.id);
-    game ? res.json(game) : res.status(404).json({ error: "Not found" });
-  });
+    return game ? res.json(game) : res.status(404).json({ error: "Not found" });
+  }));
 
   app.get("/protected", checkJwt, (_req, res) => {
     res.json({ message: "secured route works" });
   });
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
+
+  app.use(createErrorHandler(isProduction));
 
   return app;
 }
