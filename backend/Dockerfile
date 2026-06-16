@@ -4,13 +4,14 @@ WORKDIR /app
 
 RUN apk add --no-cache openssl libc6-compat
 
-COPY package*.json ./
+COPY backend/package*.json ./
 RUN npm install
 
-COPY tsconfig.json ./
-COPY prisma ./prisma
+COPY backend/tsconfig.json ./tsconfig.json
+COPY backend/prisma ./prisma
+COPY core /core
 RUN npm run prisma:generate
-COPY src ./src
+COPY backend/src ./src
 
 EXPOSE 3000
 

@@ -46,6 +46,17 @@ check_not_contains() {
   fi
 }
 
+check_not_contains_multiline() {
+  local file="$1"
+  local pattern="$2"
+  local description="$3"
+  if rg -U -q --pcre2 "$pattern" "$file"; then
+    fail "$description"
+  else
+    pass "$description"
+  fi
+}
+
 echo "[doc-check] validating compose service naming"
 check_contains "$COMPOSE_FILE" '^\s{2}db-main:\s*$' "compose contains db-main service"
 check_contains "$COMPOSE_FILE" '^\s{2}db-game:\s*$' "compose contains db-game service"
@@ -83,6 +94,14 @@ fi
 echo "[doc-check] validating CI job presence"
 check_contains "$PIPELINE_FILE" '^docs_consistency:\s*$' "pipeline contains docs_consistency job"
 check_contains "$PIPELINE_FILE" 'npm run test:docs' "docs_consistency job runs npm run test:docs"
+check_contains "$PIPELINE_FILE" '^e2e_codeception:\s*$' "pipeline contains e2e_codeception job"
+
+echo "[doc-check] validating e2e CI behavior"
+check_contains "$README_FILE" 'automatic \+ blocking' "README documents current automatic blocking E2E behavior"
+check_not_contains_multiline "$PIPELINE_FILE" '(?ms)^e2e_codeception:\s*\n(?:\s+.*\n)*?\s+when:\s+manual\s*$' \
+  "e2e_codeception job is not manual"
+check_not_contains_multiline "$PIPELINE_FILE" '(?ms)^e2e_codeception:\s*\n(?:\s+.*\n)*?\s+allow_failure:\s+true\s*$' \
+  "e2e_codeception job is not allow_failure"
 
 if [[ "$failures" -gt 0 ]]; then
   echo "[doc-check] completed with $failures failure(s)"

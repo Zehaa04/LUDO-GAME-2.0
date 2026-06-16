@@ -59,6 +59,14 @@ const buildAppWithRepository = (repository: IGameManagementRepository, isProduct
 };
 
 describe("production app behavior", () => {
+  it("adds security headers to normal responses", async () => {
+    const res = await request(buildApp()).get("/health");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["referrer-policy"]).toBe("no-referrer");
+  });
+
   it("publishes created games to the realtime publisher", async () => {
     const repository = new InMemoryGameManagementRepository();
     const gameService = new GameService(repository, eventRepository, eventPublisher);
@@ -73,6 +81,46 @@ describe("production app behavior", () => {
     expect(res.status).toBe(201);
     expect(realtimePublisher.gameCreated).toHaveBeenCalledTimes(1);
     expect(realtimePublisher.gameCreated).toHaveBeenCalledWith(res.body);
+  });
+
+  it("returns JSON 500 when POST /api/games fails in the service and does not publish realtime events", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
+      gameCreated: jest.fn(),
+      gameUpdated: jest.fn(),
+    };
+    const gameService = {
+      createGame: jest.fn(async () => {
+        throw new Error("create failed");
+      }),
+    } as unknown as GameService;
+    const app = createApp({ gameService, realtimePublisher });
+
+    const res = await request(app).post("/api/games").send({ level: 2 });
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "create failed" });
+    expect(gameService.createGame).toHaveBeenCalledWith(2);
+    expect(realtimePublisher.gameCreated).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("rejects invalid POST /api/games levels before calling the service or realtime publisher", async () => {
+    const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
+      gameCreated: jest.fn(),
+      gameUpdated: jest.fn(),
+    };
+    const gameService = {
+      createGame: jest.fn(),
+    } as unknown as GameService;
+    const app = createApp({ gameService, realtimePublisher });
+
+    const res = await request(app).post("/api/games").send({ level: 2.5 });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
+    expect(gameService.createGame).not.toHaveBeenCalled();
+    expect(realtimePublisher.gameCreated).not.toHaveBeenCalled();
   });
 
   it("GET /ready returns ready when dependencies pass", async () => {
@@ -93,6 +141,16 @@ describe("production app behavior", () => {
     });
   });
 
+  it("GET /ready returns ready with empty checks when no readiness service is configured", async () => {
+    const res = await request(buildApp()).get("/ready");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      status: "ready",
+      checks: [],
+    });
+  });
+
   it("GET /ready returns 503 when a dependency fails", async () => {
     const readinessService = new ReadinessService([
       { name: "db-main", check: async () => ({ name: "db-main", status: "ok" }) },
@@ -102,13 +160,46 @@ describe("production app behavior", () => {
     const res = await request(buildApp(readinessService)).get("/ready");
 
     expect(res.status).toBe(503);
-    expect(res.body).toMatchObject({ status: "not_ready" });
+    expect(res.body).toEqual({
+      status: "not_ready",
+      checks: [
+        { name: "db-main", status: "ok" },
+        { name: "db-game", status: "error", message: "offline" },
+      ],
+    });
+  });
+
+  it("GET /ready returns JSON 500 when the readiness service throws", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const readinessService = {
+      getReadiness: async () => {
+        throw new Error("readiness exploded");
+      },
+    } as unknown as ReadinessService;
+
+    const res = await request(buildApp(readinessService)).get("/ready");
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "readiness exploded" });
+    errorSpy.mockRestore();
   });
 
   it("returns JSON 404 for unknown routes", async () => {
     const res = await request(buildApp()).get("/does-not-exist");
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: "Not found" });
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+  });
+
+  it("returns JSON 413 when the request body exceeds the JSON parser limit", async () => {
+    const largePayload = { note: "x".repeat(1024 * 1024 + 1) };
+
+    const res = await request(buildApp()).post("/api/games").send(largePayload);
+
+    expect(res.status).toBe(413);
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(res.body).toHaveProperty("error");
+    expect(String(res.body.error)).toMatch(/too large/i);
   });
 
   it("returns JSON 500 when a repository call fails", async () => {

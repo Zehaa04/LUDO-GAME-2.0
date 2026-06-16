@@ -46,14 +46,30 @@ prisma_validate:
 build_images:
   stage: build
   script:
-    - docker build -t ludo-backend ./backend
+    - docker build -f backend/Dockerfile -t ludo-backend .
     - docker build -t ludo-frontend ./frontend
+
+production_build_validation:
+  stage: build
+  script:
+    - npm --prefix backend ci
+    - npm --prefix frontend ci
+    - npm --prefix dice-service ci
+    - npm run test:builds
 
 seed_repeatability:
   stage: seed
   script:
     - npm --prefix backend ci
     - bash scripts/seed_repeatability.sh
+  after_script:
+    - docker compose down -v --remove-orphans || true
+
+db_repository_integration:
+  stage: seed
+  script:
+    - npm --prefix backend ci
+    - bash scripts/db_integration.sh
   after_script:
     - docker compose down -v --remove-orphans || true
 

@@ -72,4 +72,11 @@ if [[ "$states_count" != "4" ]]; then
   exit 1
 fi
 
+echo "[seed] verifying game_event baseline"
+events_count="$(docker compose exec -T db-game psql -U ludo -d ludo_game -tAc 'SELECT COUNT(*) FROM game_event;')"
+if [[ "$events_count" != "0" ]]; then
+  echo "[seed] ERROR: expected 0 game_event rows after repeated seed, got $events_count" >&2
+  exit 1
+fi
+
 echo "[seed] done"
