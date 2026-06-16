@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   db-main:
     image: postgres:15-alpine
@@ -28,13 +26,18 @@ services:
     container_name: ludo-backend
     environment:
       PORT: 3000
-      DATABASE_URL: postgresql://ludo:ludo@db:5432/ludo?schema=public
+      DATABASE_URL: postgresql://ludo:ludo@db-main:5432/ludo_main?schema=public
       GAME_DATABASE_URL: postgresql://ludo:ludo@db-game:5432/ludo_game?schema=public
+      
+      KEYCLOAK_URL: http://localhost:8080
+      KEYCLOAK_REALM: isep-01
+      KEYCLOAK_CLIENT_ID: backend
     ports:
       - "3000:3000"
     depends_on:
       - db-main
       - db-game
+      - keycloak
     volumes:
       - ./backend:/app
       - /app/node_modules
@@ -47,7 +50,9 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: admin
     ports:
       - "8080:8080"
-    command: start-dev
+    command: start-dev --import-realm
+    volumes:
+      - ./keycloak/import:/opt/keycloak/data/import:ro
 
   frontend:
     build: ./frontend

@@ -1,34 +1,22 @@
-import cors from "cors";
-import express from "express";
-import { dbAdapter } from "./dbAdapter";
-import { GameService } from "./services/GameService";
+import { createApp } from "./app";
+import { GameManagementRepository } from "./adapters/out/repositories/GameManagementRepository";
+import { GameEventRepository } from "./adapters/out/repositories/GameEventRepository";
+import { ConsoleEventPublisher } from "./adapters/out/publishers/ConsoleEventPublisher";
+import { GameService } from "./application/services/GameService";
+import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
+import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
 
-const app = express();
 const port = Number(process.env.PORT) || 3000;
 
-app.use(cors());
-app.use(express.json());
+const mainDb = new MainPrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+const gameDb = new GamePrismaClient({ datasources: { db: { url: process.env.GAME_DATABASE_URL } } });
 
-const gameService = new GameService(dbAdapter);
+const gameRepository = new GameManagementRepository(mainDb, gameDb);
+const eventRepository = new GameEventRepository(gameDb);
+const eventPublisher = new ConsoleEventPublisher();
+const gameService = new GameService(gameRepository, eventRepository, eventPublisher);
 
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok", service: "ludo-backend" });
-});
-
-app.get("/api/games", async (_req, res) => {
-  const games = await gameService.getAllGames();
-  res.json(games);
-});
-
-app.post("/api/games", async (_req, res) => {
-  const game = await gameService.createGame();
-  res.status(201).json(game);
-});
-
-app.get("/api/games/:id", async (req, res) => {
-  const game = await gameService.getGameById(req.params.id);
-  game ? res.json(game) : res.status(404).json({ error: "Not found" });
-});
+const app = createApp({ gameService });
 
 app.listen(port, () => {
   console.log(`Backend listening on :${port}`);

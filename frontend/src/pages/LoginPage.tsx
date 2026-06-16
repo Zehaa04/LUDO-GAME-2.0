@@ -1,5 +1,6 @@
 ﻿import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { API_BASE_URL } from "../config";
 import "./LoginPage.css";
 
 function LoginPage() {
@@ -22,10 +23,30 @@ function LoginPage() {
     return email || "Player";
   };
 
-  const handleLogin = () => {
-    localStorage.setItem("ludo-user", username.trim() || getFallbackName());
-    localStorage.setItem("ludo-email", email);
-    navigate("/lobby");
+  const handleLogin = async () => {
+    if (!email.trim() || !password.trim()) {
+      setError("Please enter your email and password.");
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/health`);
+
+      if (!res.ok) {
+        throw new Error("Backend is not reachable");
+      }
+
+      const data = await res.json();
+      console.log("Backend response:", data);
+
+      localStorage.setItem("ludo-user", username.trim() || getFallbackName());
+      localStorage.setItem("ludo-email", email.trim());
+
+      navigate("/lobby");
+    } catch (err) {
+      console.error(err);
+      setError("Backend is not reachable. Please try again later.");
+    }
   };
 
   const handleRegister = () => {

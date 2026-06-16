@@ -1,6 +1,4 @@
 **/node_modules/
-package-lock.json
-**/package-lock.json
 .env
 .env.local
 backend/.env
@@ -8,13 +6,15 @@ dist/
 build/
 bin/
 obj/
-out/
+/out/
 *.log
 .DS_Store
 Thumbs.db
 tests/_output/
 tests/_support/_generated/
 tests/vendor/
+mobile/.expo/
+mobile/expo-env.d.ts
 .vscode/
 .idea/
 *.swp
