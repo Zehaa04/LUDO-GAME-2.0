@@ -129,7 +129,7 @@ services:
   #     - ludo-network
   #   restart: unless-stopped
 
-  # 4. cAdvisor - sammelt Docker-Container-Metriken
+  # 4. cAdvisor - sammelt Dockercontainer-Metriken
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:latest
     container_name: ludo-cadvisor
@@ -153,7 +153,7 @@ services:
       - "3001:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_PASSWORD=ludo123
       - GF_INSTALL_PLUGINS=grafana-piechart-panel
     volumes:
       - grafana-data:/var/lib/grafana
