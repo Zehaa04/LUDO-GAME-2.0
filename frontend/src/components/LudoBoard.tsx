@@ -6,7 +6,7 @@ import rabbitAvatar from "../assets/avatars/rabbit.jpeg";
 import owlAvatar from "../assets/avatars/owl.jpeg";
 import foxAvatar from "../assets/avatars/fox.jpeg";
 
-import { createNewGame } from "../game/ludoRules";
+import { createNewGame, type GameSettings } from "../game/ludoRules";
 
 type Color = "red" | "green" | "yellow" | "blue";
 
@@ -39,11 +39,34 @@ function getPlayerCount() {
   return 4;
 }
 
+function getSavedSettings(): Partial<GameSettings> {
+  const savedSettings = localStorage.getItem("ludo-settings");
+
+  if (!savedSettings) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(savedSettings);
+  } catch {
+    return {};
+  }
+}
+
+function getSavedLevel() {
+  return localStorage.getItem("ludo-level") || "0";
+}
+
 export default function LudoBoard() {
-  const [game, setGame] = useState(() => createNewGame(getPlayerCount()));
+  const [game, setGame] = useState(() =>
+    createNewGame(getPlayerCount(), getSavedSettings())
+  );
+
   const [lastRolledPlayer, setLastRolledPlayer] = useState<Color | null>(null);
   const [hasRolledThisTurn, setHasRolledThisTurn] = useState(false);
+
   const currentPlayer = game.players[game.currentPlayerIndex];
+  const selectedLevel = getSavedLevel();
 
   const activeColors = new Set<Color>(
     game.players.map((player) => player.color)
@@ -183,7 +206,7 @@ export default function LudoBoard() {
 
     return (
       <div key={key} className={className}>
-        {stars.has(key) && <Star />}
+        {stars.has(key) && !game.settings.noSafeSpaces && <Star />}
 
         {arrow && (
           <span
@@ -230,7 +253,13 @@ export default function LudoBoard() {
     <div className="game-board-page">
       <main className="board-area">
         <div className="premium-board-frame">
-          <div className="premium-ludo-board">{cells}</div>
+          <div
+            className={`premium-ludo-board ${
+              game.settings.noSafeSpaces ? "no-safe-spaces-board" : ""
+            }`}
+          >
+            {cells}
+          </div>
         </div>
       </main>
 
@@ -243,6 +272,25 @@ export default function LudoBoard() {
           <div className="current-label">Current Turn</div>
           <div className="current-name">
             {players[currentPlayer.color].name}
+          </div>
+        </div>
+
+        <div className="rules-box">
+          <div className="rules-box-title">
+            <strong>Level {selectedLevel}</strong>
+            <span>Active Rules</span>
+          </div>
+
+          <div className="rule-tags">
+            {game.settings.randomEvents && <span>Random Events</span>}
+            {game.settings.noSafeSpaces && <span>No Safe Spaces</span>}
+            {game.settings.friendlyFire && <span>Friendly Fire</span>}
+            {game.settings.restrictedMovement && <span>Restricted Movement</span>}
+
+            {!game.settings.randomEvents &&
+              !game.settings.noSafeSpaces &&
+              !game.settings.friendlyFire &&
+              !game.settings.restrictedMovement && <span>Basic Rules</span>}
           </div>
         </div>
 
