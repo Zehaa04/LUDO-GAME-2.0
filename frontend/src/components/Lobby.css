@@ -575,3 +575,175 @@
   font-weight: 700 !important;
   opacity: 0.75;
 }
+/* =========================
+   RULES MODAL
+========================= */
+.instruction-btn {
+  white-space: nowrap;
+}
+
+.rules-modal {
+  width: 100%;
+  max-width: 560px;
+  background: rgba(15,23,42,0.96);
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 30px;
+  padding: 34px;
+  box-shadow: 0 30px 80px rgba(0,0,0,0.45);
+  animation: modalPop 0.25s ease;
+}
+
+.rules-modal h2 {
+  margin: 0;
+  font-size: 36px;
+  font-weight: 800;
+}
+
+.rules-intro {
+  color: #CBD5E1;
+  font-size: 16px;
+  line-height: 1.7;
+  margin: 12px 0 22px;
+}
+
+.rules-list {
+  margin: 0;
+  padding-left: 22px;
+  color: #E2E8F0;
+}
+
+.rules-list li {
+  margin-bottom: 12px;
+  font-size: 16px;
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+.rules-close-btn {
+  width: 100%;
+  margin-top: 24px;
+}
+
+@media (max-width: 850px) {
+  .instruction-btn {
+    width: 100%;
+  }
+
+  .rules-modal {
+    padding: 26px;
+  }
+
+  .rules-modal h2 {
+    font-size: 30px;
+  }
+}
+/* =========================
+   FIX: SCROLLABLE RULES MODAL
+========================= */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(10px);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  z-index: 1000;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.rules-modal {
+  width: 100%;
+  max-width: 720px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 30px;
+  padding: 34px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  animation: modalPop 0.25s ease;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rules-modal h2 {
+  margin: 0;
+  font-size: 36px;
+  font-weight: 800;
+}
+
+.rules-intro {
+  color: #cbd5e1;
+  font-size: 16px;
+  line-height: 1.7;
+  margin: 12px 0 24px;
+}
+
+.rules-content {
+  display: grid;
+  gap: 18px;
+  text-align: left;
+}
+
+.rules-content section {
+  padding: 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.rules-content h3 {
+  margin: 0 0 12px;
+  color: #93c5fd;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.rules-content ul {
+  margin: 0;
+  padding-left: 20px;
+  color: #e2e8f0;
+}
+
+.rules-content li {
+  margin-bottom: 10px;
+  font-size: 15px;
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+.rules-close-btn {
+  width: 100%;
+  margin-top: 26px;
+  position: sticky;
+  bottom: 0;
+}
+
+/* Falls du noch die alte kurze Liste benutzt */
+.rules-list {
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-left: 22px;
+  color: #e2e8f0;
+}
+
+@media (max-width: 850px) {
+  .modal-overlay {
+    padding: 16px;
+  }
+
+  .rules-modal {
+    max-height: calc(100vh - 32px);
+    padding: 24px;
+  }
+
+  .rules-modal h2 {
+    font-size: 30px;
+  }
+
+  .rules-content section {
+    padding: 15px;
+  }
+}
