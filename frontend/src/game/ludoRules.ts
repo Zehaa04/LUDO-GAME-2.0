@@ -106,6 +106,60 @@ export function rollDice(): number {
   return Math.floor(Math.random() * 6) + 1;
 }
 
+export function moveSelectedPiece(game: GameState, pieceId: number): GameState {
+  if (game.winner) return game;
+  if (game.diceValue === null) return game;
+
+  const newGame: GameState = structuredClone(game);
+
+  const player = newGame.players[newGame.currentPlayerIndex];
+  const dice = newGame.diceValue;
+  const piece = player.pieces.find((p) => p.id === pieceId);
+
+  if (!piece) return newGame;
+
+  if (piece.position === -1) {
+    if (dice !== 6) {
+      nextPlayer(newGame);
+      newGame.diceValue = null;
+      return newGame;
+    }
+
+    const ownPiecesOnStart = player.pieces.filter(
+      (p) => p.position === 0
+    ).length;
+
+    if (ownPiecesOnStart >= 2) {
+      return newGame;
+    }
+
+    piece.position = 0;
+    newGame.diceValue = null;
+    return newGame;
+  }
+
+  const targetPosition = piece.position + dice;
+
+  if (targetPosition > BOARD_SIZE + HOME_COLUMN_SIZE) {
+    if (dice !== 6) {
+      nextPlayer(newGame);
+    }
+
+    newGame.diceValue = null;
+    return newGame;
+  }
+
+  piece.position = targetPosition;
+
+  captureEnemy(newGame, player.color, piece);
+
+  if (dice !== 6) {
+    nextPlayer(newGame);
+  }
+
+  newGame.diceValue = null;
+  return newGame;
+}
 /* =========================================
    MAIN TURN
 ========================================= */
