@@ -71,14 +71,6 @@ export class GameEngine {
     PlayerColor.Blue,
     PlayerColor.Green,
     PlayerColor.Yellow,
-    PlayerColor.Alien,
-    PlayerColor.Magician,
-    PlayerColor.Robot,
-    PlayerColor.Ghost,
-    PlayerColor.Fox,
-    PlayerColor.Hare,
-    PlayerColor.Owl,
-    PlayerColor.Tortoise,
   ];
 
  
@@ -115,7 +107,7 @@ export class GameEngine {
 
     // --- Assign colors randomly ---
     // TODO: replace with Frontend color preferences once decided
-    const shuffledColors = config.playerColors
+    const shuffledColors = config.playerColors && config.playerColors.length > 0
       ? config.playerColors  // use fixed colors if provided
       : GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
 
@@ -293,6 +285,30 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
     formsBarricade:  result.formsBarricade  ?? false,
   };
   
+    // --- Handle capture ---
+  if (result.capturedFigure) {
+    const captured  = result.capturedFigure;
+    const homeSlot  = `${captured.color}_BASE_${captured.id}`;
+
+    this.board.moveFigure(captured, captured.currentTileId, homeSlot);
+
+    delta.capturedFigure = {
+      playerName:  this.getPlayerByColor(captured.color)?.name ?? "",
+      figureId:    captured.id,
+      sentToTileId: homeSlot,
+    };
+  }
+
+    // --- Score ---
+  const scoreEvent: ScoreEvent = {
+    capturedEnemy:    !!result.capturedFigure &&
+                      result.capturedFigure.color !== player.color,
+    broughtPieceHome: toCellId.includes("FINISH"),
+    wonGame:          this.hasPlayerWon(player),
+  };
+  this.scoreCalculator.recordMoveScore(player.name, scoreEvent);
+
+
   if (this.hasPlayerWon(player)) {
     this.isGameOver = true;
     this.winnerId   = player.name;
@@ -304,30 +320,7 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
       snapshot: this.buildSnapshot(),
     };
   }
-
-
-  // --- Handle capture ---
-  if (result.capturedFigure) {
-    const captured  = result.capturedFigure;
-    const homeSlot  = `${captured.color}_BASE_${captured.id}`;
-    this.board.moveFigure(captured, captured.currentTileId, homeSlot);
-
-    delta.capturedFigure = {
-      playerName:  this.getPlayerByColor(captured.color)?.name ?? "",
-      figureId:    captured.id,
-      sentToTileId: homeSlot,
-    };
-  }
   
-  // --- Score ---
-  const scoreEvent: ScoreEvent = {
-    capturedEnemy:    !!result.capturedFigure &&
-                      result.capturedFigure.color !== player.color,
-    broughtPieceHome: toCellId.includes("FINISH"),
-    wonGame:          this.hasPlayerWon(player),
-  };
-  this.scoreCalculator.recordMoveScore(player.name, scoreEvent);
-
   // --- Challenges ---
   const moveContext: MoveContext = {
     movingPlayerName:   player.name,

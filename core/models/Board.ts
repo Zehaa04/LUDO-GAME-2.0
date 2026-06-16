@@ -197,6 +197,14 @@ export class Board implements IBoardReader{
     }
     // New method — RuleEngine needs this to check occupants on a tile
     public getOccupants(tileId: string): Figure[] {
+        const tile = this.getTile(tileId);
+          
+        if (!tile) return [];
+
+        // FINISH tile has no effective occupants for rule purposes —
+        // pieces there are permanently done, cannot block or be captured
+        if (tile.type === TileType.Finish) return [];
+
         return this.getTile(tileId)?.currentFigures ?? [];
     }
     //These Functions are for RandomEvents Calculations

@@ -201,7 +201,7 @@ describe("GameEngine Integration — Home Column", () => {
     .toContain(`TRACK_1`);
   }); 
 
- test("third piece cannot enter FINISH if two pieces form barrier there", async () => {
+ test("third piece can enter FINISH if two pieces form barrier there", async () => {
   const engine     = new GameEngine("game-test", baseConfig, makeDice(1), makeRepo(), () => {});
   // @ts-ignore
   const board      = engine["board"];
@@ -223,8 +223,7 @@ describe("GameEngine Integration — Home Column", () => {
     pieceId:           2,
   });
 
-  expect(result.valid).toBe(false);
-  expect(result.reason).toBe("TILE_FULLY_OCCUPIED");
+  expect(result.valid).toBe(true);
   });
 
   test("piece in home column cannot cross own barrier", async () => {
@@ -756,4 +755,322 @@ describe("GameEngine Integration — Skip Move", () => {
     await engine.rollDice("Alice");
     expect(() => engine.skipMove("Bob")).toThrow();
   });
+});
+
+describe("GameEngine Integration — Win Condition", () => {
+
+  test("player is declared winner when all four pieces reach FINISH", async () => {
+
+    const engine = new GameEngine(
+      "game-test",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(1),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const board      = engine["board"];
+    const alice0     = getActualFigure(engine, 0, 0);
+    const alice1     = getActualFigure(engine, 0, 1);
+    const alice2     = getActualFigure(engine, 0, 2);
+    const alice3     = getActualFigure(engine, 0, 3);
+
+    // Place first three pieces directly at FINISH
+    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
+    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
+    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+
+    // Place fourth piece one step before FINISH
+    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+
+    // Roll 1 — alice3 moves to FINISH
+    await engine.rollDice("Alice");
+    const result = await engine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         1,
+      pieceId:           alice3.id,
+    });
+
+    
+    expect(result.valid).toBe(true);
+
+    // Game should be over
+    expect(result.snapshot?.isGameOver).toBe(true);
+    expect(result.snapshot?.winnerId).toBe("Alice");
+
+    // All four pieces should be at FINISH
+    const aliceInSnapshot = result.snapshot?.players.find(p => p.name === "Alice")!;
+    const allAtFinish = aliceInSnapshot.figures.every(f => f.currentTileId === "red_FINISH");
+
+    expect(allAtFinish).toBe(true);
+  });
+
+  test("game is not over when only three pieces are at FINISH", async () => {
+    const engine = new GameEngine(
+      "game-test",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(1),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const board  = engine["board"];
+    const alice0 = getActualFigure(engine, 0, 0);
+    const alice1 = getActualFigure(engine, 0, 1);
+    const alice2 = getActualFigure(engine, 0, 2);
+    const alice3 = getActualFigure(engine, 0, 3);
+
+    // Three pieces at FINISH, fourth on COLUMN_3
+    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
+    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
+    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_3");
+
+    // Roll 1 — alice3 moves to COLUMN_4, not FINISH yet
+    await engine.rollDice("Alice");
+    const result = await engine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         1,
+      pieceId:           alice3.id,
+    });
+
+    expect(result.valid).toBe(true);
+    expect(result.snapshot?.isGameOver).toBe(false);
+    expect(result.snapshot?.winnerId).toBeNull();
+
+});
+
+test("onGameEnd callback fires when player wins", async () => {
+    let callbackFired = false;
+
+    const engine = new GameEngine(
+      "game-test",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(1),
+      makeRepo(),
+      () => { callbackFired = true; }, // ← track callback
+    );
+    // @ts-ignore
+    const board  = engine["board"];
+    const alice0 = getActualFigure(engine, 0, 0);
+    const alice1 = getActualFigure(engine, 0, 1);
+    const alice2 = getActualFigure(engine, 0, 2);
+    const alice3 = getActualFigure(engine, 0, 3);
+
+    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
+    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
+    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         1,
+      pieceId:           alice3.id,
+    });
+
+    expect(callbackFired).toBe(true);
+  });
+
+  test("winner gets 100 base score for winning", async () => {
+    const engine = new GameEngine(
+      "game-test",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(1),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const board  = engine["board"];
+    const alice0 = getActualFigure(engine, 0, 0);
+    const alice1 = getActualFigure(engine, 0, 1);
+    const alice2 = getActualFigure(engine, 0, 2);
+    const alice3 = getActualFigure(engine, 0, 3);
+
+    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
+    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
+    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         1,
+      pieceId:           alice3.id,
+    });
+
+    const scores = engine.getFinalScores();
+    const aliceScore = scores.find(s => s.playerName === "Alice")!;
+
+    // Base score: 30 (piece home) + 100 (win) = 130 minimum
+    expect(aliceScore.score).toBeGreaterThanOrEqual(130);
+  });
+});
+
+describe("GameEngine Integration — Pacifist Challenge", () => {
+
+  test("Pacifist XP awarded to player who never captured", async () => {
+    const engine = new GameEngine(
+      "game-test",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(1),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const board  = engine["board"];
+    const alice0 = getActualFigure(engine, 0, 0);
+    const alice1 = getActualFigure(engine, 0, 1);
+    const alice2 = getActualFigure(engine, 0, 2);
+    const alice3 = getActualFigure(engine, 0, 3);
+
+    // Move all Alice's pieces to FINISH without capturing anyone
+    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
+    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
+    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         1,
+      pieceId:           alice3.id,
+    });
+
+    // Game ended — evaluateEndGame should have been called
+    // Pacifist: no captures at all → XP awarded
+    const scores = engine.getFinalScores();
+    const aliceScore = scores.find(s => s.playerName === "Alice")!;
+    expect(aliceScore.xp).toBeGreaterThan(0); // Pacifist XP = 100
+  });
+
+  test("Pacifist XP NOT awarded to player who captured at least once", async () => {
+    const engine = new GameEngine(
+      "game-test",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(3),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const board  = engine["board"];
+    const alice0 = getActualFigure(engine, 0, 0);
+    const bob0   = getActualFigure(engine, 1, 0);
+
+    // Alice captures Bob
+    board.moveFigure(alice0, alice0.currentTileId, "TRACK_20");
+    board.moveFigure(bob0,   bob0.currentTileId,   "TRACK_23");
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         3,
+      pieceId:           alice0.id,
+    });
+
+    // Now win the game without further captures
+    // @ts-ignore
+    const board2 = engine["board"];
+    const alice1 = getActualFigure(engine, 0, 1);
+    const alice2 = getActualFigure(engine, 0, 2);
+    const alice3 = getActualFigure(engine, 0, 3);
+
+    // Manually place remaining pieces and alice0 at near-finish
+    board2.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
+    board2.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
+    board2.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+    board2.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+
+    // Switch to dice value 1 for final move
+    const engine2 = new GameEngine(
+      "game-test-2",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(1),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const b2     = engine2["board"];
+    const a0     = getActualFigure(engine2, 0, 0);
+    const a1     = getActualFigure(engine2, 0, 1);
+    const a2     = getActualFigure(engine2, 0, 2);
+    const a3     = getActualFigure(engine2, 0, 3);
+    const b0     = getActualFigure(engine2, 1, 0);
+
+    // Simulate: Alice captured Bob earlier in this game
+    b2.moveFigure(a0, a0.currentTileId, "TRACK_20");
+    b2.moveFigure(b0, b0.currentTileId, "TRACK_23");
+
+    // Alice captures Bob first
+    const captureEngine = new GameEngine(
+      "game-capture",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(3),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const cb   = captureEngine["board"];
+    const ca0  = getActualFigure(captureEngine, 0, 0);
+    const cb0  = getActualFigure(captureEngine, 1, 0);
+
+    cb.moveFigure(ca0, ca0.currentTileId, "TRACK_20");
+    cb.moveFigure(cb0, cb0.currentTileId, "TRACK_23");
+
+    await captureEngine.rollDice("Alice");
+    await captureEngine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         3,
+      pieceId:           ca0.id,
+    });
+
+    // Trigger game end via winning
+    // @ts-ignore
+    captureEngine["isGameOver"] = true;
+    // @ts-ignore
+    captureEngine["winnerId"]   = "Alice";
+    // @ts-ignore
+    captureEngine["challengeTracker"].evaluateEndGame(["Alice", "Bob"]);
+
+    const scores = captureEngine.getFinalScores();
+    const aliceScore = scores.find(s => s.playerName === "Alice")!;
+
+    // Alice captured — Pacifist XP should be 0
+    expect(aliceScore.xp).toBe(0);
+  });
+
+  test("Pacifist XP awarded to Bob who never captured while Alice wins", async () => {
+    const engine = new GameEngine(
+      "game-test",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green] },
+      makeDice(1),
+      makeRepo(),
+      () => {},
+    );
+    // @ts-ignore
+    const board  = engine["board"];
+    const alice0 = getActualFigure(engine, 0, 0);
+    const alice1 = getActualFigure(engine, 0, 1);
+    const alice2 = getActualFigure(engine, 0, 2);
+    const alice3 = getActualFigure(engine, 0, 3);
+
+    // Alice wins without Bob capturing anyone
+    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
+    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
+    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue:         1,
+      pieceId:           alice3.id,
+    });
+
+    // Bob never captured — should get Pacifist XP
+    const scores     = engine.getFinalScores();
+    const bobScore   = scores.find(s => s.playerName === "Bob")!;
+    expect(bobScore.xp).toBeGreaterThan(0);
+  });
+
 });

@@ -134,6 +134,50 @@ export class SocketAdapter {
       }
     });
 
+    socket.on("skip_move", async (gameId: string, playerName: string) => {
+
+      const game = this.activeGames.get(gameId);
+      if (!game) {
+        socket.emit("error", { reason: "GAME_NOT_FOUND" });
+        return;
+      }
+
+      if (game.isEnded()) {
+        socket.emit("error", { reason: "GAME_ALREADY_ENDED" });
+        return;
+      }
+
+      if (typeof playerName !== "string" || playerName.trim() === "") {
+        socket.emit("error", { reason: "INVALID_PLAYER_NAME" });
+        return;
+      }
+
+      if (typeof gameId !== "string" || gameId.trim() === "") {
+        socket.emit("error", { reason: "INVALID_GAME_ID" });
+        return;
+      }
+
+      try {
+        const snapshot = game.skipMove(playerName);
+
+        // Only the skipping player's socket gets skip confirmation
+        socket.emit("move_skipped", {
+          playerName,
+          snapshot,
+        });
+
+        // Broadcast updated state to ALL players in the room
+        // so everyone sees the turn has advanced
+        this.io.to(gameId).emit("game_state", snapshot);
+
+      } catch (err: any) {
+        // Covers:
+        // — Not your turn
+        // — Dice not rolled yet
+        // — Valid move exists (cannot skip)
+        socket.emit("error", { reason: err.message });
+      }
+    });
     // ------------------------------------------------------------------
     // Frontend emits "get_state" — explicit state request
     // Useful for spectators or manual resync

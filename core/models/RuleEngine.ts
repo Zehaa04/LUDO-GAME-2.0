@@ -144,6 +144,9 @@ export class RuleEngine {
     const homeExitCheck = this.checkHomeExit(fromCellId, diceValue, context);
     if (!homeExitCheck.valid) return homeExitCheck;
 
+    const finishCheck = this.checkFinishEntry(fromCellId, toCellId, diceValue, figure.color, context);
+    if (!finishCheck.valid) return finishCheck;
+
     const pathBarrierCheck = this.checkBarriersAlongPath(
       figure.color,
       context,
