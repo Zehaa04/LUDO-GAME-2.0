@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import LoginPage from "./pages/LoginPage";
 import LobbyPage from "./pages/LobbyPage";
+import LevelsPage from "./pages/LevelsPage";
 import LudoBoard from "./components/LudoBoard";
 
 function App() {
@@ -12,6 +13,9 @@ function App() {
 
         {/* Lobby */}
         <Route path="/lobby" element={<LobbyPage />} />
+
+        {/* Level Auswahl */}
+        <Route path="/levels" element={<LevelsPage />} />
 
         {/* Spielfeld / Game Board */}
         <Route path="/game" element={<LudoBoard />} />
