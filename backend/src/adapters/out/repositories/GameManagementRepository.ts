@@ -28,7 +28,7 @@ export class GameManagementRepository implements IGameManagementRepository {
       }
     });
 
-    const gameIds = games.map((game) => game.id);
+    const gameIds = games.map((game: any) => game.id);
     const snapshots = await this.gameDb.gameState.findMany({
       where: { gameId: { in: gameIds } },
       orderBy: [{ gameId: "asc" }, { serialNo: "desc" }]
@@ -41,7 +41,7 @@ export class GameManagementRepository implements IGameManagementRepository {
       }
     }
 
-    return games.map((game) => this.mapPrismaGameToGameState(game, latestSnapshotMap.get(game.id)));
+    return games.map((game: any) => this.mapPrismaGameToGameState(game, latestSnapshotMap.get(game.id)));
   }
 
   async getGameById(id: string): Promise<GameState | null> {
@@ -74,8 +74,17 @@ export class GameManagementRepository implements IGameManagementRepository {
         id: game.id,
         gameFormat: "Individual",
         level: game.level,
+        mode: "Online",
         gameStatus: GameStatus.InProgress,
         initialState: game.pawnPositions ? (game.pawnPositions as any) : {},
+      }
+    });
+
+    await this.gameDb.gameState.create({
+      data: {
+        gameId: game.id,
+        serialNo: 1,
+        gameState: game as any
       }
     });
   }
@@ -106,12 +115,18 @@ export class GameManagementRepository implements IGameManagementRepository {
 
   private mapPrismaGameToGameState(gameRecord: any, latestSnapshotData?: any): GameState {
     const players = gameRecord.players.map((pg: any) => pg.player.nickname);
+
+    let domainStatus: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE";
+    if (gameRecord.gameStatus === GameStatus.Completed) {
+      domainStatus = "FINISHED";
+    } else if (gameRecord.gameStatus === GameStatus.InProgress && players.length === 0) {
+      domainStatus = "LOBBY";
+    }
+
     const rawLevel = gameRecord.level;
     const cleanLevel: 0 | 1 | 2 | 3 | 4 = [0, 1, 2, 3, 4].includes(rawLevel)
       ? (rawLevel as 0 | 1 | 2 | 3 | 4)
       : 0;
-
-    const domainStatus = gameRecord.gameStatus === GameStatus.Completed ? "FINISHED" : "ACTIVE";
 
     return {
       id: gameRecord.id,
