@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
 import { Lobby } from "../components/Lobby";
-import LudoBoard from "../components/LudoBoard";
 
 function LobbyPage() {
   const navigate = useNavigate();
@@ -11,8 +10,8 @@ function LobbyPage() {
         localStorage.setItem("joined-room", gameId);
         navigate("/game");
       }}
-      onCreateGame={(level) => {
-        localStorage.setItem("game-level", String(level));
+      onCreateGame={(players) => {
+        localStorage.setItem("player-count", String(players));
         navigate("/game");
       }}
       isDarkMode={true}

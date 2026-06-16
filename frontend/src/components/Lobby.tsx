@@ -1,4 +1,4 @@
-import "./Lobby.css";
+﻿import "./Lobby.css";
 import { useState } from "react";
 
 type LobbyProps = {
@@ -8,9 +8,9 @@ type LobbyProps = {
 };
 
 const rooms = [
-  { id: "room-1", name: "Classic Room", players: "2/4", color: "blue", dot: "🔵" },
-  { id: "room-2", name: "Fast Match", players: "1/2", color: "green", dot: "🟢" },
-  { id: "room-3", name: "Friends Lobby", players: "3/4", color: "yellow", dot: "🟡" },
+  { id: "room-1", name: "Classic Room", players: "2/4", color: "blue", dot: "\u{1F535}" },
+  { id: "room-2", name: "Fast Match", players: "1/2", color: "green", dot: "\u{1F7E2}" },
+  { id: "room-3", name: "Friends Lobby", players: "3/4", color: "yellow", dot: "\u{1F7E1}" },
 ];
 
 export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
@@ -29,7 +29,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         <div className="brand-row">
           <div className="ludo-logo">
             <div className="logo-ring" />
-            <div className="logo-dice">⚂</div>
+            <div className="logo-dice">âš‚</div>
           </div>
 
           <div>
@@ -39,11 +39,6 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               Choose your mode, create a room, or join active players.
             </p>
           </div>
-        </div>
-
-        <div className="header-actions">
-          <button className="small-btn">🌐 EN</button>
-          <button className="small-btn">🌙 Dark</button>
         </div>
       </header>
 
@@ -66,9 +61,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               <span className="tile tile-blue" />
               <span className="tile tile-yellow" />
 
-              <div className="board-center">
-                <span className="dice-icon">◆</span>
-              </div>
+              <div className="board-center">{"\u265B"}</div>
             </div>
           </div>
         </section>
@@ -80,8 +73,11 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             <span>3 options</span>
           </div>
 
-          <button onClick={() => onCreateGame(1)} className="mode-item">
-            <span className="mode-icon">✦</span>
+          <button onClick={() => {
+              localStorage.setItem("game-mode", "ai");
+              onCreateGame(2);
+            }} className="mode-item">
+            <span className="mode-icon">{"\u2726"}</span>
             <div>
               <strong>1 vs KI</strong>
               <p>Play instantly against intelligent AI.</p>
@@ -92,7 +88,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             onClick={() => onJoinGame("online-match")}
             className="mode-item"
           >
-            <span className="mode-icon">◉</span>
+            <span className="mode-icon">{"\u25C9"}</span>
             <div>
               <strong>Online Match</strong>
               <p>Play against real players online.</p>
@@ -103,7 +99,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             onClick={() => setShowCreateRoom(true)}
             className="mode-item"
           >
-            <span className="mode-icon">◆</span>
+            <span className="mode-icon">{"\u25C6"}</span>
             <div>
               <strong>Create Room</strong>
               <p>Create your private room and invite friends.</p>
