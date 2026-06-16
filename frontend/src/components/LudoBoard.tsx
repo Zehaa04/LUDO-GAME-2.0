@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import "./LudoBoard.css";
 
 import turtleAvatar from "../assets/avatars/turtle.jpeg";
@@ -6,7 +6,7 @@ import rabbitAvatar from "../assets/avatars/rabbit.jpeg";
 import owlAvatar from "../assets/avatars/owl.jpeg";
 import foxAvatar from "../assets/avatars/fox.jpeg";
 
-import { createNewGame, playTurn } from "../game/ludoRules";
+import { createNewGame } from "../game/ludoRules";
 
 type Color = "red" | "green" | "yellow" | "blue";
 
@@ -26,16 +26,53 @@ function Token({ color }: { color: Color }) {
 }
 
 function Star() {
-  return <span className="ludo-star">★</span>;
+  return <span className="ludo-star">{"\u2605"}</span>;
+}
+
+function getPlayerCount() {
+  const savedPlayerCount = Number(localStorage.getItem("player-count"));
+
+  if ([2, 3, 4].includes(savedPlayerCount)) {
+    return savedPlayerCount;
+  }
+
+  return 4;
 }
 
 export default function LudoBoard() {
-  const [game, setGame] = useState(createNewGame());
+  const [game, setGame] = useState(() => createNewGame(getPlayerCount()));
+  const [lastRolledPlayer, setLastRolledPlayer] = useState<Color | null>(null);
+  const [hasRolledThisTurn, setHasRolledThisTurn] = useState(false);
   const currentPlayer = game.players[game.currentPlayerIndex];
 
+  const activeColors = new Set<Color>(
+    game.players.map((player) => player.color)
+  );
+
+  const isInactiveColor = (color: Color) => !activeColors.has(color);
+
   const handleRoll = () => {
-    const updatedGame = playTurn(structuredClone(game), 0);
-    setGame(updatedGame);
+    const rollingPlayer = game.players[game.currentPlayerIndex];
+    const dice = Math.floor(Math.random() * 6) + 1;
+
+    setLastRolledPlayer(rollingPlayer.color);
+    setHasRolledThisTurn(true);
+
+    setGame({
+      ...game,
+      diceValue: dice,
+    });
+  };
+
+  const handleNextTurn = () => {
+    setHasRolledThisTurn(false);
+    setLastRolledPlayer(null);
+
+    setGame({
+      ...game,
+      diceValue: null,
+      currentPlayerIndex: (game.currentPlayerIndex + 1) % game.players.length,
+    });
   };
 
   const stars = new Set([
@@ -50,10 +87,10 @@ export default function LudoBoard() {
   ]);
 
   const arrows: Record<string, { symbol: string; color: Color }> = {
-    "7-0": { symbol: "→", color: "blue" },
-    "0-7": { symbol: "↓", color: "yellow" },
-    "7-14": { symbol: "←", color: "green" },
-    "14-7": { symbol: "↑", color: "red" },
+    "7-0": { symbol: "\u2192", color: "blue" },
+    "0-7": { symbol: "\u2193", color: "yellow" },
+    "7-14": { symbol: "\u2190", color: "green" },
+    "14-7": { symbol: "\u2191", color: "red" },
   };
 
   const tokenMap: Record<string, Color> = {
@@ -84,6 +121,7 @@ export default function LudoBoard() {
     const key = `${row}-${col}`;
 
     let className = "cell";
+    let ownerColor: Color | null = null;
 
     const topLeftBase = row < 6 && col < 6;
     const topRightBase = row < 6 && col > 8;
@@ -94,18 +132,49 @@ export default function LudoBoard() {
     const horizontalPath = row >= 6 && row <= 8 && (col < 6 || col > 8);
     const center = row >= 6 && row <= 8 && col >= 6 && col <= 8;
 
-    if (topLeftBase) className += " base blue-base";
-    else if (topRightBase) className += " base yellow-base";
-    else if (bottomLeftBase) className += " base red-base";
-    else if (bottomRightBase) className += " base green-base";
-    else if (center) className += " center";
-    else if (verticalPath || horizontalPath) className += " path";
-    else className += " blank";
+    if (topLeftBase) {
+      className += " base blue-base";
+      ownerColor = "blue";
+    } else if (topRightBase) {
+      className += " base yellow-base";
+      ownerColor = "yellow";
+    } else if (bottomLeftBase) {
+      className += " base red-base";
+      ownerColor = "red";
+    } else if (bottomRightBase) {
+      className += " base green-base";
+      ownerColor = "green";
+    } else if (center) {
+      className += " center";
+    } else if (verticalPath || horizontalPath) {
+      className += " path";
+    } else {
+      className += " blank";
+    }
 
-    if (row === 7 && col >= 1 && col <= 5) className += " blue-home";
-    if (col === 7 && row >= 1 && row <= 5) className += " yellow-home";
-    if (row === 7 && col >= 9 && col <= 13) className += " green-home";
-    if (col === 7 && row >= 9 && row <= 13) className += " red-home";
+    if (row === 7 && col >= 1 && col <= 5) {
+      className += " blue-home";
+      ownerColor = "blue";
+    }
+
+    if (col === 7 && row >= 1 && row <= 5) {
+      className += " yellow-home";
+      ownerColor = "yellow";
+    }
+
+    if (row === 7 && col >= 9 && col <= 13) {
+      className += " green-home";
+      ownerColor = "green";
+    }
+
+    if (col === 7 && row >= 9 && row <= 13) {
+      className += " red-home";
+      ownerColor = "red";
+    }
+
+    if (ownerColor && isInactiveColor(ownerColor)) {
+      className += " inactive-player-area";
+    }
 
     if (row === 7 && col === 7) className += " finish-cell";
 
@@ -117,7 +186,11 @@ export default function LudoBoard() {
         {stars.has(key) && <Star />}
 
         {arrow && (
-          <span className={`ludo-arrow arrow-${arrow.color}`}>
+          <span
+            className={`ludo-arrow arrow-${arrow.color} ${
+              isInactiveColor(arrow.color) ? "inactive-board-detail" : ""
+            }`}
+          >
             {arrow.symbol}
           </span>
         )}
@@ -126,11 +199,27 @@ export default function LudoBoard() {
 
         {row === 7 && col === 7 && (
           <div className="finish-square">
-            <div className="finish-part finish-yellow"></div>
-            <div className="finish-part finish-green"></div>
-            <div className="finish-part finish-red"></div>
-            <div className="finish-part finish-blue"></div>
-            <span className="crown">♕</span>
+            <div
+              className={`finish-part finish-yellow ${
+                isInactiveColor("yellow") ? "inactive-finish-part" : ""
+              }`}
+            ></div>
+            <div
+              className={`finish-part finish-green ${
+                isInactiveColor("green") ? "inactive-finish-part" : ""
+              }`}
+            ></div>
+            <div
+              className={`finish-part finish-red ${
+                isInactiveColor("red") ? "inactive-finish-part" : ""
+              }`}
+            ></div>
+            <div
+              className={`finish-part finish-blue ${
+                isInactiveColor("blue") ? "inactive-finish-part" : ""
+              }`}
+            ></div>
+            <span className="crown">{"\u2655"}</span>
           </div>
         )}
       </div>
@@ -158,11 +247,25 @@ export default function LudoBoard() {
         </div>
 
         <div className="dice-section">
-          <div className="dice-display">🎲 {game.diceValue ?? "-"}</div>
+          <div className="dice-display">
+            {String.fromCodePoint(0x1f3b2)} {game.diceValue ?? "Ready"}
+          </div>
 
-          <button className="dice-button" onClick={handleRoll}>
-            Roll Dice
-          </button>
+          <div className="last-roll-info">
+            {lastRolledPlayer && hasRolledThisTurn
+              ? `${players[lastRolledPlayer].name} rolled ${game.diceValue}`
+              : `${players[currentPlayer.color].name} can roll now`}
+          </div>
+
+          {!hasRolledThisTurn ? (
+            <button className="dice-button" onClick={handleRoll}>
+              {players[currentPlayer.color].name} Roll Dice
+            </button>
+          ) : (
+            <button className="dice-button" onClick={handleNextTurn}>
+              Next Turn
+            </button>
+          )}
         </div>
 
         <div className="score-row">
