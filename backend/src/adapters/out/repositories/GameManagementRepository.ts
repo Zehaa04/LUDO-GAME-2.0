@@ -41,7 +41,11 @@ export class GameManagementRepository implements IGameManagementRepository {
       }
     }
 
-    return games.map((game: any) => this.mapPrismaGameToGameState(game, latestSnapshotMap.get(game.id)));
+    const mappedGames = games.map((game: any) =>
+      this.mapPrismaGameToGameState(game, latestSnapshotMap.get(game.id))
+    );
+
+    return mappedGames.filter((game: GameState) => game.status === status);
   }
 
   async getGameById(id: string): Promise<GameState | null> {

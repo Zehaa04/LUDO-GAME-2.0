@@ -7,7 +7,13 @@
     "react-dom": "^19.2.5"
   },
   "scripts": {
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "build:dice": "npm --prefix dice-service run build",
+    "test:all": "docker compose -f docker-compose.yml -f docker-compose.smoke.yml down -v --remove-orphans || true && docker compose -f docker-compose.yml -f docker-compose.test.yml down -v --remove-orphans || true && npm run test:docs && npm run test:prisma:validate && npm run test:builds && npm run test:dice && npm run test:backend && npm run test:frontend && npm run test:smoke && docker compose -f docker-compose.yml -f docker-compose.smoke.yml down -v --remove-orphans && npm run test:seed && npm run test:db:integration && npm run test:e2e && docker compose -f docker-compose.yml -f docker-compose.test.yml down -v --remove-orphans",
+    "test:builds": "npm run build:backend && npm run build:frontend && npm run build:dice",
     "test:backend": "npm --prefix backend test",
+    "test:db:integration": "bash scripts/db_integration.sh",
     "test:dice": "npm --prefix dice-service test",
     "test:frontend": "npm --prefix frontend test",
     "test:docs": "bash scripts/doc_consistency.sh",

@@ -2,6 +2,7 @@
 module.exports = {
   testEnvironment: 'node',
   testMatch: ['**/test/**/*.test.ts'],
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/test/integration/'],
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }],
   },
@@ -9,5 +10,7 @@ module.exports = {
   resetMocks: true,
   moduleNameMapper: {
     '^@core/(.*)$': '<rootDir>/../core/$1',
+    '^@prisma/client-main$': '<rootDir>/test/mocks/prisma-client-main.ts',
+    '^@prisma/client-game$': '<rootDir>/test/mocks/prisma-client-game.ts',
   },
 };
