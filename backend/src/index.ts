@@ -47,6 +47,8 @@ import { GameStateRepository }                   from "../../core/infrastructure
 import { DiceHttpAdapter }                       from "../../core/infrastructure/driven/DiceHttpAdapter";
 import { SocketAdapter }                         from "./adapters/in/SocketAdapter";
 import type { IDiceService }                     from "../../core/ports/IDiceService";
+import { GameService }                           from "./application/services/GameService";
+import { GameManagementRepository }              from "./adapters/out/repositories/GameManagementRepository";
 
 // Prisma clients are optional for lightweight testing. Try to require them at runtime.
 let MainPrismaClient: any = null;
@@ -135,7 +137,23 @@ const diceService: IDiceService = process.env.DICE_SERVICE_URL
 
 async function bootstrap() {
   const { createApp } = await import("./app");
-  const app = createApp();
+  
+  let gameManagementRepo;
+  if (mainDb && gameDb) {
+    gameManagementRepo = new GameManagementRepository(mainDb, gameDb);
+  } else {
+    console.warn("[Backend] Using fallback for GameService — game state will not persist");
+    // Create a minimal fallback if DBs are not available
+    gameManagementRepo = {
+      getAllGamesByStatus: async () => [],
+      getGameById: async () => null,
+      saveGame: async () => {},
+      updateGame: async () => {},
+    };
+  }
+  
+  const gameService = new GameService(gameManagementRepo);
+  const app = createApp({ gameService });
   const server = createServer(app);
 
   // --- Socket.IO ---
