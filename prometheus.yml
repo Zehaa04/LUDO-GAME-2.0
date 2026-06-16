@@ -1,0 +1,37 @@
+﻿global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # 1. Backend (Node.js) / Core/Domain der hexagonalen Architektur
+  - job_name: 'ludo-backend'
+    static_configs:
+      - targets: ['192.168.178.20:3000']   # Core/Domain - läuft lokal
+    metrics_path: '/metrics'
+
+  # 2. Würfelmicroservice / Adapter in/out
+  # - job_name: 'ludo-dice-ms'
+  #   static_configs:
+  #     - targets: ['dice-ms:3005']        # Docker
+  #   metrics_path: '/metrics'
+
+  # 3. Keycloak / Adapter Authentifizierung
+  # - job_name: 'ludo-keycloak'
+  #   static_configs:
+  #     - targets: ['keycloak:8080']       # Docker
+  #   metrics_path: '/realms/isep-01/metrics'
+
+  # 4. PostgreSQL / Adapter Datenbankpersistence
+  # - job_name: 'ludo-postgresql'
+  #   static_configs:
+  #     - targets: ['postgres_exporter:9187']  # Docker
+
+  # 5. Node Exporter / Host-Metriken
+  # - job_name: 'ludo-node-exporter'
+  #   static_configs:
+  #     - targets: ['node_exporter:9100']   #  Docker
+
+  # 6. cAdvisor / Container-Metriken
+  # - job_name: 'ludo-cadvisor'
+  #   static_configs:
+  #     - targets: ['cadvisor:8080']        # Docker

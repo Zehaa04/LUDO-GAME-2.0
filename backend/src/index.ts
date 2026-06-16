@@ -18,6 +18,6 @@ const gameService = new GameService(gameRepository, eventRepository, eventPublis
 
 const app = createApp({ gameService });
 
-app.listen(port, () => {
+app.listen(port, '0.0.0.0', () => {
   console.log(`Backend listening on :${port}`);
 });

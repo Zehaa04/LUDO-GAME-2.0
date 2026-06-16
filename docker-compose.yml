@@ -10,6 +10,9 @@ services:
       - "5433:5432"
     volumes:
       - db_main_data:/var/lib/postgresql/data
+    networks:
+      - ludo-network
+
   db-game:
     image: postgres:15-alpine
     container_name: ludo-postgres-game
@@ -21,6 +24,9 @@ services:
       - "5434:5432"
     volumes:
       - db_game_data:/var/lib/postgresql/data
+    networks:
+      - ludo-network
+
   backend:
     build: ./backend
     container_name: ludo-backend
@@ -28,8 +34,7 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://ludo:ludo@db-main:5432/ludo_main?schema=public
       GAME_DATABASE_URL: postgresql://ludo:ludo@db-game:5432/ludo_game?schema=public
-      
-      KEYCLOAK_URL: http://localhost:8080
+      KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_REALM: isep-01
       KEYCLOAK_CLIENT_ID: backend
     ports:
@@ -41,6 +46,8 @@ services:
     volumes:
       - ./backend:/app
       - /app/node_modules
+    networks:
+      - ludo-network
 
   keycloak:
     image: quay.io/keycloak/keycloak:24.0.5
@@ -53,6 +60,8 @@ services:
     command: start-dev --import-realm
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
+    networks:
+      - ludo-network
 
   frontend:
     build: ./frontend
@@ -66,7 +75,99 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
+    networks:
+      - ludo-network
+
+  dice-ms:
+    build: ./dice-service
+    container_name: ludo-dice-ms
+    ports:
+      - "3005:3005"
+    environment:
+      - PORT=3005
+    networks:
+      - ludo-network
+
+ # MONITORING SERVICES
+
+  # Metriken sammeln
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: ludo-prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    networks:
+      - ludo-network
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - dice-ms
+      - keycloak
+
+  # DB-Metrik
+  postgres_exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    container_name: ludo-postgres-exporter
+    environment:
+      - DATA_SOURCE_NAME=postgresql://ludo:ludo@db-main:5432/ludo_main?sslmode=disable
+    ports:
+      - "9187:9187"
+    networks:
+      - ludo-network
+    depends_on:
+      - db-main
+
+  # Node Exporter; Host Metriken vom ganzen RECHNER für unser Backend Monitoring nicht notwendig also (Image aktuell nicht verfügbar)
+  # node_exporter:
+  #   image: prom/node-exporter:latest
+  #   container_name: ludo-node-exporter
+  #   ports:
+  #     - "9100:9100"
+  #   networks:
+  #     - ludo-network
+  #   restart: unless-stopped
+
+  # 4. cAdvisor - sammelt Docker-Container-Metriken
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: ludo-cadvisor
+    ports:
+      - "8082:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks:
+      - ludo-network
+    restart: unless-stopped
+
+  # alle Metriken visualisieren
+  grafana:
+    image: grafana/grafana:latest
+    container_name: ludo-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks:
+      - ludo-network
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+networks:
+  ludo-network:
+    driver: bridge
 
 volumes:
   db_main_data:
   db_game_data:
+  grafana-data:

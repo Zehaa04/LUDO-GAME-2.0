@@ -1,0 +1,37 @@
+{
+  "title": "Ludo Backend Monitoring",
+  "uid": "ludo-backend",
+  "panels": [
+    {
+      "title": "HTTP Request Duration",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "http_request_duration_seconds_sum",
+          "legendFormat": "Duration"
+        }
+      ]
+    },
+    {
+      "title": "CPU Usage",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "process_cpu_seconds_total",
+          "legendFormat": "CPU"
+        }
+      ]
+    },
+    {
+      "title": "Memory Usage",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "nodejs_heap_size_used_bytes",
+          "legendFormat": "Heap Used"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 16
+}
