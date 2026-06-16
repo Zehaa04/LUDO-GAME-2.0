@@ -1,4 +1,4 @@
-/* =========================================
+﻿/* =========================================
    FILE: src/game/ludoRules.ts
    BASIC + EXTENDED LUDO RULE SYSTEM
    Based on your PDF rules
@@ -51,8 +51,25 @@ export const HOME_COLUMN_SIZE = 6;
    CREATE GAME
 ========================================= */
 
-export function createNewGame(settings?: Partial<GameSettings>): GameState {
-  const colors: PlayerColor[] = ["red", "green", "yellow", "blue"];
+export function createNewGame(
+  playerCountOrSettings: number | Partial<GameSettings> = 4,
+  settings?: Partial<GameSettings>
+): GameState {
+  const playerCount =
+    typeof playerCountOrSettings === "number" ? playerCountOrSettings : 4;
+
+  const gameSettings =
+    typeof playerCountOrSettings === "number" ? settings : playerCountOrSettings;
+
+  const safePlayerCount = Math.min(4, Math.max(2, playerCount));
+
+  const colorsByPlayerCount: Record<number, PlayerColor[]> = {
+    2: ["red", "yellow"],
+    3: ["red", "green", "yellow"],
+    4: ["red", "green", "yellow", "blue"],
+  };
+
+  const colors = colorsByPlayerCount[safePlayerCount];
 
   return {
     players: colors.map((color) => ({
@@ -76,7 +93,7 @@ export function createNewGame(settings?: Partial<GameSettings>): GameState {
       friendlyFire: false,
       restrictedMovement: false,
       randomEvents: false,
-      ...settings,
+      ...gameSettings,
     },
   };
 }
@@ -285,3 +302,4 @@ export function getLevelSettings(level: number): GameSettings {
       };
   }
 }
+
