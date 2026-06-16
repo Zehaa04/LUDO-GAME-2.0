@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./LoginPage.css";
 
@@ -6,22 +6,56 @@ function LoginPage() {
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<"login" | "register">("login");
+
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+
+  const getFallbackName = () => {
+    if (email.includes("@")) {
+      return email.split("@")[0];
+    }
+
+    return email || "Player";
+  };
+
   const handleLogin = () => {
-    localStorage.setItem("ludo-user", email || "Player");
+    localStorage.setItem("ludo-user", username.trim() || getFallbackName());
+    localStorage.setItem("ludo-email", email);
     navigate("/lobby");
   };
 
   const handleRegister = () => {
-    localStorage.setItem("ludo-user", email || "New User");
+    if (!username.trim() || !email.trim() || !password.trim()) {
+      setError("Please fill in all required fields.");
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    localStorage.setItem("ludo-user", username.trim());
+    localStorage.setItem("ludo-username", username.trim());
+    localStorage.setItem("ludo-email", email.trim());
+
     navigate("/lobby");
   };
 
   const handleGuest = () => {
     localStorage.setItem("ludo-user", "Guest");
+    localStorage.removeItem("ludo-username");
+    localStorage.removeItem("ludo-email");
     navigate("/lobby");
+  };
+
+  const switchMode = () => {
+    setError("");
+    setMode(mode === "login" ? "register" : "login");
   };
 
   return (
@@ -32,7 +66,7 @@ function LoginPage() {
       <div className="login-card">
         <div className="login-logo">
           <div className="login-logo-ring" />
-          <div className="login-logo-dice">◆</div>
+          <div className="login-logo-dice">{"\u25C6"}</div>
         </div>
 
         <p className="login-eyebrow">Premium Ludo</p>
@@ -42,10 +76,22 @@ function LoginPage() {
         <p className="login-subtitle">
           {mode === "login"
             ? "Sign in and continue to your modern Ludo lobby."
-            : "Create your profile and start playing with friends."}
+            : "Create your player profile and start playing with friends."}
         </p>
 
         <div className="login-form">
+          {mode === "register" && (
+            <>
+              <label>Username</label>
+              <input
+                type="text"
+                placeholder="Choose a username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            </>
+          )}
+
           <label>Email</label>
           <input
             type="email"
@@ -62,6 +108,20 @@ function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
 
+          {mode === "register" && (
+            <>
+              <label>Confirm Password</label>
+              <input
+                type="password"
+                placeholder="Repeat your password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </>
+          )}
+
+          {error && <p className="login-error">{error}</p>}
+
           <button
             className="login-primary-btn"
             onClick={mode === "login" ? handleLogin : handleRegister}
@@ -76,9 +136,9 @@ function LoginPage() {
 
         <p className="login-switch">
           {mode === "login"
-            ? "Don’t have an account?"
+            ? "Don\u2019t have an account?"
             : "Already have an account?"}{" "}
-          <button onClick={() => setMode(mode === "login" ? "register" : "login")}>
+          <button onClick={switchMode}>
             {mode === "login" ? "Register" : "Login"}
           </button>
         </p>
