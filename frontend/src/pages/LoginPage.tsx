@@ -71,6 +71,7 @@ function LoginPage() {
     localStorage.setItem("ludo-user", "Guest");
     localStorage.removeItem("ludo-username");
     localStorage.removeItem("ludo-email");
+
     navigate("/lobby");
   };
 
@@ -85,9 +86,9 @@ function LoginPage() {
       <div className="login-glow login-glow-purple" />
 
       <div className="login-card">
-        <div className="login-logo">
-          <div className="login-logo-ring" />
-          <div className="login-logo-dice">{"\u25C6"}</div>
+        <div className="ludo-logo">
+          <div className="logo-ring" />
+          <div className="logo-dice">🎲</div>
         </div>
 
         <p className="login-eyebrow">Premium Ludo</p>
@@ -157,7 +158,7 @@ function LoginPage() {
 
         <p className="login-switch">
           {mode === "login"
-            ? "Don\u2019t have an account?"
+            ? "Don’t have an account?"
             : "Already have an account?"}{" "}
           <button onClick={switchMode}>
             {mode === "login" ? "Register" : "Login"}

@@ -19,9 +19,11 @@ const players: Record<Color, { name: string; avatar: string }> = {
 
 function Token({ color }: { color: Color }) {
   return (
-    <div className={`ludo-token ${color}`}>
-      <img src={players[color].avatar} alt={players[color].name} />
-    </div>
+    <div
+      className={`ludo-token ${color}`}
+      aria-label={`${players[color].name} piece`}
+      title={`${players[color].name} piece`}
+    />
   );
 }
 
@@ -199,7 +201,9 @@ export default function LudoBoard() {
       className += " inactive-player-area";
     }
 
-    if (row === 7 && col === 7) className += " finish-cell";
+    if (row === 7 && col === 7) {
+      className += " finish-cell";
+    }
 
     const tokenColor = tokenMap[key];
     const arrow = arrows[key];
@@ -226,22 +230,26 @@ export default function LudoBoard() {
               className={`finish-part finish-yellow ${
                 isInactiveColor("yellow") ? "inactive-finish-part" : ""
               }`}
-            ></div>
+            />
+
             <div
               className={`finish-part finish-green ${
                 isInactiveColor("green") ? "inactive-finish-part" : ""
               }`}
-            ></div>
+            />
+
             <div
               className={`finish-part finish-red ${
                 isInactiveColor("red") ? "inactive-finish-part" : ""
               }`}
-            ></div>
+            />
+
             <div
               className={`finish-part finish-blue ${
                 isInactiveColor("blue") ? "inactive-finish-part" : ""
               }`}
-            ></div>
+            />
+
             <span className="crown">{"\u2655"}</span>
           </div>
         )}
@@ -251,6 +259,35 @@ export default function LudoBoard() {
 
   return (
     <div className="game-board-page">
+      <aside className="score-panel">
+        <div className="score-panel-title">
+          <h3>Score Board</h3>
+          <span>Points</span>
+        </div>
+
+        <div className="score-row">
+          {game.players.map((player) => (
+            <div
+              key={player.color}
+              className={`score-card ${player.color} ${
+                player.color === currentPlayer.color ? "active-score-card" : ""
+              }`}
+            >
+              <img
+                src={players[player.color].avatar}
+                alt={players[player.color].name}
+              />
+
+              <div className="score-info">
+                <strong>{players[player.color].name}</strong>
+                <span>Score: {player.score}</span>
+                <span>XP: {player.xp}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </aside>
+
       <main className="board-area">
         <div className="premium-board-frame">
           <div
@@ -314,23 +351,6 @@ export default function LudoBoard() {
               Next Turn
             </button>
           )}
-        </div>
-
-        <div className="score-row">
-          {game.players.map((player) => (
-            <div key={player.color} className={`score-card ${player.color}`}>
-              <img
-                src={players[player.color].avatar}
-                alt={players[player.color].name}
-              />
-
-              <div className="score-info">
-                <strong>{players[player.color].name}</strong>
-                <span>Score: {player.score}</span>
-                <span>XP: {player.xp}</span>
-              </div>
-            </div>
-          ))}
         </div>
       </aside>
     </div>
