@@ -1191,3 +1191,55 @@
     padding: 2px 5px;
   }
 }
+/* =========================
+   DESKTOP: BIGGER CENTER BOARD
+========================= */
+@media (min-width: 1101px) {
+  .game-board-page {
+    grid-template-columns: 235px minmax(0, 1fr) 270px;
+    gap: 14px;
+    padding: 14px 18px;
+  }
+
+  .premium-board-frame {
+    width: min(90vh, 100%);
+    max-width: 920px;
+    max-height: 920px;
+    padding: 10px;
+  }
+
+  .score-panel {
+    height: calc(100vh - 28px);
+    padding: 18px;
+  }
+
+  .side-hud {
+    height: calc(100vh - 28px);
+    padding: 18px;
+  }
+
+  .score-panel-title h3,
+  .side-hud h2 {
+    font-size: 25px;
+  }
+
+  .score-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .score-card img {
+    width: 46px;
+    height: 46px;
+  }
+
+  .score-info strong {
+    font-size: 15px;
+    max-width: 105px;
+  }
+
+  .score-info span {
+    font-size: 11px;
+    padding: 4px 6px;
+  }
+}
