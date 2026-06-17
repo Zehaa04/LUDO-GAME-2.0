@@ -10,9 +10,7 @@ import { ChallengeTracker, MoveContext } from "./ChallengeTracker";
 import { RandomEventResult, RandomEventService } from "./RandomEventService";
 import { Figure } from "./Figure";
 
-// -----------------------------------------------------------------------
 // Config received from Game class
-// -----------------------------------------------------------------------
 export interface GameEngineConfig {
   noSafeSpace:         boolean;
   friendlyFire:        boolean;
@@ -23,9 +21,7 @@ export interface GameEngineConfig {
   playerColors?:       PlayerColor[]; // optional, overrides random shuffle for TEST Purposes
 }
 
-// -----------------------------------------------------------------------
 // Snapshot — current game state, sent to Frontend and saved to DB
-// -----------------------------------------------------------------------
 export interface GameSnapshot {
   gameId:            string;
   currentPlayerName: string;
@@ -73,7 +69,7 @@ export class GameEngine {
     PlayerColor.Yellow,
   ];
 
- 
+
   private readonly scoreCalculator:  ScoreCalculator;
   private readonly challengeTracker: ChallengeTracker;
   private readonly randomEventService: RandomEventService;
@@ -106,7 +102,6 @@ export class GameEngine {
     }
 
     // --- Assign colors randomly ---
-    // TODO: replace with Frontend color preferences once decided
     const shuffledColors = config.playerColors && config.playerColors.length > 0
       ? config.playerColors  // use fixed colors if provided
       : GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
@@ -160,19 +155,14 @@ export class GameEngine {
     );
     this.randomEventService = new RandomEventService();
     // --- Write initial game state to DB ---
-    // TODO: uncomment once saveInitialState is implemented
     // await this.gameRepo.saveInitialState(this.buildSnapshot());
   }
 
-  // =========================================================================
   // PUBLIC API — Frontend communicates exclusively through these
-  // =========================================================================
 
-  // -----------------------------------------------------------------------
   // Step 1 — Player rolls dice
   // GameEngine calls IDiceService (HTTP adapter behind the port)
   // Returns dice value to forward to Frontend
-  // -----------------------------------------------------------------------
 public async rollDice(playerName: string): Promise<number> {
   this.assertCurrentPlayer(playerName);
 
@@ -198,7 +188,7 @@ public async rollDice(playerName: string): Promise<number> {
       }
 
       this.advanceTurn();
-      await this.gameRepo.saveStateAfterRoll(this.buildSnapshot()); // ← TODO resolved
+      await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
       return diceValue;
     }
   }
@@ -220,10 +210,8 @@ public async rollDice(playerName: string): Promise<number> {
   return diceValue;
 }
 
-  // -----------------------------------------------------------------------
   // Step 2 — Player selects a piece (Move Request)
   // Format: { currentPlayerTurn: playerName, diceValue, pieceId }
-  // -----------------------------------------------------------------------
 public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   this.assertCurrentPlayer(request.currentPlayerTurn);
   this.assertDiceRolled(request.diceValue);
@@ -284,7 +272,7 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
     grantsExtraRoll: result.grantsExtraRoll ?? false,
     formsBarricade:  result.formsBarricade  ?? false,
   };
-  
+
     // --- Handle capture ---
   if (result.capturedFigure) {
     const captured  = result.capturedFigure;
@@ -320,7 +308,7 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
       snapshot: this.buildSnapshot(),
     };
   }
-  
+
   // --- Challenges ---
   const moveContext: MoveContext = {
     movingPlayerName:   player.name,
@@ -347,7 +335,7 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   delta.nextPlayerName = this.currentPlayer().name;
 
   await this.gameRepo.saveStateAfterMove(this.buildSnapshot());
-  
+
   return {
     valid:    true,
     delta,
@@ -358,9 +346,7 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   public getFinalScores(): PlayerScore[] {
   return this.scoreCalculator.getFinalScores();
   }
-  // -----------------------------------------------------------------------
   // Called on reconnect / refresh — returns full current state
-  // -----------------------------------------------------------------------
   public getSnapshot(): GameSnapshot {
     return this.buildSnapshot();
   }
@@ -402,9 +388,7 @@ public skipMove(playerName: string): GameSnapshot {
   return this.buildSnapshot();
 }
 
-  // =========================================================================
   // PRIVATE — Turn management
-  // =========================================================================
 
   // In advanceTurn — check random events and Shield Expiration
   private advanceTurn(): void {
@@ -457,10 +441,8 @@ public skipMove(playerName: string): GameSnapshot {
     this.advanceTurn();
   }
 
-  // =========================================================================
   // PRIVATE — Context builder for RuleEngine
   // Board is passed as IBoardReader — RuleEngine gets read-only access
-  // =========================================================================
 
   private buildRuleContext(
   figure:    Figure,
@@ -478,9 +460,7 @@ public skipMove(playerName: string): GameSnapshot {
       };
     }
 
-  // =========================================================================
   // PRIVATE — Snapshot builder
-  // =========================================================================
 
   private buildSnapshot(): GameSnapshot {
     return {
@@ -509,9 +489,7 @@ public skipMove(playerName: string): GameSnapshot {
       };
   }
 
-  // =========================================================================
   // PRIVATE — Guards
-  // =========================================================================
 
   private assertCurrentPlayer(playerName: string): void {
     if (this.currentPlayer().name !== playerName) {
@@ -536,9 +514,7 @@ public skipMove(playerName: string): GameSnapshot {
     return this.players[this.currentPlayerIndex];
   }
 
-  // =========================================================================
   // PRIVATE — Static utilities
-  // =========================================================================
 
   private static shuffleColors(colors: PlayerColor[]): PlayerColor[] {
     for (let i = colors.length - 1; i > 0; i--) {

@@ -9,9 +9,7 @@ import { PlayerScore }            from "./ScoreCalculator";
 import { Mode, GameFormat }       from "./types";
 import { MoveResponse } from "./Move";
 
-// -----------------------------------------------------------------------
 // Full config received from Frontend via SocketAdapter/Controller
-// -----------------------------------------------------------------------
 export interface GameConfig {
   // Rule flags
   noSafeSpace:         boolean;
@@ -31,9 +29,7 @@ export interface GameConfig {
 
 export class Game {
 
-  // -----------------------------------------------------------------------
   // Game-level identity — generated here, never comes from Frontend
-  // -----------------------------------------------------------------------
   readonly gameId:    string;
   readonly startedAt: Date;
   duration:           bigint = 0n;  // ms, set on endGame()
@@ -43,9 +39,7 @@ export class Game {
   readonly mode:       Mode;
   readonly level:      0 | 1 | 2 | 3 | 4;
 
-  // -----------------------------------------------------------------------
   // Core — GameEngine owns all gameplay
-  // -----------------------------------------------------------------------
   private readonly gameEngine:    GameEngine;
   private readonly gameRepository: IGameRepository;
   private          ended:         boolean = false;
@@ -86,7 +80,6 @@ export class Game {
     );
 
     // --- Write initial state to DB ---
-    // TODO: uncomment once async constructor pattern is decided
     // await this.gameRepository.saveInitialState(
     //   this.gameEngine.getSnapshot(),
     //   config.gameFormat,
@@ -95,9 +88,7 @@ export class Game {
     // );
   }
 
-  // =========================================================================
   // PUBLIC API — GameService calls these
-  // =========================================================================
 
   // Expose GameEngine's public methods through Game
   // so GameService only holds a Game reference, not GameEngine directly
@@ -131,9 +122,7 @@ export class Game {
     return this.gameEngine.getFinalScores();
   }
 
-  // -----------------------------------------------------------------------
   // Called when game is over — stops clock, writes final state to DB
-  // -----------------------------------------------------------------------
   public async endGame(): Promise<void> {
     if (this.ended) {
       console.warn(`[Game ${this.gameId}] endGame() called more than once. Ignoring.`);
@@ -162,9 +151,7 @@ export class Game {
     return Number(this.duration) / 1000;
   }
 
-  // =========================================================================
   // PRIVATE — Validation
-  // =========================================================================
 
   private assertNotEnded(): void {
     if (this.ended) {

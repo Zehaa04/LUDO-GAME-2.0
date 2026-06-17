@@ -34,7 +34,7 @@ export enum Mode {
 
 export enum GameFormat {
   Individual = 'individual',
-  OneVOne    =  '1v1', 
+  OneVOne    =  '1v1',
   OneVTeam   =   '1vteam',
   TeamVTeam      = 'teamvteam',
   OneVAI         = '1vAI',

@@ -152,7 +152,7 @@ describe("GameEngine Integration — Home Column", () => {
     // Branch points: Blue=50, Red=11, Green=24, Yellow=37
     // We don't know Alice's color so place her at COLUMN_0 directly
     // and test moving deeper into column
-        
+
     board.moveFigure(alice0, alice0.currentTileId, `TRACK_10`);
 
     await engine.rollDice("Alice");
@@ -199,7 +199,7 @@ describe("GameEngine Integration — Home Column", () => {
   expect(result.valid).toBe(true);
   expect(result.snapshot?.players[0].figures[0].currentTileId)
     .toContain(`TRACK_1`);
-  }); 
+  });
 
  test("third piece can enter FINISH if two pieces form barrier there", async () => {
   const engine     = new GameEngine("game-test", baseConfig, makeDice(1), makeRepo(), () => {});
@@ -271,7 +271,7 @@ describe("GameEngine Integration — Capture", () => {
     );
     // @ts-ignore
     const board = engine["board"];
-    const alice0  = getActualFigure(engine, 0, 0); 
+    const alice0  = getActualFigure(engine, 0, 0);
     const bob0  = getActualFigure(engine, 1, 0);
 
     // Place Alice at TRACK_10, Bob at TRACK_13 (3 steps ahead)
@@ -479,7 +479,7 @@ describe("GameEngine Integration — Barriers", () => {
     );
     // @ts-ignore
     const board = engine["board"];
-    
+
     const alice0  = getActualFigure(engine, 0, 0);
     const alice1  = getActualFigure(engine, 0, 1);
     const alice2  = getActualFigure(engine, 0, 2);
@@ -493,7 +493,7 @@ describe("GameEngine Integration — Barriers", () => {
     // Third piece 3 steps behind
     board.moveFigure(alice2,   alice2.currentTileId, "TRACK_5");
 
-    const occupantsBeforeRoll = engine["board"].getOccupants("TRACK_8");    
+    const occupantsBeforeRoll = engine["board"].getOccupants("TRACK_8");
     await engine.rollDice("Alice");
     const result = await engine.handleMoveRequest({
       currentPlayerTurn: "Alice",
@@ -791,7 +791,7 @@ describe("GameEngine Integration — Win Condition", () => {
       pieceId:           alice3.id,
     });
 
-    
+
     expect(result.valid).toBe(true);
 
     // Game should be over

@@ -6,31 +6,28 @@ import { IBoardReader } from "../ports/IBoardReader";
 export class Board implements IBoardReader{
     // Modular board tracking data registry
     private tiles: Map<string, Tile> = new Map();
-    //---------------------
     private trackPath: string[] = [];
     private homePaths: Map<PlayerColor, string[]> = new Map();
     private entryPoints: Map<PlayerColor, number> = new Map();
     private branchPoints: Map<PlayerColor, number> = new Map();
-    //--------------------- Added by Smit
 
     constructor() {
         this.initializePhysicalBoardLayout();
     }
 
-    
+
     private initializePhysicalBoardLayout(): void {
         // Generate the 52 shared circular track tiles (TRACK_0 to TRACK_51)
         for (let i = 0; i < 52; i++) {
             const tileId = `TRACK_${i}`;
 
             // Specific indices as SAFE zones
-            const isSafe = (i % 13 === 0 || i % 13 === 8); 
+            const isSafe = (i % 13 === 0 || i % 13 === 8);
             const type = isSafe ? TileType.Safe : TileType.Track;
             this.tiles.set(tileId, new Tile(tileId, type));
-            this.trackPath.push(tileId); // Added by Smit
+            this.trackPath.push(tileId);
         }
 
-        //-----------------
         this.entryPoints.set(PlayerColor.Blue,   0);
         this.entryPoints.set(PlayerColor.Red,   13);
         this.entryPoints.set(PlayerColor.Green, 26);
@@ -38,13 +35,12 @@ export class Board implements IBoardReader{
 
         this.branchPoints.set(PlayerColor.Blue,  50);
         this.branchPoints.set(PlayerColor.Red,   11);
-        this.branchPoints.set(PlayerColor.Green, 24); 
+        this.branchPoints.set(PlayerColor.Green, 24);
         this.branchPoints.set(PlayerColor.Yellow,37);
-        //----------------- Added by Smit
 
         // Generate Home,Column and finish tiles for each player
         const colors = [PlayerColor.Red, PlayerColor.Blue, PlayerColor.Green, PlayerColor.Yellow];
-        
+
         colors.forEach(color => {
             // Each player has 4 individual home slots for their figures
             for (let i = 0; i < 4; i++) {
@@ -53,23 +49,23 @@ export class Board implements IBoardReader{
             }
 
             // Columns with 5 tiles
-            const homePath: string[] = []; // Added by Smit
+            const homePath: string[] = [];
             for (let step = 0; step < 5; step++) {
                 const columnId = `${color}_COLUMN_${step}`;
                 this.tiles.set(columnId, new Tile(columnId, TileType.Column, color));
-                homePath.push(columnId); //Added by Smit
+                homePath.push(columnId);
             }
 
             // Finish tile
             const finishId = `${color}_FINISH`;
             this.tiles.set(finishId, new Tile(finishId, TileType.Finish, color));
-            homePath.push(finishId); //Added by Smit
+            homePath.push(finishId);
 
-            this.homePaths.set(color, homePath); //Added by Smit
+            this.homePaths.set(color, homePath);
         });
     }
 
-    
+
     public getTile(tileId: string): Tile | undefined {
         return this.tiles.get(tileId);
     }
@@ -80,8 +76,8 @@ export class Board implements IBoardReader{
             throw new Error(`Board Configuration Error: Tile ID ${tileId} does not exist.`);
         }
         targetTile.currentFigures.push(figure);
-        figure._setPosition(tileId); // Added by Smit
-        
+        figure._setPosition(tileId);
+
         // Dynamically keep figure states synced with our tile types for easy rules evaluation
         if (targetTile.type === TileType.Home) figure.state = FigureState.Home;
         else if (targetTile.type === TileType.Finish) figure.state = FigureState.Finish;
@@ -95,9 +91,9 @@ export class Board implements IBoardReader{
         f => f.id !== figureId
         );
     }
-    
+
     public moveFigure(figure: Figure, fromTileId: string, toTileId: string): void {
-        this.removeFigureFromTile(figure.id, fromTileId); //Edited by Smit - removed color Parameter since now we can directly fetch the specific Figure using Figure.currentTileId
+        this.removeFigureFromTile(figure.id, fromTileId);
         this.placeFigure(figure, toTileId);
     }
 
@@ -115,7 +111,6 @@ export class Board implements IBoardReader{
         });
     }
 
-    //------------
     public computeDestination(
     fromTileId: string,
     steps:      number,
@@ -124,7 +119,7 @@ export class Board implements IBoardReader{
 
     const branchIndex = this.branchPoints.get(color)!;
     const homePath    = this.homePaths.get(color)!;
-    
+
     // --- Case A: piece is already in the at BASE ---
     if (fromTileId.includes("BASE")) {
     return this.trackPath[this.entryPoints.get(color)!];
@@ -198,7 +193,7 @@ export class Board implements IBoardReader{
     // New method — RuleEngine needs this to check occupants on a tile
     public getOccupants(tileId: string): Figure[] {
         const tile = this.getTile(tileId);
-          
+
         if (!tile) return [];
 
         // FINISH tile has no effective occupants for rule purposes —
@@ -267,5 +262,4 @@ export class Board implements IBoardReader{
 
     return path;
     }
-    //-----------Added by Smit
 }
