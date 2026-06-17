@@ -76,7 +76,7 @@ export function createApp({
   const gamesCtrl = new GamesController(gameService, realtimePublisher);
   const lobbyCtrl = new LobbyController(lobbyService);
 
-  app.use("/api", checkJwt);
+  // app.use("/api", checkJwt); for now it's commented for development so we can test everything without authentication
 
   // Games
   app.get("/api/games", asyncHandler(gamesCtrl.getAllGames.bind(gamesCtrl)));
