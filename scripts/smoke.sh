@@ -29,6 +29,27 @@ function wait_http() {
   return 1
 }
 
+function expect_http_status() {
+  local url="$1"
+  local expected="$2"
+  local label="$3"
+  local auth_header="${4:-}"
+
+  echo "[smoke] $label"
+  local args=(-sS -o /dev/null -w '%{http_code}')
+  if [[ -n "$auth_header" ]]; then
+    args+=(-H "$auth_header")
+  fi
+
+  local status
+  status="$(net_curl "${args[@]}" "$url" || true)"
+  if [[ "$status" != "$expected" ]]; then
+    echo "[smoke] ERROR: expected $expected from $url, got $status" >&2
+    dump_docker_debug
+    exit 1
+  fi
+}
+
 function dump_docker_debug() {
   echo "[smoke] docker compose ps"
   docker compose "${COMPOSE_FILES[@]}" ps || true
@@ -44,14 +65,11 @@ docker compose "${COMPOSE_FILES[@]}" up -d --build
 
 wait_http "http://keycloak:8080/realms/isep-01" "keycloak" 180 2 || { dump_docker_debug; exit 1; }
 wait_http "http://backend:3000/health" "backend" || { dump_docker_debug; exit 1; }
+wait_http "http://backend:3000/ready" "backend readiness" || { dump_docker_debug; exit 1; }
 wait_http "http://frontend:5173" "frontend" || { dump_docker_debug; exit 1; }
 
-echo "[smoke] backend /protected without token should be 401"
-status="$(net_curl -sS -o /dev/null -w '%{http_code}' http://backend:3000/protected || true)"
-if [[ "$status" != "401" ]]; then
-  echo "[smoke] ERROR: expected 401, got $status" >&2
-  exit 1
-fi
+expect_http_status "http://backend:3000/api/games" "200" "backend /api/games should be reachable inside the container network"
+expect_http_status "http://backend:3000/protected" "401" "backend /protected without token should be 401"
 
 echo "[smoke] obtaining Keycloak token for testuser"
 token_resp="$(net_curl -sS -X POST 'http://keycloak:8080/realms/isep-01/protocol/openid-connect/token' \
@@ -79,13 +97,10 @@ if [[ -z "$access_token" ]]; then
   exit 1
 fi
 
-echo "[smoke] backend /protected with token should be 200"
-status="$(net_curl -sS -o /dev/null -w '%{http_code}' \
-  -H "Authorization: Bearer $access_token" \
-  http://backend:3000/protected || true)"
-if [[ "$status" != "200" ]]; then
-  echo "[smoke] ERROR: expected 200, got $status" >&2
-  exit 1
-fi
+expect_http_status \
+  "http://backend:3000/protected" \
+  "200" \
+  "backend /protected with token should be 200" \
+  "Authorization: Bearer $access_token"
 
 echo "[smoke] done"

@@ -1,4 +1,5 @@
 import { GameService } from "../src/application/services/GameService";
+import { GameEventType } from "@core/domain/GameEventType";
 import type { IGameManagementRepository } from "../src/ports/IGameManagementRepository";
 import type { IGameEventRepository } from "../src/ports/IGameEventRepository";
 import type { IEventPublisher } from "../src/ports/IEventPublisher";
@@ -49,6 +50,44 @@ describe("GameService", () => {
     expect(saveGame).toHaveBeenCalledWith(result);
     expect(saveEvent).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenCalledTimes(1);
+
+    const savedEvent = saveEvent.mock.calls[0][0];
+    const publishedEvent = publish.mock.calls[0][0];
+    expect(savedEvent).toBe(publishedEvent);
+    expect(savedEvent).toMatchObject({
+      gameId: result.id,
+      type: GameEventType.GAME_STARTED,
+      payload: {
+        level: 3,
+        createdBy: "system",
+      },
+    });
+    expect(savedEvent.timestamp).toBeInstanceOf(Date);
+    expect(saveGame.mock.invocationCallOrder[0]).toBeLessThan(saveEvent.mock.invocationCallOrder[0]);
+    expect(saveGame.mock.invocationCallOrder[0]).toBeLessThan(publish.mock.invocationCallOrder[0]);
+  });
+
+  it("createGame uses level 0 defaults in the returned game and GAME_STARTED event", async () => {
+    const saveGame = jest.fn().mockResolvedValue(undefined);
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const publish = jest.fn().mockResolvedValue(undefined);
+    const gameRepository = buildGameRepository({ saveGame });
+    const eventRepository = buildEventRepository({ saveEvent });
+    const eventPublisher = buildEventPublisher({ publish });
+    const service = new GameService(gameRepository, eventRepository, eventPublisher);
+
+    const result = await service.createGame();
+
+    expect(result.level).toBe(0);
+    expect(saveEvent.mock.calls[0][0]).toMatchObject({
+      gameId: result.id,
+      type: GameEventType.GAME_STARTED,
+      payload: {
+        level: 0,
+        createdBy: "system",
+      },
+    });
+    expect(publish.mock.calls[0][0]).toBe(saveEvent.mock.calls[0][0]);
   });
 
   it("getAllGames delegates the status and level filter to the repository", async () => {
@@ -64,6 +103,68 @@ describe("GameService", () => {
     expect(getAllGamesByStatus).toHaveBeenCalledTimes(1);
     expect(getAllGamesByStatus).toHaveBeenCalledWith("ACTIVE", 2);
     expect(result).toBe(expectedGames);
+  });
+
+  it.each([
+    ["LOBBY", 1],
+    ["ACTIVE", 3],
+    ["FINISHED", 4],
+  ] as const)("getAllGames forwards explicit %s status unchanged", async (status, level) => {
+    const expectedGames = [{ id: `game-${status}`, status, level } as any];
+    const getAllGamesByStatus = jest.fn().mockResolvedValue(expectedGames);
+    const gameRepository = buildGameRepository({ getAllGamesByStatus });
+    const eventRepository = buildEventRepository();
+    const eventPublisher = buildEventPublisher();
+    const service = new GameService(gameRepository, eventRepository, eventPublisher);
+
+    const result = await service.getAllGames(level, status);
+
+    expect(getAllGamesByStatus).toHaveBeenCalledTimes(1);
+    expect(getAllGamesByStatus).toHaveBeenCalledWith(status, level);
+    expect(result).toBe(expectedGames);
+  });
+
+  it("getAllGames preserves an undefined level when using the default ACTIVE status", async () => {
+    const expectedGames = [{ id: "game-without-level-filter" } as any];
+    const getAllGamesByStatus = jest.fn().mockResolvedValue(expectedGames);
+    const gameRepository = buildGameRepository({ getAllGamesByStatus });
+    const eventRepository = buildEventRepository();
+    const eventPublisher = buildEventPublisher();
+    const service = new GameService(gameRepository, eventRepository, eventPublisher);
+
+    const result = await service.getAllGames(undefined);
+
+    expect(getAllGamesByStatus).toHaveBeenCalledTimes(1);
+    expect(getAllGamesByStatus).toHaveBeenCalledWith("ACTIVE", undefined);
+    expect(result).toBe(expectedGames);
+  });
+
+  it("getAllGames does not treat level 0 as missing", async () => {
+    const expectedGames = [{ id: "game-level-0", level: 0 } as any];
+    const getAllGamesByStatus = jest.fn().mockResolvedValue(expectedGames);
+    const gameRepository = buildGameRepository({ getAllGamesByStatus });
+    const eventRepository = buildEventRepository();
+    const eventPublisher = buildEventPublisher();
+    const service = new GameService(gameRepository, eventRepository, eventPublisher);
+
+    const result = await service.getAllGames(0, "LOBBY");
+
+    expect(getAllGamesByStatus).toHaveBeenCalledTimes(1);
+    expect(getAllGamesByStatus).toHaveBeenCalledWith("LOBBY", 0);
+    expect(result).toBe(expectedGames);
+  });
+
+  it("getAllGames propagates repository failures", async () => {
+    const repositoryError = new Error("repository failed");
+    const getAllGamesByStatus = jest.fn().mockRejectedValue(repositoryError);
+    const gameRepository = buildGameRepository({ getAllGamesByStatus });
+    const eventRepository = buildEventRepository();
+    const eventPublisher = buildEventPublisher();
+    const service = new GameService(gameRepository, eventRepository, eventPublisher);
+
+    await expect(service.getAllGames(undefined, "FINISHED")).rejects.toThrow("repository failed");
+    expect(getAllGamesByStatus).toHaveBeenCalledTimes(1);
+    expect(getAllGamesByStatus).toHaveBeenCalledWith("FINISHED", undefined);
   });
 
   it("getGameById delegates the id to the repository", async () => {
@@ -84,12 +185,52 @@ describe("GameService", () => {
   it("rejects when saveGame fails during createGame", async () => {
     const saveError = new Error("save failed");
     const saveGame = jest.fn().mockRejectedValue(saveError);
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const publish = jest.fn().mockResolvedValue(undefined);
     const gameRepository = buildGameRepository({ saveGame });
-    const eventRepository = buildEventRepository();
-    const eventPublisher = buildEventPublisher();
+    const eventRepository = buildEventRepository({ saveEvent });
+    const eventPublisher = buildEventPublisher({ publish });
     const service = new GameService(gameRepository, eventRepository, eventPublisher);
 
     await expect(service.createGame(0)).rejects.toThrow("save failed");
     expect(saveGame).toHaveBeenCalledTimes(1);
+    expect(saveEvent).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("rejects when saving the GAME_STARTED event fails during createGame", async () => {
+    const eventError = new Error("event save failed");
+    const saveGame = jest.fn().mockResolvedValue(undefined);
+    const saveEvent = jest.fn().mockRejectedValue(eventError);
+    const publish = jest.fn().mockResolvedValue(undefined);
+    const gameRepository = buildGameRepository({ saveGame });
+    const eventRepository = buildEventRepository({ saveEvent });
+    const eventPublisher = buildEventPublisher({ publish });
+    const service = new GameService(gameRepository, eventRepository, eventPublisher);
+
+    await expect(service.createGame(2)).rejects.toThrow("event save failed");
+
+    expect(saveGame).toHaveBeenCalledTimes(1);
+    expect(saveEvent).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0][0]).toBe(saveEvent.mock.calls[0][0]);
+  });
+
+  it("rejects when publishing the GAME_STARTED event fails during createGame", async () => {
+    const publishError = new Error("publish failed");
+    const saveGame = jest.fn().mockResolvedValue(undefined);
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const publish = jest.fn().mockRejectedValue(publishError);
+    const gameRepository = buildGameRepository({ saveGame });
+    const eventRepository = buildEventRepository({ saveEvent });
+    const eventPublisher = buildEventPublisher({ publish });
+    const service = new GameService(gameRepository, eventRepository, eventPublisher);
+
+    await expect(service.createGame(4)).rejects.toThrow("publish failed");
+
+    expect(saveGame).toHaveBeenCalledTimes(1);
+    expect(saveEvent).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0][0]).toBe(saveEvent.mock.calls[0][0]);
   });
 });

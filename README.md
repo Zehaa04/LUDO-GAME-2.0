@@ -200,7 +200,7 @@ A GitLab pipeline is included in `.gitlab-ci.yml` with these stages:
 - `seed`: migration + seed repeatability check
 - `backend`: Jest/Supertest backend contract tests
 - `frontend`: Vitest/RTL frontend behavior checks
-- `e2e`: Codeception browser tests (manual + non-blocking while stabilizing)
+- `e2e`: Codeception browser tests (automatic + blocking)
 
 The pipeline runs automatically on push and merge request updates.
 
