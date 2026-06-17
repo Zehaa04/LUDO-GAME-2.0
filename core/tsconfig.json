@@ -9,5 +9,5 @@
     "baseUrl":          ".",
     "types":            ["node", "jest"]
   },
-  "include": ["models/**/*", "ports/**/*", "infrastructure/**/*", "__tests__/**/*"]
+  "include": ["models/**/*", "ports/**/*", "__tests__/**/*"]
 }
