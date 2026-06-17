@@ -17,7 +17,7 @@ vi.mock("react-router-dom", async () => {
 describe("LoginPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("alert", vi.fn());
+    localStorage.clear();
   });
 
   it("navigates to /lobby when backend health is reachable", async () => {
@@ -31,12 +31,19 @@ describe("LoginPage", () => {
 
     render(<LoginPage />);
 
+    fireEvent.change(screen.getByPlaceholderText("Enter your email"), {
+      target: { value: "emrah@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Enter your password"), {
+      target: { value: "secret" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Login" }));
 
     await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith("/lobby");
     });
-    expect(globalThis.alert).toHaveBeenCalledWith("Backend verbunden");
+    expect(localStorage.getItem("ludo-user")).toBe("emrah");
+    expect(localStorage.getItem("ludo-email")).toBe("emrah@example.com");
   });
 
   it("shows error feedback and does not navigate when backend is unreachable", async () => {
@@ -44,10 +51,18 @@ describe("LoginPage", () => {
 
     render(<LoginPage />);
 
+    fireEvent.change(screen.getByPlaceholderText("Enter your email"), {
+      target: { value: "emrah@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Enter your password"), {
+      target: { value: "secret" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Login" }));
 
     await waitFor(() => {
-      expect(globalThis.alert).toHaveBeenCalledWith("Backend nicht erreichbar");
+      expect(
+        screen.getByText("Backend is not reachable. Please try again later.")
+      ).toBeInTheDocument();
     });
     expect(mockNavigate).not.toHaveBeenCalled();
   });
