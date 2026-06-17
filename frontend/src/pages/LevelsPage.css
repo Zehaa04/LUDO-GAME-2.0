@@ -1,0 +1,337 @@
+﻿.levels-page {
+  min-height: 100vh;
+  padding: 58px 24px 80px;
+  color: #ffffff;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(82, 111, 255, 0.34), transparent 28%),
+    radial-gradient(circle at 86% 18%, rgba(255, 207, 87, 0.18), transparent 28%),
+    linear-gradient(135deg, #080914 0%, #17182d 52%, #090a12 100%);
+  overflow-x: hidden;
+}
+
+.levels-hero {
+  max-width: 900px;
+  margin: 0 auto 44px;
+  text-align: center;
+}
+
+.levels-kicker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+  padding: 9px 18px;
+  border: 1px solid rgba(255, 215, 94, 0.4);
+  border-radius: 999px;
+  background: rgba(255, 215, 94, 0.11);
+  color: #ffdd63;
+  font-size: 0.78rem;
+  font-weight: 950;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.levels-hero h1 {
+  margin: 0;
+  font-size: clamp(2.4rem, 5vw, 4.6rem);
+  line-height: 0.95;
+  font-weight: 950;
+  letter-spacing: -0.07em;
+  text-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+}
+
+.levels-hero p {
+  max-width: 650px;
+  margin: 20px auto 0;
+  color: #d7dcff;
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+.levels-grid {
+  width: min(1380px, 100%);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 22px;
+  align-items: stretch;
+}
+
+.level-card {
+  position: relative;
+  min-height: 410px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 30px;
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(18px);
+  transition:
+    transform 0.22s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.level-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -2;
+  opacity: 0.9;
+  background: radial-gradient(circle at top right, rgba(255, 255, 255, 0.18), transparent 40%);
+}
+
+.level-card::after {
+  content: "";
+  position: absolute;
+  right: -42px;
+  bottom: -42px;
+  width: 135px;
+  height: 135px;
+  z-index: -1;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  transition: transform 0.22s ease;
+}
+
+.level-card:hover {
+  transform: translateY(-10px);
+  border-color: rgba(255, 221, 99, 0.7);
+  box-shadow:
+    0 36px 90px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 221, 99, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.level-card:hover::after {
+  transform: scale(1.18);
+}
+
+.level-card:focus-visible {
+  outline: 3px solid #ffdd63;
+  outline-offset: 5px;
+}
+
+.level-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.level-icon {
+  width: 58px;
+  height: 58px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 20px;
+  color: #ffffff;
+  font-size: 1.25rem;
+  font-weight: 950;
+  letter-spacing: -0.03em;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 10px 25px rgba(0, 0, 0, 0.16);
+}
+
+.level-number {
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: rgba(255, 221, 99, 0.16);
+  color: #ffdd63;
+  font-size: 0.84rem;
+  font-weight: 950;
+  white-space: nowrap;
+}
+
+.level-card-content {
+  margin-bottom: 20px;
+}
+
+.level-difficulty {
+  display: inline-block;
+  margin-bottom: 10px;
+  color: #c7ceff;
+  font-size: 0.78rem;
+  font-weight: 950;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.level-card h2 {
+  margin: 0 0 14px;
+  min-height: 76px;
+  font-size: clamp(1.55rem, 2vw, 2.05rem);
+  line-height: 1.04;
+  font-weight: 950;
+  letter-spacing: -0.055em;
+}
+
+.level-card p {
+  margin: 0;
+  min-height: 84px;
+  color: #e3e6ff;
+  font-size: 0.98rem;
+  line-height: 1.55;
+  font-weight: 520;
+}
+
+.level-rules {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 22px;
+  padding: 0;
+  list-style: none;
+}
+
+.level-rules li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding-left: 28px;
+  color: #ffffff;
+  font-size: 0.95rem;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.level-rules li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ffdd63;
+  box-shadow: 0 0 0 5px rgba(255, 221, 99, 0.13);
+}
+
+.level-action {
+  margin-top: auto;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.98rem;
+  font-weight: 950;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 10px 25px rgba(0, 0, 0, 0.16);
+  transition:
+    background 0.22s ease,
+    color 0.22s ease,
+    transform 0.22s ease;
+}
+
+.level-card:hover .level-action {
+  background: #ffdd63;
+  color: #17120a;
+  transform: translateY(-2px);
+}
+
+.level-card-0 {
+  background:
+    radial-gradient(circle at top right, rgba(97, 145, 255, 0.38), transparent 45%),
+    linear-gradient(145deg, rgba(73, 126, 255, 0.24), rgba(255, 255, 255, 0.06));
+}
+
+.level-card-1 {
+  background:
+    radial-gradient(circle at top right, rgba(161, 106, 255, 0.38), transparent 45%),
+    linear-gradient(145deg, rgba(125, 91, 255, 0.24), rgba(255, 255, 255, 0.06));
+}
+
+.level-card-2 {
+  background:
+    radial-gradient(circle at top right, rgba(255, 190, 97, 0.38), transparent 45%),
+    linear-gradient(145deg, rgba(255, 157, 76, 0.23), rgba(255, 255, 255, 0.06));
+}
+
+.level-card-3 {
+  background:
+    radial-gradient(circle at top right, rgba(255, 98, 127, 0.38), transparent 45%),
+    linear-gradient(145deg, rgba(255, 81, 118, 0.23), rgba(255, 255, 255, 0.06));
+}
+
+.level-card-4 {
+  background:
+    radial-gradient(circle at top right, rgba(76, 233, 178, 0.36), transparent 45%),
+    linear-gradient(145deg, rgba(58, 220, 160, 0.22), rgba(255, 255, 255, 0.06));
+}
+
+@media (max-width: 1250px) {
+  .levels-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .level-card h2,
+  .level-card p {
+    min-height: auto;
+  }
+}
+
+@media (max-width: 850px) {
+  .levels-page {
+    padding: 48px 18px 64px;
+  }
+
+  .levels-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .level-card {
+    min-height: 390px;
+  }
+}
+
+@media (max-width: 580px) {
+  .levels-page {
+    padding: 38px 14px 52px;
+  }
+
+  .levels-hero {
+    margin-bottom: 30px;
+  }
+
+  .levels-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .level-card {
+    min-height: auto;
+    padding: 22px;
+    border-radius: 26px;
+  }
+
+  .level-card-top {
+    margin-bottom: 22px;
+  }
+
+  .level-card h2 {
+    min-height: auto;
+    font-size: 1.8rem;
+  }
+
+  .level-card p {
+    min-height: auto;
+  }
+}
