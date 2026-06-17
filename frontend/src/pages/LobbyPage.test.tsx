@@ -1,196 +1,76 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import LobbyPage from "./LobbyPage";
+
+const mockNavigate = vi.fn();
+
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-router-dom")>(
+    "react-router-dom"
+  );
+
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+  };
+});
 
 describe("LobbyPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("alert", vi.fn());
+    localStorage.clear();
   });
 
-  it("shows loading first and then renders fetched games", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => [
-          { id: "game-1", status: "LOBBY", level: 2 },
-          { id: "game-2", status: "LOBBY", level: 4 },
-        ],
-      })
-    );
+  it("renders lobby actions for the current user", () => {
+    localStorage.setItem("ludo-user", "Emrah");
 
     render(<LobbyPage />);
 
-    expect(screen.getByText("Loading games...")).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(screen.getByText("Game ID: game-1")).toBeInTheDocument();
-      expect(screen.getByText("Game ID: game-2")).toBeInTheDocument();
-    });
+    expect(screen.getByText("Welcome back, Emrah")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /1 vs AI/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Online Match/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Create Room/i })
+    ).toBeInTheDocument();
   });
 
-  it("shows empty state when API returns []", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => [],
-      })
-    );
-
+  it("opens the instructions modal", () => {
     render(<LobbyPage />);
 
-    await waitFor(() => {
-      expect(
-        screen.getByText("No active games yet. Create the first one")
-      ).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole("button", { name: /Instructions/i }));
+
+    expect(screen.getByText(/Ludo Instructions/i)).toBeInTheDocument();
+    expect(screen.getByText(/1. Board Terms/i)).toBeInTheDocument();
   });
 
-  it("shows error feedback when initial game fetch fails", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("GET failed")));
-
+  it("stores room settings and goes to level selection when creating a room", () => {
     render(<LobbyPage />);
 
-    await waitFor(() => {
-      expect(globalThis.alert).toHaveBeenCalledWith(
-        "Game Discovery API is not reachable"
-      );
+    fireEvent.click(screen.getByRole("button", { name: /Create Room/i }));
+    fireEvent.change(screen.getByPlaceholderText("Enter room name"), {
+      target: { value: "Friday Match" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "3 Players" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Create Room$/ }));
 
-    consoleErrorSpy.mockRestore();
+    expect(localStorage.getItem("game-mode")).toBe("private-room");
+    expect(localStorage.getItem("room-name")).toBe("Friday Match");
+    expect(localStorage.getItem("player-count")).toBe("3");
+    expect(localStorage.getItem("joined-room")).toBeNull();
+    expect(mockNavigate).toHaveBeenCalledWith("/levels");
   });
 
-  it("creates a game and refreshes lobby list", async () => {
-    const fetchMock = vi
-      .fn()
-      // initial GET on mount -> empty state
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [],
-      })
-      // POST create
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ id: "new-game", status: "LOBBY", level: 3 }),
-      })
-      // GET after create -> one game
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [{ id: "new-game", status: "LOBBY", level: 3 }],
-      });
-
-    vi.stubGlobal("fetch", fetchMock);
-
+  it("stores joined room settings and goes to the game board", () => {
     render(<LobbyPage />);
 
-    await waitFor(() => {
-      expect(
-        screen.getByText("No active games yet. Create the first one")
-      ).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "➕ Create New Game" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Game ID: new-game")).toBeInTheDocument();
-    });
-
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it("shows error feedback when create game fails", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-
-    const fetchMock = vi
-      .fn()
-      // initial GET
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [],
-      })
-      // POST create fails
-      .mockResolvedValueOnce({
-        ok: false,
-        json: async () => ({}),
-      });
-
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<LobbyPage />);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("No active games yet. Create the first one")
-      ).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "➕ Create New Game" }));
-
-    await waitFor(() => {
-      expect(globalThis.alert).toHaveBeenCalledWith(
-        "New game could not be created"
-      );
-    });
-
-    consoleErrorSpy.mockRestore();
-  });
-
-  it("shows creating state and disables button while create request is running", async () => {
-    let resolveCreate: ((value: { ok: boolean; json: () => Promise<unknown> }) => void) | undefined;
-    const createPromise = new Promise<{ ok: boolean; json: () => Promise<unknown> }>(
-      (resolve) => {
-        resolveCreate = resolve;
-      }
-    );
-
-    const fetchMock = vi
-      .fn()
-      // initial GET
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [],
-      })
-      // POST create is pending
-      .mockReturnValueOnce(createPromise)
-      // GET refresh after create finishes
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [{ id: "late-game", status: "LOBBY", level: 1 }],
-      });
-
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<LobbyPage />);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("No active games yet. Create the first one")
-      ).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "➕ Create New Game" }));
-
-    const creatingButton = screen.getByRole("button", { name: "Creating..." });
-    expect(creatingButton).toBeDisabled();
-
-    resolveCreate?.({
-      ok: true,
-      json: async () => ({ id: "late-game", status: "LOBBY", level: 1 }),
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("Game ID: late-game")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "➕ Create New Game" })
-      ).not.toBeDisabled();
-    });
+    expect(localStorage.getItem("joined-room")).toBe("room-1");
+    expect(localStorage.getItem("player-count")).toBe("4");
+    expect(localStorage.getItem("ludo-level")).toBe("0");
+    expect(localStorage.getItem("game-mode")).toBe("online");
+    expect(mockNavigate).toHaveBeenCalledWith("/game");
   });
 });

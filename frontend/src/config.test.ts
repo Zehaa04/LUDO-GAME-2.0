@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { resolveApiBaseUrl } from "./config";
 
 const SRC_DIR = join(process.cwd(), "src");
+const CONFIG_FILE = join(SRC_DIR, "config.ts");
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -30,7 +31,7 @@ describe("Frontend API base URL consistency", () => {
         (extension === ".ts" || extension === ".tsx") &&
         !filePath.endsWith(".test.ts") &&
         !filePath.endsWith(".test.tsx") &&
-        !filePath.endsWith("/config.ts")
+        filePath !== CONFIG_FILE
       );
     });
 
