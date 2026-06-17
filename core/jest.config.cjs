@@ -1,0 +1,8 @@
+module.exports = {
+  preset:              "ts-jest",
+  testEnvironment:     "node",
+  rootDir:             ".",
+  testMatch:           ["**/__tests__/**/*.test.ts"],
+  moduleFileExtensions:["ts", "js"],
+  collectCoverageFrom: ["models/**/*.ts", "ports/**/*.ts"],
+};

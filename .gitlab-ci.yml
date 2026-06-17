@@ -55,6 +55,7 @@ production_build_validation:
     - npm --prefix backend ci
     - npm --prefix frontend ci
     - npm --prefix dice-service ci
+    - npm --prefix core ci
     - npm run test:builds
 
 seed_repeatability:
@@ -78,6 +79,12 @@ dice_service_tests:
   script:
     - npm --prefix dice-service ci
     - npm run test:dice
+
+core_tests:
+  stage: services
+  script:
+    - npm --prefix core ci
+    - npm run test:core
 
 backend_contract_tests:
   stage: backend
