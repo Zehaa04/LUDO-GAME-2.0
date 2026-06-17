@@ -13,7 +13,6 @@ export interface Piece {
   inHome: boolean;
   completed: boolean;
 }
-
 export interface PlayerState {
   color: PlayerColor;
   pieces: Piece[];
@@ -355,4 +354,3 @@ export function getLevelSettings(level: number): GameSettings {
       };
   }
 }
-
