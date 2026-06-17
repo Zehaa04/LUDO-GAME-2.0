@@ -14,9 +14,11 @@ import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
 
 const config = loadConfig();
 
+// ── Infrastructure ────────────────────────────────────────────────────────────
 const mainDb = new MainPrismaClient({ datasources: { db: { url: config.databaseUrl } } });
 const gameDb = new GamePrismaClient({ datasources: { db: { url: config.gameDatabaseUrl } } });
 
+// ── Adapters (out) ────────────────────────────────────────────────────────────
 const gameRepository = new GameManagementRepository(mainDb, gameDb);
 const eventRepository = new GameEventRepository(gameDb);
 const eventPublisher = new ConsoleEventPublisher();
@@ -25,8 +27,19 @@ const readinessService = new ReadinessService([
   new PrismaReadinessCheck("db-main", mainDb),
   new PrismaReadinessCheck("db-game", gameDb),
 ]);
-const gameService = new GameService(gameRepository, eventRepository, eventPublisher);
 
+// ── Application service ───────────────────────────────────────────────────────
+// GameService receives both Prisma clients so it can create the
+// CoreGameRepositoryAdapter (used by the Game engine for state snapshots).
+const gameService = new GameService(
+  gameRepository,
+  eventRepository,
+  eventPublisher,
+  mainDb,
+  gameDb,
+);
+
+// ── Express app ───────────────────────────────────────────────────────────────
 const app = createApp({
   gameService,
   readinessService,
@@ -35,14 +48,20 @@ const app = createApp({
   isProduction: config.isProduction,
 });
 
+// ── HTTP + Socket.IO ──────────────────────────────────────────────────────────
 const httpServer = createServer(app);
 const realtimeServer = configureRealtimeServer(httpServer, { corsOrigins: config.corsOrigins });
 realtimePublisher.bind(realtimeServer);
 
 const server = httpServer.listen(config.port, () => {
   console.log(`Backend listening on :${config.port}`);
+  if (!config.isProduction) {
+    console.log(`Swagger UI  → http://localhost:${config.port}/api-docs`);
+    console.log(`Health      → http://localhost:${config.port}/health`);
+  }
 });
 
+// ── Graceful shutdown ─────────────────────────────────────────────────────────
 const shutdown = (signal: string) => {
   console.log(`Received ${signal}, shutting down`);
 
@@ -53,7 +72,6 @@ const shutdown = (signal: string) => {
 
   server.close(async (error) => {
     clearTimeout(timeout);
-
     try {
       await new Promise<void>((resolve) => realtimeServer.close(() => resolve()));
       await Promise.all([mainDb.$disconnect(), gameDb.$disconnect()]);

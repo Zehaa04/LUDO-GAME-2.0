@@ -2,14 +2,19 @@ import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
 try {
   require("dotenv/config");
-} catch {
-}
+} catch {}
 
 import { checkJwt } from "./middleware/auth";
 import { createErrorHandler } from "./middleware/errorHandler";
 import { GameService } from "./application/services/GameService";
+import { LobbyService } from "./application/services/LobbyService";
+import { GamesController } from "./controllers/GamesController";
+import { LobbyController } from "./controllers/LobbyController";
 import { ReadinessService } from "./application/services/ReadinessService";
 import { IGameRealtimePublisher } from "./ports/IGameRealtimePublisher";
+import { swaggerSpec } from "./config/swagger";
+
+// ── App factory ───────────────────────────────────────────────────────────────
 
 interface AppDependencies {
   gameService: GameService;
@@ -36,6 +41,7 @@ export function createApp({
 }: AppDependencies) {
   const app = express();
 
+  // ── Security headers ──────────────────────────────────────────────────────
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -45,6 +51,13 @@ export function createApp({
   app.use(cors(corsOrigins ? { origin: corsOrigins } : undefined));
   app.use(express.json({ limit: "1mb" }));
 
+  // ── Request logging ───────────────────────────────────────────────────────
+  app.use((req, _res, next) => {
+    console.log(`${new Date().toISOString()} ${req.method} ${req.path}`);
+    next();
+  });
+
+  // ── Infrastructure endpoints ──────────────────────────────────────────────
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "ludo-backend" });
   });
@@ -58,43 +71,44 @@ export function createApp({
     return res.status(report.status === "ready" ? 200 : 503).json(report);
   }));
 
-  app.get("/api/games", asyncHandler(async (req, res) => {
-    const rawLevel = req.query.level;
-    let level: number | undefined;
+  // ── Controllers ───────────────────────────────────────────────────────────
+  const lobbyService = new LobbyService(gameService.gameManagementRepository);
+  const gamesCtrl = new GamesController(gameService, realtimePublisher);
+  const lobbyCtrl = new LobbyController(lobbyService);
 
-    if (rawLevel !== undefined) {
-      const parsedLevel = Number(rawLevel);
-      if (!Number.isInteger(parsedLevel) || ![0, 1, 2, 3, 4].includes(parsedLevel)) {
-        return res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
-      }
-      level = parsedLevel;
-    }
+  app.use("/api", checkJwt);
 
-    const games = await gameService.getAllGames(level);
-    return res.json(games);
-  }));
+  // Games
+  app.get("/api/games", asyncHandler(gamesCtrl.getAllGames.bind(gamesCtrl)));
+  app.post("/api/games", asyncHandler(gamesCtrl.createGame.bind(gamesCtrl)));
+  app.get("/api/games/:id", asyncHandler(gamesCtrl.getGameById.bind(gamesCtrl)));
+  app.post("/api/games/:id/roll", asyncHandler(gamesCtrl.rollDice.bind(gamesCtrl)));
+  app.post("/api/games/:id/move", asyncHandler(gamesCtrl.movePiece.bind(gamesCtrl)));
+  app.post("/api/games/:id/skip", asyncHandler(gamesCtrl.skipTurn.bind(gamesCtrl)));
+  app.get("/api/games/:id/history", asyncHandler(gamesCtrl.getMoveHistory.bind(gamesCtrl)));
+  app.get("/api/games/:id/text-state", asyncHandler(gamesCtrl.getTextState.bind(gamesCtrl)));
 
-  app.post("/api/games", asyncHandler(async (req, res) => {
-    const level = req.body.level !== undefined ? Number(req.body.level) : 0;
+  // Lobby
+  app.post("/api/lobby", asyncHandler(lobbyCtrl.createLobby.bind(lobbyCtrl)));
+  app.get("/api/lobby/:code", asyncHandler(lobbyCtrl.getLobbyByCode.bind(lobbyCtrl)));
+  app.post("/api/lobby/:code/join", asyncHandler(lobbyCtrl.joinLobby.bind(lobbyCtrl)));
+  app.delete("/api/lobby/:id/player/:playerId", asyncHandler(lobbyCtrl.kickPlayer.bind(lobbyCtrl)));
+  app.post("/api/lobby/:id/start", asyncHandler(lobbyCtrl.startLobby.bind(lobbyCtrl)));
+  app.delete("/api/lobby/:id", asyncHandler(lobbyCtrl.deleteLobby.bind(lobbyCtrl)));
 
-    if (!Number.isInteger(level) || ![0, 1, 2, 3, 4].includes(level)) {
-      return res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
-    }
+  // ── Swagger UI ────────────────────────────────────────────────────────────
+  // Dynamic import so the app still boots if swagger-ui-express is not installed
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const swaggerUi = require("swagger-ui-express") as typeof import("swagger-ui-express");
+    app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  } catch {
+    app.get("/api-docs", (_req, res) => {
+      res.json(swaggerSpec);
+    });
+  }
 
-    const game = await gameService.createGame(level as 0 | 1 | 2 | 3 | 4);
-    realtimePublisher?.gameCreated(game);
-    return res.status(201).json(game);
-  }));
-
-  app.get("/api/games/:id", asyncHandler(async (req, res) => {
-    const game = await gameService.getGameById(req.params.id);
-    return game ? res.json(game) : res.status(404).json({ error: "Not found" });
-  }));
-
-  app.get("/protected", checkJwt, (_req, res) => {
-    res.json({ message: "secured route works" });
-  });
-
+  // ── 404 & error handler ───────────────────────────────────────────────────
   app.use((_req, res) => {
     res.status(404).json({ error: "Not found" });
   });
