@@ -1,0 +1,25 @@
+.dice-display.is-rolling {
+  animation: diceRoll 0.55s ease-in-out infinite;
+}
+
+@keyframes diceRoll {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+
+  25% {
+    transform: rotate(-8deg) scale(1.05);
+  }
+
+  50% {
+    transform: rotate(8deg) scale(1.1);
+  }
+
+  75% {
+    transform: rotate(-5deg) scale(1.05);
+  }
+
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+}
