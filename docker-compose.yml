@@ -88,7 +88,7 @@ services:
     networks:
       - ludo-network
 
- # MONITORING SERVICES
+ # MONITORINGSERVICES
 
   # Metriken sammeln
   prometheus:
@@ -106,7 +106,7 @@ services:
       - dice-ms
       - keycloak
 
-  # DB-Metrik
+  # DBMetrik
   postgres_exporter:
     image: prometheuscommunity/postgres-exporter:latest
     container_name: ludo-postgres-exporter
@@ -119,8 +119,7 @@ services:
     depends_on:
       - db-main
 
-  # Node Exporter; Host Metriken vom ganzen RECHNER für unser Backend Monitoring nicht notwendig also (Image aktuell nicht verfügbar)
-  # node_exporter:
+  # Node Exporter; Host Metriken vom ganzen RECHNER 
   #   image: prom/node-exporter:latest
   #   container_name: ludo-node-exporter
   #   ports:
@@ -129,7 +128,7 @@ services:
   #     - ludo-network
   #   restart: unless-stopped
 
-  # 4. cAdvisor - sammelt Dockercontainer-Metriken
+  # 4. cAdvisor -  Dockercontainer-Metriken
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:latest
     container_name: ludo-cadvisor

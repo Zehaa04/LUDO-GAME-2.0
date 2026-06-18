@@ -1,5 +1,11 @@
-generator client {
+generator main {
   provider = "prisma-client-js"
+  output   = "../node_modules/@prisma/client-main"
+}
+
+generator game {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@prisma/client-game"
 }
 
 datasource db {

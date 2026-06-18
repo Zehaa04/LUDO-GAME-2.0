@@ -31,6 +31,106 @@
           "legendFormat": "Heap Used"
         }
       ]
+    },
+    {
+      "title": "Request Count",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "http_requests_total",
+          "legendFormat": "Requests"
+        }
+      ]
+    },
+    {
+      "title": "Error Rate (4xx/5xx)",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "http_errors_total",
+          "legendFormat": "Errors"
+        }
+      ]
+    },
+    {
+      "title": "Games Created",
+      "type": "stat",
+      "targets": [
+        {
+          "expr": "ludo_games_created_total",
+          "legendFormat": "Games Created"
+        }
+      ]
+    },
+    {
+      "title": "Active Games",
+      "type": "stat",
+      "targets": [
+        {
+          "expr": "ludo_games_active",
+          "legendFormat": "Active Games"
+        }
+      ]
+    },
+    {
+      "title": "Games in Lobby",
+      "type": "stat",
+      "targets": [
+        {
+          "expr": "ludo_games_lobby",
+          "legendFormat": "Lobby Games"
+        }
+      ]
+    },
+    {
+      "title": "Finished Games",
+      "type": "stat",
+      "targets": [
+        {
+          "expr": "ludo_games_finished",
+          "legendFormat": "Finished Games"
+        }
+      ]
+    },
+    {
+      "title": "WebSocket Connections",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "ludo_websocket_connections",
+          "legendFormat": "Active Connections"
+        }
+      ]
+    },
+    {
+      "title": "Dice Rolls (1-6)",
+      "type": "bargauge",
+      "targets": [
+        {
+          "expr": "dice_rolls_total",
+          "legendFormat": "{{value}}"
+        }
+      ]
+    },
+    {
+      "title": "Dice Request Count",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "dice_http_requests_total",
+          "legendFormat": "Requests"
+        }
+      ]
+    },
+    {
+      "title": "Dice Error Rate",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "dice_http_errors_total",
+          "legendFormat": "Errors"
+        }
+      ]
     }
   ],
   "schemaVersion": 16
