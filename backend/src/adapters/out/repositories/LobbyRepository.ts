@@ -3,22 +3,11 @@ import { randomUUID } from "crypto";
 import { ILobbyRepository, IPlayerRepository, LobbyStatus } from "../../../ports/ILobbyRepository";
 import { LobbyState, LobbyPlayer } from "../../../application/services/LobbyService";
 
-// Type definitions for Prisma client models
-type PrismaClientWithModels = MainPrismaClient & {
-  lobby: any;
-  playerLobby: any;
-  player: any;
-};
-
 export class LobbyRepository implements ILobbyRepository {
   constructor(
     private readonly prisma: MainPrismaClient,
     private readonly playerRepository: IPlayerRepository,
   ) {}
-
-  private get prismaWithModels(): PrismaClientWithModels {
-    return this.prisma as PrismaClientWithModels;
-  }
 
   async createLobby(hostName: string): Promise<LobbyState> {
     const lobbyId = randomUUID();
@@ -26,7 +15,7 @@ export class LobbyRepository implements ILobbyRepository {
 
     const player = await this.playerRepository.findOrCreateByNickname(hostName);
 
-    await this.prismaWithModels.lobby.create({
+    await (this.prisma as any).lobby.create({
       data: {
         id: lobbyId,
         lobbyCode,
@@ -54,7 +43,7 @@ export class LobbyRepository implements ILobbyRepository {
   }
 
   async getLobbyByCode(code: string): Promise<LobbyState | null> {
-    const lobby = await this.prismaWithModels.lobby.findUnique({
+    const lobby = await (this.prisma as any).lobby.findUnique({
       where: { lobbyCode: code },
       include: {
         players: {
@@ -71,7 +60,7 @@ export class LobbyRepository implements ILobbyRepository {
   }
 
   async getLobbyById(id: string): Promise<LobbyState | null> {
-    const lobby = await this.prismaWithModels.lobby.findUnique({
+    const lobby = await (this.prisma as any).lobby.findUnique({
       where: { id },
       include: {
         players: {
@@ -88,7 +77,7 @@ export class LobbyRepository implements ILobbyRepository {
   }
 
   async addPlayerToLobby(lobbyId: string, playerId: string): Promise<void> {
-    await this.prismaWithModels.playerLobby.create({
+    await (this.prisma as any).playerLobby.create({
       data: {
         lobbyId,
         playerId,
@@ -102,7 +91,7 @@ export class LobbyRepository implements ILobbyRepository {
     lobbyId: string,
     playerId: string,
   ): Promise<void> {
-    await this.prismaWithModels.playerLobby.delete({
+    await (this.prisma as any).playerLobby.delete({
       where: {
         playerId_lobbyId: {
           playerId,
@@ -116,7 +105,7 @@ export class LobbyRepository implements ILobbyRepository {
     lobbyId: string,
     status: LobbyStatus,
   ): Promise<void> {
-    await this.prismaWithModels.lobby.update({
+    await (this.prisma as any).lobby.update({
       where: { id: lobbyId },
       data: {
         currentGameId: status === "STARTED" ? undefined : null,
@@ -125,13 +114,13 @@ export class LobbyRepository implements ILobbyRepository {
   }
 
   async deleteLobby(lobbyId: string): Promise<void> {
-    await this.prismaWithModels.lobby.delete({
+    await (this.prisma as any).lobby.delete({
       where: { id: lobbyId },
     });
   }
 
   private async _buildLobbyState(lobbyId: string): Promise<LobbyState> {
-    const lobby = await this.prismaWithModels.lobby.findUnique({
+    const lobby = await (this.prisma as any).lobby.findUnique({
       where: { id: lobbyId },
       include: {
         players: {

@@ -47,6 +47,7 @@ const lobbyService = new LobbyService(
   lobbyRepository,
   playerRepository,
   gameRepository,
+  mainDb,
 );
 
 // ── Express app ───────────────────────────────────────────────────────────────
