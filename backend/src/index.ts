@@ -4,9 +4,12 @@ import { loadConfig } from "./config/env";
 import { configureRealtimeServer } from "./adapters/in/realtime/configureRealtimeServer";
 import { GameManagementRepository } from "./adapters/out/repositories/GameManagementRepository";
 import { GameEventRepository } from "./adapters/out/repositories/GameEventRepository";
+import { LobbyRepository } from "./adapters/out/repositories/LobbyRepository";
+import { PlayerRepository } from "./adapters/out/repositories/PlayerRepository";
 import { ConsoleEventPublisher } from "./adapters/out/publishers/ConsoleEventPublisher";
 import { SocketGameRealtimePublisher } from "./adapters/out/realtime/SocketGameRealtimePublisher";
 import { GameService } from "./application/services/GameService";
+import { LobbyService } from "./application/services/LobbyService";
 import { ReadinessService } from "./application/services/ReadinessService";
 import { PrismaReadinessCheck } from "./adapters/out/readiness/PrismaReadinessCheck";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
@@ -23,14 +26,15 @@ const gameRepository = new GameManagementRepository(mainDb, gameDb);
 const eventRepository = new GameEventRepository(gameDb);
 const eventPublisher = new ConsoleEventPublisher();
 const realtimePublisher = new SocketGameRealtimePublisher();
+const playerRepository = new PlayerRepository(mainDb);
+const lobbyRepository = new LobbyRepository(mainDb, playerRepository);
+
 const readinessService = new ReadinessService([
   new PrismaReadinessCheck("db-main", mainDb),
   new PrismaReadinessCheck("db-game", gameDb),
 ]);
 
-// ── Application service ───────────────────────────────────────────────────────
-// GameService receives both Prisma clients so it can create the
-// CoreGameRepositoryAdapter (used by the Game engine for state snapshots).
+// ── Application services ─────────────────────────────────────────────────────
 const gameService = new GameService(
   gameRepository,
   eventRepository,
@@ -39,9 +43,16 @@ const gameService = new GameService(
   gameDb,
 );
 
+const lobbyService = new LobbyService(
+  lobbyRepository,
+  playerRepository,
+  gameRepository,
+);
+
 // ── Express app ───────────────────────────────────────────────────────────────
 const app = createApp({
   gameService,
+  lobbyService,
   readinessService,
   realtimePublisher,
   corsOrigins: config.corsOrigins,

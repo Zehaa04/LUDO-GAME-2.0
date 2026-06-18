@@ -18,6 +18,7 @@ import { swaggerSpec } from "./config/swagger";
 
 interface AppDependencies {
   gameService: GameService;
+  lobbyService: LobbyService;
   readinessService?: ReadinessService;
   realtimePublisher?: IGameRealtimePublisher;
   corsOrigins?: string[];
@@ -34,6 +35,7 @@ const asyncHandler = (handler: AsyncRouteHandler) => {
 
 export function createApp({
   gameService,
+  lobbyService,
   readinessService,
   realtimePublisher,
   corsOrigins,
@@ -72,7 +74,6 @@ export function createApp({
   }));
 
   // ── Controllers ───────────────────────────────────────────────────────────
-  const lobbyService = new LobbyService(gameService.gameManagementRepository);
   const gamesCtrl = new GamesController(gameService, realtimePublisher);
   const lobbyCtrl = new LobbyController(lobbyService);
 
