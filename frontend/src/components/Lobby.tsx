@@ -361,7 +361,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         <div className="header-actions">
           <button
             className="small-btn instruction-btn"
-            onClick={() => setShowRules(true)}
+            onClick={() => { window.location.href = "/rules"; }}
           >
             📘 Instructions
           </button>
@@ -671,3 +671,4 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     </div>
   );
 }
+
