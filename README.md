@@ -276,3 +276,11 @@ To check if the Demo data has been generated
 
 12. `docker compose exec db-game psql -U ludo -d ludo_game -c "SELECT game_id, serial_no FROM game_state;"` 
         Output should be some four long game IDs and serial numbers
+
+## Rules translations
+
+Rules translations are stored in `frontend/public/rules/`.
+
+To add a new language, copy `frontend/public/rules/template.json`, rename it to the language code, for example `fr.json`, and translate all rule text strings.
+
+The rules page loads the selected language from `/rules/{lang}.json` and saves the selected language in localStorage.

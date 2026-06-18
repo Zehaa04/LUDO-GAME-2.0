@@ -1,0 +1,10 @@
+﻿{
+  "title": "Mensch ärgere dich nicht Regeln",
+  "objective": "Sei der erste Spieler, der alle 4 Figuren ins Ziel bringt.",
+  "setup": "Jeder Spieler wählt eine Farbe und stellt 4 Figuren in sein Startfeld.",
+  "dice_roll": "Würfle eine Zahl von 1 bis 6. Eine Figur darf nur mit einer 6 aus dem Startfeld heraus.",
+  "movement": "Die Figuren bewegen sich im Uhrzeigersinn entsprechend der gewürfelten Zahl.",
+  "safe_zones": "Sternfelder sind sichere Felder. Figuren auf diesen Feldern können normalerweise nicht geschlagen werden.",
+  "capture": "Wenn du genau auf einem Feld mit einer gegnerischen Figur landest, wird diese Figur zurück ins Startfeld geschickt.",
+  "winning": "Der erste Spieler, der alle Figuren ins Ziel bringt, gewinnt das Spiel."
+}

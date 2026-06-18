@@ -1,0 +1,10 @@
+﻿{
+  "title": "Kızma Birader Kuralları",
+  "objective": "4 taşını da eve ulaştıran ilk oyuncu ol.",
+  "setup": "Her oyuncu bir renk seçer ve 4 taşını başlangıç alanına koyar.",
+  "dice_roll": "1 ile 6 arasında zar atılır. Bir taşın başlangıçtan çıkması için 6 atılması gerekir.",
+  "movement": "Taşlar zar değerine göre saat yönünde hareket eder.",
+  "safe_zones": "Yıldızlı kareler güvenli alanlardır. Bu alanlardaki taşlar normalde yenemez.",
+  "capture": "Rakibin taşının olduğu kareye tam olarak gelirsen, o taş başlangıç alanına geri gönderilir.",
+  "winning": "Tüm taşlarını eve ulaştıran ilk oyuncu oyunu kazanır."
+}
