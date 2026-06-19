@@ -10,16 +10,15 @@ export class MoveExecutor implements IMoveExecutor {
   constructor(private gameEngine: GameEngine) {}
 
   async executeMove(request: MoveRequest): Promise<MoveResponse> {
-    // Delegate to GameEngine which validates rules and updates board state
+    
     const response = await this.gameEngine.handleMoveRequest({
       currentPlayerTurn: request.currentPlayerTurn,
       diceValue: request.diceValue,
-      pieceId: request.pieceId,  // Already has the correct field name
+      pieceId: request.pieceId,
     });
 
     if (!response.valid) {
-      // Bot tried an illegal move!
-      console.error(`❌ Invalid move attempt: ${response.reason}`);
+      console.error(`Invalid move attempt: ${response.reason}`);
       console.error(`   Player: ${request.currentPlayerTurn}, Dice: ${request.diceValue}, Piece: ${request.pieceId}`);
     }
 
