@@ -2,6 +2,7 @@ import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
 import { randomUUID } from "crypto";
 import { ILobbyRepository, IPlayerRepository, LobbyStatus } from "../../../ports/ILobbyRepository";
 import { LobbyState, LobbyPlayer } from "../../../application/services/LobbyService";
+import { generateLobbyCode } from "../../../core/utils/generateLobbyCode";
 
 export class LobbyRepository implements ILobbyRepository {
   constructor(
@@ -11,6 +12,7 @@ export class LobbyRepository implements ILobbyRepository {
 
   async createLobby(hostName: string, level: number, tx?: any): Promise<LobbyState> {
     const lobbyId = randomUUID();
+    const lobbyCode = generateLobbyCode();
 
     const player = await this.playerRepository.findOrCreateByNickname(hostName);
 
@@ -19,6 +21,7 @@ export class LobbyRepository implements ILobbyRepository {
     const created = await (dbClient as any).lobby.create({
       data: {
         id: lobbyId,
+        lobbyCode,
         lobbyMode: "Online",
         level,
         players: {

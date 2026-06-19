@@ -55,6 +55,7 @@ export class LobbyController {
 
   /**
    * GET /api/lobby/:code
+   * @param code - 5-character alphanumeric lobby code (e.g., "A7K9B")
    */
   async getLobbyByCode(req: Request, res: Response): Promise<void> {
     const lobby = await this.lobbyService.getLobbyByCode(req.params.code);
@@ -67,6 +68,7 @@ export class LobbyController {
 
   /**
    * POST /api/lobby/:code/join
+   * @param code - 5-character alphanumeric lobby code (e.g., "X7M9Q")
    * Body: { playerName: string }
    */
   async joinLobby(req: Request, res: Response): Promise<void> {
