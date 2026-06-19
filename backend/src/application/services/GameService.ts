@@ -37,6 +37,14 @@ export interface MoveHistoryEntry {
   to: string;
 }
 
+interface PersistedGameMetadata {
+  id: string;
+  level: number;
+  gameFormat: string;
+  mode: string;
+  initialState: any;
+}
+
 /**
  * Application service that coordinates game lifecycle.
  *
@@ -47,6 +55,9 @@ export interface MoveHistoryEntry {
 export class GameService {
   /** Live game engine instances — keyed by game UUID */
   private readonly games = new Map<string, Game>();
+  
+  /** Game metadata (level, etc) — keyed by game UUID */
+  private readonly gameMetadata = new Map<string, { level: number }>();
 
   /** Used for dice rolls when no external service is configured */
   private readonly diceService = new DiceAdapter();
@@ -62,15 +73,125 @@ export class GameService {
     gameDb: GamePrismaClient,
   ) {
     this.coreGameRepo = new CoreGameRepositoryAdapter(mainDb, gameDb);
+    this._loadActiveGamesFromDatabase(mainDb);
+  }
+
+  private async _loadActiveGamesFromDatabase(mainDb: MainPrismaClient): Promise<void> {
+    try {
+      if (!(mainDb as any)?.game?.findMany) {
+        return;
+      }
+
+      const activeGames = await (mainDb as any).game.findMany({
+        where: { gameStatus: "InProgress" },
+      }) ?? [];
+
+      for (const gameData of activeGames) {
+        const snapshot: GameSnapshot = gameData.initialState as GameSnapshot;
+        
+        // Extract player names from snapshot with safety check
+        const playerNames = snapshot?.players?.map((p: any) => p.name) ?? [];
+        if (playerNames.length === 0) {
+          console.warn(`[GameService] Skipping game ${gameData.id} - no players found`);
+          continue;
+        }
+        
+        const config = {
+          noSafeSpace: gameData.level >= 2,
+          friendlyFire: gameData.level >= 3,
+          restrictedMovements: gameData.level >= 4,
+          randomEvents: gameData.level >= 1,
+          playerNames,
+          numOfAiPlayers: 0,
+          gameFormat: gameData.gameFormat as GameFormat,
+          mode: gameData.mode as Mode,
+          level: gameData.level as 0 | 1 | 2 | 3 | 4,
+        };
+
+        const game = new Game(config, this.diceService, this.coreGameRepo);
+        
+        const latestSnapshot = await this.coreGameRepo.loadLatestState(snapshot.gameId);
+        if (latestSnapshot) {
+          console.log(`[GameService] Recovered game ${snapshot.gameId} with ${playerNames.length} players`);
+        }
+        
+        this.games.set(snapshot.gameId, game);
+        this.gameMetadata.set(snapshot.gameId, { level: gameData.level });
+      }
+
+      console.log(`[GameService] Loaded ${this.games.size} active games from database`);
+    } catch (error) {
+      console.error("[GameService] Failed to load active games from database:", error);
+    }
   }
 
   // ── Query ────────────────────────────────────────────────────────────────
 
   async getAllGames(level?: number, status: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE"): Promise<GameState[]> {
-    return this.gameManagementRepository.getAllGamesByStatus(status, level);
+    // Get active games from in-memory map
+    const activeGamesFromMemory: GameState[] = [];
+    for (const [id, game] of this.games.entries()) {
+      const metadata = this.gameMetadata.get(id);
+      if (level !== undefined && metadata?.level !== level) {
+        continue;
+      }
+      
+      const snapshot = game.getSnapshot();
+      const pawnPositions: Record<string, number> = {};
+      for (const player of snapshot.players) {
+        for (const figure of player.figures) {
+          pawnPositions[`${player.name}-${figure.id}`] = parseInt(figure.currentTileId.split("-").pop() || "0");
+        }
+      }
+      
+      activeGamesFromMemory.push({
+        id: snapshot.gameId,
+        status: "ACTIVE",
+        level: (metadata?.level ?? 0) as 0 | 1 | 2 | 3 | 4,
+        players: snapshot.players.map(p => p.name),
+        pawnPositions,
+        currentTurn: snapshot.currentPlayerName,
+      });
+    }
+    
+    // Filter by status
+    switch (status) {
+      case "ACTIVE":
+        // Return only active games from memory
+        return activeGamesFromMemory;
+      case "LOBBY":
+      case "FINISHED":
+        // Query repository for non-active games
+        return this.gameManagementRepository.getAllGamesByStatus(status, level);
+      default:
+        return [];
+    }
   }
 
   async getGameById(id: string): Promise<GameState | null> {
+    // Check active games in memory first
+    const activeGame = this.games.get(id);
+    if (activeGame) {
+      const snapshot = activeGame.getSnapshot();
+      const metadata = this.gameMetadata.get(id);
+      const pawnPositions: Record<string, number> = {};
+      for (const player of snapshot.players) {
+        for (const figure of player.figures) {
+          pawnPositions[`${player.name}-${figure.id}`] = parseInt(figure.currentTileId.split("-").pop() || "0");
+        }
+      }
+      
+      return {
+        id: snapshot.gameId,
+        status: "ACTIVE",
+        level: (metadata?.level ?? 0) as 0 | 1 | 2 | 3 | 4,
+        players: snapshot.players.map(p => p.name),
+        pawnPositions,
+        currentTurn: snapshot.currentPlayerName,
+      };
+    }
+    
+    // Fallback to repository for finished/inactive games
     return this.gameManagementRepository.getGameById(id);
   }
 
@@ -98,6 +219,7 @@ export class GameService {
 
     const game = new Game(config, this.diceService, this.coreGameRepo);
     this.games.set(game.gameId, game);
+    this.gameMetadata.set(game.gameId, { level });
 
     const snapshot = game.getSnapshot();
 

@@ -35,7 +35,7 @@ export class LobbyService {
   ) {}
 
   async createLobby(hostName: string): Promise<LobbyState> {
-    return this.lobbyRepository.createLobby(hostName);
+    return this.lobbyRepository.createLobby(hostName, this.prisma);
   }
 
   async getLobbyByCode(code: string): Promise<LobbyState | null> {
@@ -48,7 +48,7 @@ export class LobbyService {
 
   async joinLobby(code: string, playerName: string): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
-      const lobby = await this.getLobbyByCode(code);
+      const lobby = await this.lobbyRepository.getLobbyByCode(code, tx);
       if (!lobby) throw new Error("Lobby not found");
       if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
       if (lobby.players.length >= 4) throw new Error("Lobby is full");
@@ -58,9 +58,9 @@ export class LobbyService {
 
       const player = await this.playerRepository.findOrCreateByNickname(playerName);
 
-      await this.lobbyRepository.addPlayerToLobby(lobby.id, player.id);
+      await this.lobbyRepository.addPlayerToLobby(lobby.id, player.id, tx);
 
-      const updatedLobby = await this.lobbyRepository.getLobbyById(lobby.id);
+      const updatedLobby = await this.lobbyRepository.getLobbyById(lobby.id, tx);
       if (!updatedLobby) throw new Error("Failed to fetch updated lobby after join");
 
       return updatedLobby;
@@ -73,7 +73,7 @@ export class LobbyService {
     adminId: string,
   ): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
-      const lobby = await this._requireLobby(lobbyId);
+      const lobby = await this._requireLobby(lobbyId, tx);
 
       const admin = lobby.players.find((p) => p.id === adminId);
       if (!admin?.isHost) throw new Error("Only host can kick players");
@@ -82,9 +82,9 @@ export class LobbyService {
       if (!target) throw new Error("Player not found in lobby");
       if (target.isHost) throw new Error("Cannot kick the host");
 
-      await this.lobbyRepository.removePlayerFromLobby(lobbyId, playerId);
+      await this.lobbyRepository.removePlayerFromLobby(lobbyId, playerId, tx);
 
-      const updatedLobby = await this.lobbyRepository.getLobbyById(lobbyId);
+      const updatedLobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
       if (!updatedLobby) throw new Error("Failed to fetch updated lobby after kick");
 
       return updatedLobby;
@@ -93,7 +93,7 @@ export class LobbyService {
 
   async startLobby(lobbyId: string, adminId: string): Promise<GameState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
-      const lobby = await this._requireLobby(lobbyId);
+      const lobby = await this._requireLobby(lobbyId, tx);
 
       const admin = lobby.players.find((p) => p.id === adminId);
       if (!admin?.isHost) throw new Error("Only host can start the game");
@@ -111,7 +111,7 @@ export class LobbyService {
 
       await this.gameRepository.saveGame(game);
 
-      await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED");
+      await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED", game.id, tx);
 
       return game;
     });
@@ -119,19 +119,19 @@ export class LobbyService {
 
   async deleteLobby(lobbyId: string, adminId: string): Promise<void> {
     return (this.prisma as any).$transaction(async (tx: any) => {
-      const lobby = await this._requireLobby(lobbyId);
+      const lobby = await this._requireLobby(lobbyId, tx);
 
       const admin = lobby.players.find((p) => p.id === adminId);
       if (!admin?.isHost) throw new Error("Only host can delete the lobby");
 
-      await this.lobbyRepository.deleteLobby(lobbyId);
+      await this.lobbyRepository.deleteLobby(lobbyId, tx);
     });
   }
 
   // ── Private ───────────────────────────────────────────────────────────────
 
-  private async _requireLobby(id: string): Promise<LobbyState> {
-    const lobby = await this.lobbyRepository.getLobbyById(id);
+  private async _requireLobby(id: string, tx?: any): Promise<LobbyState> {
+    const lobby = await this.lobbyRepository.getLobbyById(id, tx);
     if (!lobby) throw new Error("Lobby not found");
     return lobby;
   }

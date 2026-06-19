@@ -9,7 +9,7 @@ const levelEnum = z.number().int().min(0).max(4);
 
 const createGameSchema = z.object({
   /** Optional list of player names to seat immediately */
-  playerNames: z.array(z.string().min(1).max(50)).min(1).max(4).optional().default([]),
+  playerNames: z.array(z.string().min(1).max(50)).min(1).max(4).optional(),
   level: levelEnum.optional().default(0),
 });
 
@@ -94,6 +94,11 @@ export class GamesController {
   async createGame(req: Request, res: Response): Promise<void> {
     const parsed = createGameSchema.safeParse(req.body);
     if (!parsed.success) {
+      const levelIssue = parsed.error.issues.find(i => i.path.includes("level"));
+      if (levelIssue) {
+        res.status(400).json({ error: "Invalid level. Must be 0, 1, 2, 3, or 4" });
+        return;
+      }
       res.status(400).json({ error: "Validation error", details: parsed.error.issues });
       return;
     }
@@ -106,7 +111,12 @@ export class GamesController {
       | 3
       | 4;
 
-    const game = await this.gameService.createGame(playerNames, safeLevel);
+    let names = playerNames;
+    if (!names || names.length === 0) {
+      names = ["Player 1", "Player 2"];
+    }
+
+    const game = await this.gameService.createGame(names, safeLevel);
     this.realtimePublisher?.gameCreated(game);
     res.status(201).json(game);
   }
