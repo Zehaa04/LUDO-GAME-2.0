@@ -19,6 +19,7 @@ export interface LobbyState {
   players: LobbyPlayer[];
   status: "WAITING" | "STARTED" | "CANCELLED";
   gameId?: string;
+  level: number;
   createdAt: Date;
 }
 
@@ -36,8 +37,8 @@ export class LobbyService {
     private readonly gameService: GameService,
   ) {}
 
-  async createLobby(hostName: string): Promise<LobbyState> {
-    return this.lobbyRepository.createLobby(hostName, this.prisma);
+  async createLobby(hostName: string, level: number = 0): Promise<LobbyState> {
+    return this.lobbyRepository.createLobby(hostName, level, this.prisma);
   }
 
   async getLobbyByCode(code: string): Promise<LobbyState | null> {
@@ -101,7 +102,7 @@ export class LobbyService {
 
     const playerNames = lobby.players.map((p) => p.name);
     
-    const game = await this.gameService.createGame(playerNames, 0);
+    const game = await this.gameService.createGame(playerNames, lobby.level as 0 | 1 | 2 | 3 | 4);
 
     await (this.prisma as any).$transaction(async (tx: any) => {
       await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED", game.id, tx);

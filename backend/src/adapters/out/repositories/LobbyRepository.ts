@@ -9,7 +9,7 @@ export class LobbyRepository implements ILobbyRepository {
     private readonly playerRepository: IPlayerRepository,
   ) {}
 
-  async createLobby(hostName: string, tx?: any): Promise<LobbyState> {
+  async createLobby(hostName: string, level: number, tx?: any): Promise<LobbyState> {
     const lobbyId = randomUUID();
 
     const player = await this.playerRepository.findOrCreateByNickname(hostName);
@@ -20,6 +20,7 @@ export class LobbyRepository implements ILobbyRepository {
       data: {
         id: lobbyId,
         lobbyMode: "Online",
+        level,
         players: {
           create: {
             playerId: player.id,
@@ -162,6 +163,7 @@ export class LobbyRepository implements ILobbyRepository {
       players,
       status: this._determineStatus(lobby),
       gameId: lobby.currentGameId ?? undefined,
+      level: lobby.level ?? 0,
       createdAt: lobby.createdAt,
     };
   }

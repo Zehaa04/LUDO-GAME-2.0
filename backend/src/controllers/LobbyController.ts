@@ -6,6 +6,7 @@ import { LobbyService } from "../application/services/LobbyService";
 
 const createLobbySchema = z.object({
   hostName: z.string().min(1).max(50),
+  level: z.number().int().min(0).max(4).optional().default(0),
 });
 
 const joinLobbySchema = z.object({
@@ -36,7 +37,7 @@ export class LobbyController {
 
   /**
    * POST /api/lobby
-   * Body: { hostName: string }
+   * Body: { hostName: string, level?: 0-4 }
    */
   async createLobby(req: Request, res: Response): Promise<void> {
     const parsed = createLobbySchema.safeParse(req.body);
@@ -45,7 +46,10 @@ export class LobbyController {
       return;
     }
 
-    const lobby = await this.lobbyService.createLobby(parsed.data.hostName);
+    const lobby = await this.lobbyService.createLobby(
+      parsed.data.hostName,
+      parsed.data.level,
+    );
     res.status(201).json(lobby);
   }
 
