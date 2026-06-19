@@ -8,4 +8,6 @@ export interface IBoardReader {
   stepsToFinish(tileId: string, color: PlayerColor): number;
   getEntryTileId(color: PlayerColor):                string;
   getAllActiveFigures():                             Figure[];
+  computeDestination(fromTileId: string, steps: number, color: PlayerColor): string | null;
+  getTrackIndex(tileId: string):                     number | null;
 }
