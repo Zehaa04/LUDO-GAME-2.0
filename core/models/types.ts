@@ -1,16 +1,16 @@
 export enum PlayerColor {
-    Red = 'red',
-    Blue = 'blue',
-    Green = 'green',
-    Yellow = 'yellow',
-    Alien = 'alien',
-    Magician = 'magician',
-    Robot = 'robot',
-    Ghost = 'ghost',
-    Fox = 'fox',
-    Hare = 'hare',
-    Owl = 'owl',
-    Tortoise = 'tortoise',
+    Red = 'Red',
+    Blue = 'Blue',
+    Green = 'Green',
+    Yellow = 'Yellow',
+    Alien = 'Alien',
+    Magician = 'Magician',
+    Robot = 'Robot',
+    Ghost = 'Ghost',
+    Fox = 'Fox',
+    Hare = 'Hare',
+    Owl = 'Owl',
+    Tortoise = 'Tortoise',
 }
 
 export enum TileType {
@@ -28,12 +28,12 @@ export enum FigureState {
 }
 
 export enum Mode {
-    Online = 'online',
-    Offline = 'offline',
+    Online = 'Online',
+    Offline = 'Offline',
 }
 
 export enum GameFormat {
-  Individual = 'individual',
+  Individual = 'Individual',
   OneVOne    =  '1v1',
   OneVTeam   =   '1vteam',
   TeamVTeam      = 'teamvteam',
