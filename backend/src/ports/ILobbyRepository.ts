@@ -8,7 +8,7 @@ export interface IPlayerRepository {
 }
 
 export interface ILobbyRepository {
-  createLobby(hostName: string, tx?: any): Promise<LobbyState>;
+  createLobby(hostName: string, level: number, tx?: any): Promise<LobbyState>;
   getLobbyByCode(code: string, tx?: any): Promise<LobbyState | null>;
   getLobbyById(id: string, tx?: any): Promise<LobbyState | null>;
   addPlayerToLobby(lobbyId: string, playerId: string, tx?: any): Promise<void>;
