@@ -4,17 +4,34 @@ import { IMoveExecutor } from "../ports/IMoveExecutor";
 import { Figure } from "../models/Figure";
 import { PlayerColor, TileType } from "../models/types";
 import { MoveRequest, MoveResponse } from "../models/Move";
+import { GameEngine } from "../models/GameEngine";
+import { DiceAdapter } from "./DiceAdapter";
+import { MoveExecutor } from "./MoveExecutor";
 
 export class SimpleBot {
   private readonly botColor: PlayerColor;
+  private readonly diceService: IDiceService;
+  private readonly boardReader: IBoardReader;
+  private readonly moveExecutor: IMoveExecutor;
 
   constructor(
-    private readonly diceService: IDiceService,
-    private readonly boardReader: IBoardReader,
-    private readonly moveExecutor: IMoveExecutor,
+    diceService: IDiceService,
+    boardReader: IBoardReader,
+    moveExecutor: IMoveExecutor,
     color: PlayerColor
   ) {
     this.botColor = color;
+    this.diceService = diceService;
+    this.boardReader = boardReader;
+    this.moveExecutor = moveExecutor;
+  }
+
+  static createForGame(gameEngine: GameEngine, botColor: PlayerColor): SimpleBot {
+    const diceService = new DiceAdapter();
+    const moveExecutor = new MoveExecutor(gameEngine);
+    const boardReader = gameEngine.getBoard();
+    
+    return new SimpleBot(diceService, boardReader, moveExecutor, botColor);
   }
 
   getColor(): PlayerColor {
@@ -295,10 +312,6 @@ export class SimpleBot {
     return threats;
   }
 
-  /**
-   * Calculate clockwise distance between two track tiles.
-   * Uses the board's official track index mapping.
-   */
   private calculateTrackDistance(fromTileId: string, toTileId: string): number {
     const fromIndex = this.boardReader.getTrackIndex(fromTileId);
     const toIndex = this.boardReader.getTrackIndex(toTileId);
