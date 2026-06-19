@@ -3,6 +3,7 @@ import { IGameManagementRepository } from "../../ports/IGameManagementRepository
 import { ILobbyRepository, IPlayerRepository } from "../../ports/ILobbyRepository";
 import { GameState } from "@core/game.types";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
+import { GameService } from "./GameService";
 
 export interface LobbyPlayer {
   id: string;
@@ -32,6 +33,7 @@ export class LobbyService {
     private readonly playerRepository: IPlayerRepository,
     private readonly gameRepository: IGameManagementRepository,
     private readonly prisma: MainPrismaClient,
+    private readonly gameService: GameService,
   ) {}
 
   async createLobby(hostName: string): Promise<LobbyState> {
@@ -72,66 +74,55 @@ export class LobbyService {
     playerId: string,
     adminId: string,
   ): Promise<LobbyState> {
-    return (this.prisma as any).$transaction(async (tx: any) => {
-      const lobby = await this._requireLobby(lobbyId, tx);
+    const lobby = await this._requireLobby(lobbyId);
 
-      const admin = lobby.players.find((p) => p.id === adminId);
-      if (!admin?.isHost) throw new Error("Only host can kick players");
+    const admin = lobby.players.find((p) => p.id === adminId);
+    if (!admin?.isHost) throw new Error("Only host can kick players");
 
-      const target = lobby.players.find((p) => p.id === playerId);
-      if (!target) throw new Error("Player not found in lobby");
-      if (target.isHost) throw new Error("Cannot kick the host");
+    const target = lobby.players.find((p) => p.id === playerId);
+    if (!target) throw new Error("Player not found in lobby");
+    if (target.isHost) throw new Error("Cannot kick the host");
 
-      await this.lobbyRepository.removePlayerFromLobby(lobbyId, playerId, tx);
+    await this.lobbyRepository.removePlayerFromLobby(lobbyId, playerId, this.prisma);
 
-      const updatedLobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
-      if (!updatedLobby) throw new Error("Failed to fetch updated lobby after kick");
+    const updatedLobby = await this.lobbyRepository.getLobbyById(lobbyId, this.prisma);
+    if (!updatedLobby) throw new Error("Failed to fetch updated lobby after kick");
 
-      return updatedLobby;
-    });
+    return updatedLobby;
   }
 
   async startLobby(lobbyId: string, adminId: string): Promise<GameState> {
-    return (this.prisma as any).$transaction(async (tx: any) => {
-      const lobby = await this._requireLobby(lobbyId, tx);
+    const lobby = await this._requireLobby(lobbyId);
 
-      const admin = lobby.players.find((p) => p.id === adminId);
-      if (!admin?.isHost) throw new Error("Only host can start the game");
-      if (lobby.status !== "WAITING") throw new Error("Lobby is not in waiting state");
-      if (lobby.players.length < 2) throw new Error("Need at least 2 players to start");
+    const admin = lobby.players.find((p) => p.id === adminId);
+    if (!admin?.isHost) throw new Error("Only host can start the game");
+    if (lobby.status !== "WAITING") throw new Error("Lobby is not in waiting state");
+    if (lobby.players.length < 2) throw new Error("Need at least 2 players to start");
 
-      const game: GameState = {
-        id: randomUUID(),
-        status: "ACTIVE",
-        players: lobby.players.map((p) => p.name),
-        pawnPositions: {},
-        currentTurn: lobby.players[0].name,
-        level: 0,
-      };
+    const playerNames = lobby.players.map((p) => p.name);
+    
+    const game = await this.gameService.createGame(playerNames, 0);
 
-      await this.gameRepository.saveGame(game);
-
+    await (this.prisma as any).$transaction(async (tx: any) => {
       await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED", game.id, tx);
-
-      return game;
     });
+
+    return game;
   }
 
   async deleteLobby(lobbyId: string, adminId: string): Promise<void> {
-    return (this.prisma as any).$transaction(async (tx: any) => {
-      const lobby = await this._requireLobby(lobbyId, tx);
+    const lobby = await this._requireLobby(lobbyId);
 
-      const admin = lobby.players.find((p) => p.id === adminId);
-      if (!admin?.isHost) throw new Error("Only host can delete the lobby");
+    const admin = lobby.players.find((p) => p.id === adminId);
+    if (!admin?.isHost) throw new Error("Only host can delete the lobby");
 
-      await this.lobbyRepository.deleteLobby(lobbyId, tx);
-    });
+    await this.lobbyRepository.deleteLobby(lobbyId, this.prisma);
   }
 
   // ── Private ───────────────────────────────────────────────────────────────
 
-  private async _requireLobby(id: string, tx?: any): Promise<LobbyState> {
-    const lobby = await this.lobbyRepository.getLobbyById(id, tx);
+  private async _requireLobby(id: string): Promise<LobbyState> {
+    const lobby = await this.lobbyRepository.getLobbyById(id, this.prisma);
     if (!lobby) throw new Error("Lobby not found");
     return lobby;
   }

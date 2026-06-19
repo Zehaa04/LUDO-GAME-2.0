@@ -11,16 +11,14 @@ export class LobbyRepository implements ILobbyRepository {
 
   async createLobby(hostName: string, tx?: any): Promise<LobbyState> {
     const lobbyId = randomUUID();
-    const lobbyCode = this._generateCode();
 
     const player = await this.playerRepository.findOrCreateByNickname(hostName);
 
     const dbClient = tx || this.prisma;
 
-    await (dbClient as any).lobby.create({
+    const created = await (dbClient as any).lobby.create({
       data: {
         id: lobbyId,
-        lobbyCode,
         lobbyMode: "Online",
         players: {
           create: {
@@ -39,7 +37,7 @@ export class LobbyRepository implements ILobbyRepository {
       },
     });
 
-    const createdLobby = await this.getLobbyByCode(lobbyCode, tx);
+    const createdLobby = await this.getLobbyById(created.id, tx);
     if (!createdLobby) throw new Error("Failed to create lobby");
     return createdLobby;
   }
