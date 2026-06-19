@@ -119,6 +119,11 @@ export class SimpleBot {
       const tile = this.boardReader.getTile(destination);
       if (!tile) continue;
 
+      // Cannot capture on safe spaces
+      if (this.isTileSafe(destination)) {
+        continue;
+      }
+
       const enemies = tile.currentFigures.filter(f => f.color !== this.botColor);
       if (enemies.length > 0) {
         return figure.id;
