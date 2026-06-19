@@ -6,5 +6,6 @@ export interface IBoardReader {
   getTile(tileId: string):                           Tile | undefined;
   getOccupants(tileId: string):                      Figure[];
   stepsToFinish(tileId: string, color: PlayerColor): number;
-  getEntryTileId(color: PlayerColor):                  string;
+  getEntryTileId(color: PlayerColor):                string;
+  getAllActiveFigures():                             Figure[];
 }
