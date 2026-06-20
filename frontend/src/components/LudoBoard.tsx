@@ -11,7 +11,14 @@ import { createNewGame, type GameSettings } from "../game/ludoRules";
 import DiceDisplay from "./DiceDisplay";
 import TurnIndicator from "./TurnIndicator";
 
-import { createGame, getGame, rollDice, movePiece } from "../services/gameApi";
+import {
+  createGame,
+  getGame,
+  rollDice,
+  movePiece,
+  skipMove,
+} from "../services/gameApi";
+
 import {
   joinGameRoom,
   removeGameSocketListeners,
@@ -19,12 +26,16 @@ import {
 } from "../services/gameSocket";
 
 import { playGameSound } from "../services/soundEffects";
+import type { GameSnapshot } from "../types/gameSnapshot";
+import { backendTileToCell } from "../utils/backendTileToCell";
 
 type Color = "red" | "green" | "yellow" | "blue";
 
 type PieceOnBoard = {
   color: Color;
   pieceId: number;
+  tileId?: string;
+  playerName?: string;
 };
 
 const FINISHED_POSITION = 999;
@@ -186,13 +197,15 @@ function Token({
   isCapturedAnimation = false,
   onClick,
 }: TokenProps) {
-  const clickable = isMovable && pieceId !== undefined && onClick;
+  const clickable = isMovable && pieceId !== undefined && Boolean(onClick);
 
   return (
     <div
       className={`ludo-token ${color} ${isMovable ? "playable" : ""} ${
         isSelected ? "selected" : ""
-      } ${isInvalid ? "invalid" : ""} ${isGoalAnimation ? "goal-animation" : ""} ${isCapturedAnimation ? "captured-animation" : ""}`}
+      } ${isInvalid ? "invalid" : ""} ${
+        isGoalAnimation ? "goal-animation" : ""
+      } ${isCapturedAnimation ? "captured-animation" : ""}`}
       aria-label={`${players[color].name} piece`}
       title={`${players[color].name} piece`}
       role={clickable ? "button" : undefined}
@@ -261,13 +274,38 @@ function createInitialPiecePositions() {
   return positions;
 }
 
-function canUseBackendGame(value: any) {
+function canUseBackendGame(value: any): value is GameSnapshot {
   return (
     value &&
-    Array.isArray(value.players) &&
-    typeof value.currentPlayerIndex === "number" &&
-    value.settings
+    typeof value.gameId === "string" &&
+    typeof value.currentPlayerName === "string" &&
+    Array.isArray(value.players)
   );
+}
+
+function getSavedBackendGameId() {
+  const savedGameId = localStorage.getItem("game-id");
+
+  if (!savedGameId) {
+    return "";
+  }
+
+  const invalidLobbyIds = [
+    "online-match",
+    "classic-room",
+    "fast-match",
+    "friends-lobby",
+    "room-1",
+    "room-2",
+    "room-3",
+  ];
+
+  if (invalidLobbyIds.includes(savedGameId)) {
+    localStorage.removeItem("game-id");
+    return "";
+  }
+
+  return savedGameId;
 }
 
 export default function LudoBoard() {
@@ -275,20 +313,22 @@ export default function LudoBoard() {
     createNewGame(getPlayerCount(), getSavedSettings())
   );
 
+  const [backendSnapshot, setBackendSnapshot] = useState<GameSnapshot | null>(
+    null
+  );
+
   const [piecePositions, setPiecePositions] = useState<Record<string, number>>(
     () => createInitialPiecePositions()
   );
 
-  const [backendGameId, setBackendGameId] = useState(
-    () =>
-      localStorage.getItem("joined-room") ||
-      localStorage.getItem("game-id") ||
-      ""
+  const [backendGameId, setBackendGameId] = useState(() =>
+    getSavedBackendGameId()
   );
 
   const [lastRolledPlayer, setLastRolledPlayer] = useState<Color | null>(null);
   const [hasRolledThisTurn, setHasRolledThisTurn] = useState(false);
   const [isRolling, setIsRolling] = useState(false);
+  const [isMoving, setIsMoving] = useState(false);
   const [isCreatingBackendGame, setIsCreatingBackendGame] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [selectedPieceKey, setSelectedPieceKey] = useState<string | null>(null);
@@ -297,12 +337,14 @@ export default function LudoBoard() {
     useState<string | null>(null);
   const [capturedAnimationPieceKey, setCapturedAnimationPieceKey] =
     useState<string | null>(null);
+
   const [sixCounter, setSixCounter] = useState<Record<Color, number>>({
     red: 0,
     green: 0,
     yellow: 0,
     blue: 0,
   });
+
   const [restrictedMovedPieces, setRestrictedMovedPieces] = useState<string[]>(
     []
   );
@@ -310,42 +352,101 @@ export default function LudoBoard() {
   const currentPlayer = game.players[game.currentPlayerIndex];
   const selectedLevel = getSavedLevel();
 
+  const backendCurrentPlayer = backendSnapshot?.players.find(
+    (player) => player.name === backendSnapshot.currentPlayerName
+  );
+
+  const displayCurrentPlayerColor =
+    backendCurrentPlayer?.color ?? currentPlayer.color;
+
+  const displayCurrentPlayerName =
+    backendSnapshot?.currentPlayerName ?? players[currentPlayer.color].name;
+
+  const displayDiceValue = backendSnapshot
+    ? backendSnapshot.lastDiceValue
+    : game.diceValue;
+
+  const displayHasRolledThisTurn = backendSnapshot
+    ? typeof backendSnapshot.lastDiceValue === "number"
+    : hasRolledThisTurn;
+
+  const displayPlayers = backendSnapshot
+    ? backendSnapshot.players
+    : game.players.map((player) => ({
+        name: players[player.color].name,
+        color: player.color,
+      }));
+
+  const getDisplayScore = (playerName: string, color: Color) => {
+    if (backendSnapshot?.scores) {
+      const backendScore = backendSnapshot.scores.find(
+        (score) => score.playerName === playerName
+      );
+
+      return {
+        score: backendScore?.score ?? 0,
+        xp: backendScore?.xp ?? 0,
+      };
+    }
+
+    const localPlayer = game.players.find((player) => player.color === color);
+
+    return {
+      score: localPlayer?.score ?? 0,
+      xp: localPlayer?.xp ?? 0,
+    };
+  };
+
   const activeColors = new Set<Color>(
     game.players.map((player) => player.color)
   );
 
-  const allPieces: PieceOnBoard[] = useMemo(
-    () =>
-      (Object.keys(players) as Color[]).flatMap((color) =>
-        [0, 1, 2, 3].map((pieceId) => ({
-          color,
-          pieceId,
+  const allPieces: PieceOnBoard[] = useMemo(() => {
+    if (backendSnapshot) {
+      return backendSnapshot.players.flatMap((player) =>
+        player.figures.map((figure) => ({
+          color: player.color,
+          pieceId: figure.id,
+          tileId: figure.currentTileId,
+          playerName: player.name,
         }))
-      ),
-    []
-  );
+      );
+    }
+
+    return (Object.keys(players) as Color[]).flatMap((color) =>
+      [0, 1, 2, 3].map((pieceId) => ({
+        color,
+        pieceId,
+      }))
+    );
+  }, [backendSnapshot]);
 
   const isInactiveColor = (color: Color) => !activeColors.has(color);
 
-  const getCellForPiece = (color: Color, pieceId: number) => {
-    const pieceKey = getPieceKey(color, pieceId);
+  const getCellForPiece = (piece: PieceOnBoard) => {
+    if (piece.tileId) {
+      return backendTileToCell(piece.tileId);
+    }
+
+    const pieceKey = getPieceKey(piece.color, piece.pieceId);
     const position = piecePositions[pieceKey] ?? -1;
 
     if (position === -1) {
-      return homeCells[color][pieceId];
+      return homeCells[piece.color][piece.pieceId];
     }
 
-    if (position === FINISHED_POSITION || position >= boardPaths[color].length - 1) {
+    if (
+      position === FINISHED_POSITION ||
+      position >= boardPaths[piece.color].length - 1
+    ) {
       return "7-7";
     }
 
-    return boardPaths[color][position] ?? "7-7";
+    return boardPaths[piece.color][position] ?? "7-7";
   };
 
   const getPiecesForCell = (cellKey: string) => {
-    return allPieces.filter(({ color, pieceId }) => {
-      return getCellForPiece(color, pieceId) === cellKey;
-    });
+    return allPieces.filter((piece) => getCellForPiece(piece) === cellKey);
   };
 
   const getPiecesOnRouteCell = (cellKey: string) => {
@@ -357,7 +458,7 @@ export default function LudoBoard() {
       if (position === FINISHED_POSITION) return false;
       if (position >= boardPaths[color].length - 1) return false;
 
-      return getCellForPiece(color, pieceId) === cellKey;
+      return getCellForPiece({ color, pieceId }) === cellKey;
     });
   };
 
@@ -367,14 +468,141 @@ export default function LudoBoard() {
   };
 
   const isDestinationPosition = (color: Color, position: number) => {
-    return position === FINISHED_POSITION || position >= boardPaths[color].length - 1;
+    return (
+      position === FINISHED_POSITION ||
+      position >= boardPaths[color].length - 1
+    );
   };
 
   const isPieceFinished = (color: Color, pieceId: number) => {
     const pieceKey = getPieceKey(color, pieceId);
     const position = piecePositions[pieceKey] ?? -1;
 
-    return position === FINISHED_POSITION || position >= boardPaths[color].length - 1;
+    return (
+      position === FINISHED_POSITION ||
+      position >= boardPaths[color].length - 1
+    );
+  };
+
+  const isPieceInHomeArea = (piece: PieceOnBoard) => {
+    if (piece.tileId) {
+      return piece.tileId.includes("_BASE_");
+    }
+
+    const pieceKey = getPieceKey(piece.color, piece.pieceId);
+    return (piecePositions[pieceKey] ?? -1) === -1;
+  };
+
+  const getTargetCellForPieceBackend = (piece: PieceOnBoard) => {
+    if (!backendSnapshot) return null;
+
+    const diceValue = backendSnapshot.lastDiceValue;
+
+    if (typeof diceValue !== "number") {
+      return null;
+    }
+
+    if (!piece.tileId) {
+      return null;
+    }
+
+    if (piece.tileId.includes("_BASE_")) {
+      if (diceValue !== 6) {
+        return null;
+      }
+
+      return boardPaths[piece.color][0];
+    }
+
+    const currentCell = backendTileToCell(piece.tileId);
+    const currentIndex = boardPaths[piece.color].indexOf(currentCell);
+
+    if (currentIndex === -1) {
+      return null;
+    }
+
+    const targetIndex = currentIndex + diceValue;
+
+    if (targetIndex > boardPaths[piece.color].length - 1) {
+      return null;
+    }
+
+    if (targetIndex === boardPaths[piece.color].length - 1) {
+      return "7-7";
+    }
+
+    return boardPaths[piece.color][targetIndex] ?? null;
+  };
+
+  const getBackendMoveBlockReason = (piece: PieceOnBoard) => {
+    if (!backendSnapshot) {
+      return "Backend game is not ready.";
+    }
+
+    const diceValue = backendSnapshot.lastDiceValue;
+
+    if (typeof diceValue !== "number") {
+      return "Roll the dice first.";
+    }
+
+    if (backendSnapshot.isGameOver) {
+      return "The game is already over.";
+    }
+
+    if (piece.playerName !== backendSnapshot.currentPlayerName) {
+      return "This is not the current player's piece.";
+    }
+
+    const targetCell = getTargetCellForPieceBackend(piece);
+
+    if (!targetCell) {
+      if (piece.tileId?.includes("_BASE_")) {
+        return "You need a 6 to move a piece out of B field.";
+      }
+
+      return "This move is not possible.";
+    }
+
+    if (targetCell === "7-7") {
+      return null;
+    }
+
+    const piecesOnTarget = allPieces.filter((otherPiece) => {
+      const isSamePiece =
+        otherPiece.color === piece.color && otherPiece.pieceId === piece.pieceId;
+
+      if (isSamePiece) {
+        return false;
+      }
+
+      return getCellForPiece(otherPiece) === targetCell;
+    });
+
+    if (piecesOnTarget.length === 0) {
+      return null;
+    }
+
+    const ownPiecesOnTarget = piecesOnTarget.filter(
+      (otherPiece) => otherPiece.color === piece.color
+    );
+
+    const opponentPiecesOnTarget = piecesOnTarget.filter(
+      (otherPiece) => otherPiece.color !== piece.color
+    );
+
+    if (ownPiecesOnTarget.length > 0) {
+      return "This field is already occupied by your own piece.";
+    }
+
+    if (opponentPiecesOnTarget.length > 0 && isSafeCell(targetCell)) {
+      return "Opponent is protected on a safe space.";
+    }
+
+    if (opponentPiecesOnTarget.length > 1) {
+      return "This field is already blocked.";
+    }
+
+    return null;
   };
 
   const updatePlayerScore = (color: Color, scoreDelta: number, xpDelta = 0) => {
@@ -402,6 +630,7 @@ export default function LudoBoard() {
   };
 
   const playGoalAnimation = (pieceKey: string, color: Color) => {
+    playGameSound("goal");
     setGoalAnimationPieceKey(pieceKey);
     setConnectionError(`${players[color].name} reached the destination box!`);
 
@@ -415,6 +644,7 @@ export default function LudoBoard() {
     capturedColor: Color,
     attackerColor: Color
   ) => {
+    playGameSound("capture");
     setCapturedAnimationPieceKey(capturedPieceKey);
     setConnectionError(
       `${players[attackerColor].name} captured ${players[capturedColor].name}. The piece returns to B field.`
@@ -424,6 +654,7 @@ export default function LudoBoard() {
       setCapturedAnimationPieceKey(null);
     }, 1300);
   };
+
   const resetRestrictedMovementForColor = (color: Color) => {
     setRestrictedMovedPieces((previous) =>
       previous.filter((pieceKey) => !pieceKey.startsWith(`${color}-`))
@@ -497,7 +728,13 @@ export default function LudoBoard() {
   ) => {
     if (fromPosition < 0) return false;
 
-    for (let position = fromPosition + 1; position <= toPosition; position += 1) {
+    for (
+      let position = fromPosition + 1;
+      position <= toPosition;
+      position += 1
+    ) {
+      if (position >= boardPaths[color].length - 1) return false;
+
       const cellKey = boardPaths[color][position];
 
       if (doesBarrierBlock(cellKey, color)) {
@@ -508,66 +745,129 @@ export default function LudoBoard() {
     return false;
   };
 
-  const canMovePieceLocal = (color: Color, pieceId: number) => {
-    if (!hasRolledThisTurn) return false;
-    if (color !== currentPlayer.color) return false;
-    if (typeof game.diceValue !== "number") return false;
-    if (isPieceFinished(color, pieceId)) return false;
-    if (isRestrictedPieceBlocked(color, pieceId)) return false;
+  const getMoveBlockReason = (color: Color, pieceId: number) => {
+    if (!hasRolledThisTurn) {
+      return "Roll the dice first.";
+    }
+
+    if (color !== currentPlayer.color) {
+      return "This is not the current player's piece.";
+    }
+
+    if (typeof game.diceValue !== "number") {
+      return "Roll the dice first.";
+    }
+
+    if (isPieceFinished(color, pieceId)) {
+      return "This piece is already in the destination box.";
+    }
+
+    if (isRestrictedPieceBlocked(color, pieceId)) {
+      return "Restricted movement: this piece was already moved.";
+    }
 
     const pieceKey = getPieceKey(color, pieceId);
     const currentPosition = piecePositions[pieceKey] ?? -1;
 
+    const aFieldCell = boardPaths[color][0];
+    const piecesOnAField = getPiecesOnRouteCell(aFieldCell);
+    const ownPiecesOnAField = piecesOnAField.filter(
+      (piece) => piece.color === color
+    );
+    const opponentPiecesOnAField = piecesOnAField.filter(
+      (piece) => piece.color !== color
+    );
+
+    const ownPiecesInBField = [0, 1, 2, 3].filter((id) => {
+      const key = getPieceKey(color, id);
+      return (piecePositions[key] ?? -1) === -1;
+    });
+
+    const canBringNewPieceOut =
+      game.diceValue === 6 &&
+      ownPiecesInBField.length > 0 &&
+      ownPiecesOnAField.length === 0 &&
+      opponentPiecesOnAField.length <= 1 &&
+      !isSafeCell(aFieldCell);
+
+    if (currentPosition !== -1 && canBringNewPieceOut) {
+      return "You rolled a 6, so you must bring a new piece out of B field first.";
+    }
+
     if (currentPosition === -1) {
-      return game.diceValue === 6;
+      if (game.diceValue !== 6) {
+        return "You need a 6 to move a piece out of B field.";
+      }
+
+      if (ownPiecesOnAField.length > 0) {
+        return "Your start field is already occupied by your own piece.";
+      }
+
+      if (opponentPiecesOnAField.length > 0 && isSafeCell(aFieldCell)) {
+        return "Opponent is protected on a safe space.";
+      }
+
+      if (opponentPiecesOnAField.length > 1) {
+        return "This field is already blocked.";
+      }
+
+      return null;
     }
 
     const nextPosition = currentPosition + game.diceValue;
 
     if (nextPosition > boardPaths[color].length - 1) {
-      return false;
+      return "Exact number is required to enter the destination box.";
+    }
+
+    const reachesDestination = nextPosition === boardPaths[color].length - 1;
+
+    if (reachesDestination) {
+      return null;
     }
 
     if (hasBlockingBarrierBetween(color, currentPosition, nextPosition)) {
-      return false;
+      return "Move blocked by a barrier.";
     }
 
     const targetCell = boardPaths[color][nextPosition];
-    if (targetCell === "7-7") {
-      setPiecePositions((previousPositions) => ({
-        ...previousPositions,
-        [pieceKey]: nextPosition,
-      }));
+    const piecesOnTarget = getPiecesOnRouteCell(targetCell).filter((piece) => {
+      return !(piece.color === color && piece.pieceId === pieceId);
+    });
 
-      updatePlayerScore(color, 30, 0);
-
-      if (typeof playGoalAnimation === "function") {
-        playGoalAnimation(pieceKey, color);
-      }
-
-      setSixCounter((previous) => ({
-        ...previous,
-        [color]: 0,
-      }));
-
-      goToNextTurnLocally();
-      return;
+    if (piecesOnTarget.length === 0) {
+      return null;
     }
 
-    const piecesOnTarget = getPiecesOnRouteCell(targetCell);
     const ownPiecesOnTarget = piecesOnTarget.filter(
       (piece) => piece.color === color
     );
 
-    if (!game.settings.friendlyFire && ownPiecesOnTarget.length >= 2) {
-      return false;
+    const opponentPiecesOnTarget = piecesOnTarget.filter(
+      (piece) => piece.color !== color
+    );
+
+    if (ownPiecesOnTarget.length > 0) {
+      return "This field is already occupied by your own piece.";
     }
 
-    if (piecesOnTarget.length >= 2 && !game.settings.friendlyFire) {
-      return false;
+    if (opponentPiecesOnTarget.length > 0 && isSafeCell(targetCell)) {
+      return "Opponent is protected on a safe space.";
     }
 
-    return true;
+    if (opponentPiecesOnTarget.length > 1) {
+      return "This field is already blocked.";
+    }
+
+    return null;
+  };
+
+  const canMovePieceLocal = (color: Color, pieceId: number) => {
+    return getMoveBlockReason(color, pieceId) === null;
+  };
+
+  const canMovePieceBackendSimple = (piece: PieceOnBoard) => {
+    return getBackendMoveBlockReason(piece) === null;
   };
 
   const goToNextTurnLocally = () => {
@@ -600,7 +900,12 @@ export default function LudoBoard() {
     const movablePiece = [0, 1, 2, 3].find((pieceId) => {
       const pieceKey = getPieceKey(color, pieceId);
       const position = piecePositions[pieceKey] ?? -1;
-      return position > -1 && !isDestinationPosition(color, position);
+
+      return (
+        position > -1 &&
+        position !== FINISHED_POSITION &&
+        !isDestinationPosition(color, position)
+      );
     });
 
     if (movablePiece !== undefined) {
@@ -622,12 +927,13 @@ export default function LudoBoard() {
     const applyBackendGame = (backendGame: any) => {
       if (!canUseBackendGame(backendGame)) {
         console.warn(
-          "Backend game format does not match frontend board format yet."
+          "Backend game format does not match frontend board format yet.",
+          backendGame
         );
         return;
       }
 
-      setGame(backendGame);
+      setBackendSnapshot(backendGame);
       setConnectionError(null);
     };
 
@@ -648,13 +954,13 @@ export default function LudoBoard() {
         }
 
         const createdGame = await createGame(Number(selectedLevel));
-        const createdGameId = createdGame?.id;
+        const createdGameId =
+          createdGame?.gameId || (createdGame as any)?.id || "";
 
         if (!createdGameId) {
           throw new Error("Backend did not return a game id.");
         }
 
-        localStorage.setItem("joined-room", createdGameId);
         localStorage.setItem("game-id", createdGameId);
 
         setBackendGameId(createdGameId);
@@ -680,6 +986,7 @@ export default function LudoBoard() {
 
   const rollDiceLocally = () => {
     playGameSound("roll");
+
     const rollingPlayer = game.players[game.currentPlayerIndex];
     const dice = Math.floor(Math.random() * 6) + 1;
 
@@ -718,19 +1025,20 @@ export default function LudoBoard() {
       setIsRolling(true);
       setConnectionError(null);
 
-      const rollingPlayer = game.players[game.currentPlayerIndex];
       const updatedGame = await rollDice(backendGameId);
 
-      setLastRolledPlayer(rollingPlayer.color);
+      playGameSound("roll");
       setHasRolledThisTurn(true);
 
       if (canUseBackendGame(updatedGame)) {
-        setGame(updatedGame);
-      } else if (typeof updatedGame?.diceValue === "number") {
+        setBackendSnapshot(updatedGame);
+
         setGame((previousGame) => ({
           ...previousGame,
-          diceValue: updatedGame.diceValue,
+          diceValue: updatedGame.lastDiceValue,
         }));
+      } else {
+        rollDiceLocally();
       }
     } catch (error) {
       console.warn("Backend roll endpoint not ready, using local fallback:", error);
@@ -738,6 +1046,16 @@ export default function LudoBoard() {
     } finally {
       setIsRolling(false);
     }
+  };
+
+  const showInvalidMove = (pieceKey: string, message: string) => {
+    playGameSound("error");
+    setInvalidPieceKey(pieceKey);
+    setConnectionError(message);
+
+    window.setTimeout(() => {
+      setInvalidPieceKey(null);
+    }, 350);
   };
 
   const movePieceLocally = (pieceId: number, color: Color) => {
@@ -750,79 +1068,85 @@ export default function LudoBoard() {
     const pieceKey = getPieceKey(color, pieceId);
     const oldPosition = piecePositions[pieceKey] ?? -1;
 
-    if (oldPosition === FINISHED_POSITION || oldPosition >= boardPaths[color].length - 1) {
+    if (
+      oldPosition === FINISHED_POSITION ||
+      oldPosition >= boardPaths[color].length - 1
+    ) {
       setSelectedPieceKey(null);
       setConnectionError("This piece is already in the destination box.");
       return;
     }
 
     if (oldPosition === -1 && diceValue !== 6) {
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
-      setConnectionError("You need a 6 to move a piece out of B field.");
+      showInvalidMove(pieceKey, "You need a 6 to move a piece out of B field.");
       return;
     }
 
     const nextPosition = oldPosition === -1 ? 0 : oldPosition + diceValue;
 
     if (nextPosition > boardPaths[color].length - 1) {
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
-      setConnectionError("Exact number is required to enter the destination box.");
+      showInvalidMove(
+        pieceKey,
+        "Exact number is required to enter the destination box."
+      );
       return;
     }
 
     const reachesDestination = nextPosition === boardPaths[color].length - 1;
     const finalPosition = reachesDestination ? FINISHED_POSITION : nextPosition;
-    const targetCell = reachesDestination ? "7-7" : boardPaths[color][nextPosition];
+    const targetCell = reachesDestination
+      ? "7-7"
+      : boardPaths[color][nextPosition];
 
-    if (!reachesDestination && hasBlockingBarrierBetween(color, oldPosition, nextPosition)) {
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
-      setConnectionError("Move blocked by a barrier.");
+    if (
+      !reachesDestination &&
+      hasBlockingBarrierBetween(color, oldPosition, nextPosition)
+    ) {
+      showInvalidMove(pieceKey, "Move blocked by a barrier.");
       return;
     }
 
-    const piecesOnTarget = reachesDestination ? [] : getPiecesOnRouteCell(targetCell);
+    const piecesOnTarget = reachesDestination
+      ? []
+      : getPiecesOnRouteCell(targetCell).filter((piece) => {
+          return !(piece.color === color && piece.pieceId === pieceId);
+        });
+
     const ownPiecesOnTarget = piecesOnTarget.filter(
       (piece) => piece.color === color
     );
+
     const opponentPiecesOnTarget = piecesOnTarget.filter(
       (piece) => piece.color !== color
     );
 
-    if (!reachesDestination && !game.settings.friendlyFire && ownPiecesOnTarget.length >= 2) {
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
-      setConnectionError("No more than 2 of your pieces can stand on one tile.");
+    if (!reachesDestination && ownPiecesOnTarget.length > 0) {
+      showInvalidMove(
+        pieceKey,
+        "This field is already occupied by your own piece."
+      );
       return;
     }
 
-    if (!reachesDestination && opponentPiecesOnTarget.length > 0 && isSafeCell(targetCell)) {
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
-      setConnectionError("Opponent is protected on a safe space.");
+    if (
+      !reachesDestination &&
+      opponentPiecesOnTarget.length > 0 &&
+      isSafeCell(targetCell)
+    ) {
+      showInvalidMove(pieceKey, "Opponent is protected on a safe space.");
       return;
     }
 
-    if (!reachesDestination && piecesOnTarget.length >= 2 && !game.settings.friendlyFire) {
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
-      setConnectionError("This tile already has 2 pieces.");
+    if (!reachesDestination && opponentPiecesOnTarget.length > 1) {
+      showInvalidMove(pieceKey, "This field is already blocked.");
       return;
     }
 
-    const capturedOpponentPiece =
-      !reachesDestination && opponentPiecesOnTarget.length > 0 && !isSafeCell(targetCell)
+    const capturedPiece =
+      !reachesDestination && opponentPiecesOnTarget.length === 1
         ? opponentPiecesOnTarget[0]
         : null;
 
-    const capturedOwnPiece =
-      !reachesDestination && game.settings.friendlyFire && ownPiecesOnTarget.length > 0
-        ? ownPiecesOnTarget[0]
-        : null;
-
-    const capturedPiece = capturedOpponentPiece ?? capturedOwnPiece;
     const captured = Boolean(capturedPiece);
 
     setPiecePositions((previousPositions) => {
@@ -832,11 +1156,14 @@ export default function LudoBoard() {
       };
 
       if (capturedPiece) {
-        nextPositions[getPieceKey(capturedPiece.color, capturedPiece.pieceId)] = -1;
+        nextPositions[getPieceKey(capturedPiece.color, capturedPiece.pieceId)] =
+          -1;
       }
 
       return nextPositions;
     });
+
+    playGameSound("move");
 
     if (oldPosition === -1) {
       resetRestrictedMovementForColor(color);
@@ -874,24 +1201,43 @@ export default function LudoBoard() {
 
   const handlePieceClick = async (pieceId: number, color: Color) => {
     const pieceKey = getPieceKey(color, pieceId);
-    const isCurrentPlayerPiece = color === currentPlayer.color;
 
-    if (!isCurrentPlayerPiece || !hasRolledThisTurn) {
-      playGameSound("error");
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
+    if (isMoving) return;
+
+    const clickedPiece = allPieces.find(
+      (piece) => piece.color === color && piece.pieceId === pieceId
+    );
+
+    const hasDiceValue = backendSnapshot
+      ? typeof backendSnapshot.lastDiceValue === "number"
+      : hasRolledThisTurn;
+
+    const isCurrentPlayerPiece = backendSnapshot
+      ? clickedPiece?.playerName === backendSnapshot.currentPlayerName
+      : color === currentPlayer.color;
+
+    if (!isCurrentPlayerPiece || !hasDiceValue) {
+      showInvalidMove(pieceKey, "This is not a valid piece right now.");
       return;
     }
 
-    if (!canMovePieceLocal(color, pieceId)) {
-      playGameSound("error");
-      setInvalidPieceKey(pieceKey);
-      window.setTimeout(() => setInvalidPieceKey(null), 350);
-      setConnectionError("This piece cannot move according to the current rules.");
-      return;
+    if (backendSnapshot && clickedPiece) {
+      const backendBlockReason = getBackendMoveBlockReason(clickedPiece);
+
+      if (backendBlockReason) {
+        showInvalidMove(pieceKey, backendBlockReason);
+        return;
+      }
     }
 
-    setSelectedPieceKey(pieceKey);
+    if (!backendSnapshot) {
+      const blockReason = getMoveBlockReason(color, pieceId);
+
+      if (blockReason) {
+        showInvalidMove(pieceKey, blockReason);
+        return;
+      }
+    }
 
     if (!backendGameId) {
       movePieceLocally(pieceId, color);
@@ -899,22 +1245,90 @@ export default function LudoBoard() {
     }
 
     try {
+      setIsMoving(true);
+      setSelectedPieceKey(pieceKey);
       setConnectionError(null);
 
-      const updatedGame = await movePiece(backendGameId, pieceId);
+      const diceValue = backendSnapshot?.lastDiceValue ?? game.diceValue;
 
-      if (canUseBackendGame(updatedGame)) {
-        setGame(updatedGame);
+      if (typeof diceValue !== "number") {
+        showInvalidMove(pieceKey, "Roll the dice first.");
+        return;
       }
 
-      movePieceLocally(pieceId, color);
+      const updatedGame = await movePiece(backendGameId, {
+        currentPlayerTurn:
+          backendSnapshot?.currentPlayerName ?? players[currentPlayer.color].name,
+        diceValue,
+        pieceId,
+      });
+
+      if (!updatedGame.valid) {
+        showInvalidMove(pieceKey, updatedGame.reason || "Invalid move.");
+        return;
+      }
+
+      if (updatedGame.snapshot) {
+        setBackendSnapshot(updatedGame.snapshot);
+
+        setGame((previousGame) => ({
+          ...previousGame,
+          diceValue: updatedGame.snapshot?.lastDiceValue ?? null,
+        }));
+      } else {
+        const refreshedGame = await getGame(backendGameId);
+        setBackendSnapshot(refreshedGame);
+
+        setGame((previousGame) => ({
+          ...previousGame,
+          diceValue: refreshedGame.lastDiceValue ?? null,
+        }));
+      }
+
+      setHasRolledThisTurn(false);
+      playGameSound("move");
     } catch (error) {
-      console.warn("Backend move endpoint not ready, using local fallback:", error);
-      movePieceLocally(pieceId, color);
+      console.warn("Backend move failed:", error);
+
+      const message =
+        error instanceof Error ? error.message : "Move failed. Please try again.";
+
+      showInvalidMove(pieceKey, message);
+    } finally {
+      setIsMoving(false);
+      setSelectedPieceKey(null);
     }
   };
 
-  const handleNextTurn = () => {
+  const handleNextTurn = async () => {
+    if (backendGameId && backendSnapshot) {
+      try {
+        setConnectionError(null);
+        setSelectedPieceKey(null);
+
+        const snapshot = await skipMove(backendGameId);
+
+        setBackendSnapshot(snapshot);
+        setHasRolledThisTurn(false);
+        setLastRolledPlayer(null);
+
+        setGame((previousGame) => ({
+          ...previousGame,
+          diceValue: null,
+        }));
+
+        playGameSound("move");
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Next turn failed.";
+
+        setConnectionError(message);
+        playGameSound("error");
+      }
+
+      return;
+    }
+
     setSixCounter((previous) => ({
       ...previous,
       [currentPlayer.color]: 0,
@@ -1015,8 +1429,14 @@ export default function LudoBoard() {
         {row === 7 && col === 7 && (
           <div className="finish-square">
             <div
-              className={`finish-part finish-yellow ${
-                isInactiveColor("yellow") ? "inactive-finish-part" : ""
+              className={`finish-part finish-red ${
+                isInactiveColor("red") ? "inactive-finish-part" : ""
+              }`}
+            />
+
+            <div
+              className={`finish-part finish-blue ${
+                isInactiveColor("blue") ? "inactive-finish-part" : ""
               }`}
             />
 
@@ -1027,14 +1447,8 @@ export default function LudoBoard() {
             />
 
             <div
-              className={`finish-part finish-red ${
-                isInactiveColor("red") ? "inactive-finish-part" : ""
-              }`}
-            />
-
-            <div
-              className={`finish-part finish-blue ${
-                isInactiveColor("blue") ? "inactive-finish-part" : ""
+              className={`finish-part finish-yellow ${
+                isInactiveColor("yellow") ? "inactive-finish-part" : ""
               }`}
             />
 
@@ -1052,7 +1466,12 @@ export default function LudoBoard() {
                   key={pieceKey}
                   color={piece.color}
                   pieceId={piece.pieceId}
-                  isMovable={canMovePieceLocal(piece.color, piece.pieceId)}
+                  isMovable={
+                    !isMoving &&
+                    (backendSnapshot
+                      ? canMovePieceBackendSimple(piece)
+                      : canMovePieceLocal(piece.color, piece.pieceId))
+                  }
                   isSelected={selectedPieceKey === pieceKey}
                   isInvalid={invalidPieceKey === pieceKey}
                   isGoalAnimation={goalAnimationPieceKey === pieceKey}
@@ -1076,33 +1495,39 @@ export default function LudoBoard() {
         </div>
 
         <div className="score-row">
-          {game.players.map((player) => (
-            <div
-              key={player.color}
-              className={`score-card ${player.color} ${
-                player.color === currentPlayer.color ? "active-score-card" : ""
-              }`}
-            >
-              <img
-                src={players[player.color].avatar}
-                alt={players[player.color].name}
-              />
+          {displayPlayers.map((player) => {
+            const playerScore = getDisplayScore(player.name, player.color);
 
-              <div className="score-info">
-                <strong>{players[player.color].name}</strong>
-                <span>Score: {player.score}</span>
-                <span>XP: {player.xp}</span>
+            return (
+              <div
+                key={player.color}
+                className={`score-card ${player.color} ${
+                  player.color === displayCurrentPlayerColor
+                    ? "active-score-card"
+                    : ""
+                }`}
+              >
+                <img
+                  src={players[player.color].avatar}
+                  alt={players[player.color].name}
+                />
+
+                <div className="score-info">
+                  <strong>{player.name}</strong>
+                  <span>Score: {playerScore.score}</span>
+                  <span>XP: {playerScore.xp}</span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </aside>
 
       <main className="board-area">
         <div className="board-stack">
           <TurnIndicator
-            currentPlayerName={players[currentPlayer.color].name}
-            currentPlayerColor={currentPlayer.color}
+            currentPlayerName={displayCurrentPlayerName}
+            currentPlayerColor={displayCurrentPlayerColor}
             isYourTurn={true}
           />
 
@@ -1136,11 +1561,9 @@ export default function LudoBoard() {
           </div>
         )}
 
-        <div className={`current-player ${currentPlayer.color}`}>
+        <div className={`current-player ${displayCurrentPlayerColor}`}>
           <div className="current-label">Current Turn</div>
-          <div className="current-name">
-            {players[currentPlayer.color].name}
-          </div>
+          <div className="current-name">{displayCurrentPlayerName}</div>
         </div>
 
         <div className="rules-box">
@@ -1165,11 +1588,11 @@ export default function LudoBoard() {
         </div>
 
         <DiceDisplay
-          diceValue={game.diceValue}
-          currentPlayerName={players[currentPlayer.color].name}
-          hasRolledThisTurn={hasRolledThisTurn}
+          diceValue={displayDiceValue}
+          currentPlayerName={displayCurrentPlayerName}
+          hasRolledThisTurn={displayHasRolledThisTurn}
           isRolling={isRolling}
-          backendReady={!isCreatingBackendGame}
+          backendReady={!isCreatingBackendGame && Boolean(backendSnapshot)}
           onRoll={handleRoll}
           onNextTurn={handleNextTurn}
         />
@@ -1177,13 +1600,3 @@ export default function LudoBoard() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-

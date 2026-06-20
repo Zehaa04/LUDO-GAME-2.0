@@ -7,7 +7,7 @@ type DiceDisplayProps = {
   isRolling: boolean;
   backendReady: boolean;
   onRoll: () => void;
-  onNextTurn: () => void;
+  onNextTurn?: () => void;
 };
 
 export default function DiceDisplay({
@@ -30,11 +30,12 @@ export default function DiceDisplay({
           ? "Backend game is being prepared"
           : hasRolledThisTurn
           ? `${currentPlayerName} rolled ${diceValue}`
-          : `${currentPlayerName} can roll now`}
+          : `${currentPlayerName}, roll the dice`}
       </div>
 
       {!hasRolledThisTurn ? (
         <button
+          type="button"
           className="dice-button"
           onClick={onRoll}
           disabled={isRolling || !backendReady}
@@ -43,10 +44,15 @@ export default function DiceDisplay({
             ? "Creating Game..."
             : isRolling
             ? "Rolling..."
-            : `${currentPlayerName} Roll Dice`}
+            : "Roll Dice"}
         </button>
       ) : (
-        <button className="dice-button" onClick={onNextTurn}>
+        <button
+          type="button"
+          className="dice-button"
+          onClick={onNextTurn}
+          disabled={!backendReady || !onNextTurn}
+        >
           Next Turn
         </button>
       )}
