@@ -1,66 +1,64 @@
-import { Figure }        from "./Figure";
-import { PlayerColor,
-         TileType }      from "./types";
-import { IBoardReader }  from "../ports/IBoardReader";
+import { Figure } from "./Figure";
+import { PlayerColor, TileType } from "./types";
+import { IBoardReader } from "../ports/IBoardReader";
 
 // -----------------------------------------------------------------------
 // RuleConfig — flat booleans, no RuleId or RuleSet
 // -----------------------------------------------------------------------
 export interface RuleConfig {
-  noSafeSpace:         boolean;
-  friendlyFire:        boolean;
+  noSafeSpace: boolean;
+  friendlyFire: boolean;
   restrictedMovements: boolean;
-  randomEvents:        boolean;
+  randomEvents: boolean;
 }
 
 // -----------------------------------------------------------------------
 // RuleContext — passed from GameEngine, Board is read-only
 // -----------------------------------------------------------------------
 export interface RuleContext {
-  readonly board:                  IBoardReader;
+  readonly board: IBoardReader;
   readonly movedPieceIdsThisCycle: ReadonlySet<number>;
-  readonly intermediatePath:       string[];
+  readonly intermediatePath: string[];
 }
 
 // -----------------------------------------------------------------------
 // ValidationResult — returned to GameEngine
 // -----------------------------------------------------------------------
 export interface ValidationResult {
-  valid:            boolean;
-  reason?:          RejectionReason;
+  valid: boolean;
+  reason?: RejectionReason;
   grantsExtraRoll?: boolean;
-  capturedFigure?:  Figure | null;
+  capturedFigure?: Figure | null;
   restrictedReset?: boolean;
-  formsBarricade?:  boolean;
+  formsBarricade?: boolean;
 }
 
 export enum RejectionReason {
   RESTRICTED_PIECE_ALREADY_MOVED = "RESTRICTED_PIECE_ALREADY_MOVED",
-  MUST_ROLL_SIX_TO_EXIT_HOME     = "MUST_ROLL_SIX_TO_EXIT_HOME",
-  BARRICADE_ALONG_PATH           = "BARRICADE_ALONG_PATH",
-  BARRICADE_ON_DESTINATION       = "BARRICADE_ON_DESTINATION",
-  TILE_FULLY_OCCUPIED            = "TILE_FULLY_OCCUPIED",
-  CAPTURE_ON_SAFE_SPOT_BLOCKED   = "CAPTURE_ON_SAFE_SPOT_BLOCKED",
-  TARGET_SHIELDED                = "TARGET_SHIELDED",
-  EXCEEDS_HOME_COLUMN            = "EXCEEDS_HOME_COLUMN",
-  PIECE_ALREADY_FINISHED         = "PIECE_ALREADY_FINISHED",
+  MUST_ROLL_SIX_TO_EXIT_HOME = "MUST_ROLL_SIX_TO_EXIT_HOME",
+  BARRICADE_ALONG_PATH = "BARRICADE_ALONG_PATH",
+  BARRICADE_ON_DESTINATION = "BARRICADE_ON_DESTINATION",
+  TILE_FULLY_OCCUPIED = "TILE_FULLY_OCCUPIED",
+  CAPTURE_ON_SAFE_SPOT_BLOCKED = "CAPTURE_ON_SAFE_SPOT_BLOCKED",
+  TARGET_SHIELDED = "TARGET_SHIELDED",
+  EXCEEDS_HOME_COLUMN = "EXCEEDS_HOME_COLUMN",
+  PIECE_ALREADY_FINISHED = "PIECE_ALREADY_FINISHED",
 }
 
 // -----------------------------------------------------------------------
 // RuleEngine
 // -----------------------------------------------------------------------
 export class RuleEngine {
-
-  private readonly noSafeSpace:         boolean;
-  private readonly friendlyFire:        boolean;
+  private readonly noSafeSpace: boolean;
+  private readonly friendlyFire: boolean;
   private readonly restrictedMovements: boolean;
-  private readonly randomEvents:        boolean;
+  private readonly randomEvents: boolean;
 
   constructor(config: RuleConfig) {
-    this.noSafeSpace         = config.noSafeSpace;
-    this.friendlyFire        = config.friendlyFire;
+    this.noSafeSpace = config.noSafeSpace;
+    this.friendlyFire = config.friendlyFire;
     this.restrictedMovements = config.restrictedMovements;
-    this.randomEvents        = config.randomEvents;
+    this.randomEvents = config.randomEvents;
   }
 
   // =========================================================================
@@ -68,13 +66,11 @@ export class RuleEngine {
   // =========================================================================
 
   public validateTraversal(
-    figure:    Figure,
-    toCellId:  string,
+    figure: Figure,
+    toCellId: string,
     diceValue: number,
-    context:   RuleContext,
+    context: RuleContext
   ): ValidationResult {
-
-    // Position resolved via Board — never from Figure directly
     const fromCellId = figure.currentTileId;
     const fromTile = context.board.getTile(figure.currentTileId);
 
@@ -82,7 +78,6 @@ export class RuleEngine {
       return this.reject(RejectionReason.PIECE_ALREADY_FINISHED);
     }
 
-    // getFigurePosition returns null if figure is not found on any tile
     if (fromCellId === null) {
       return this.reject(RejectionReason.RESTRICTED_PIECE_ALREADY_MOVED);
     }
@@ -93,38 +88,40 @@ export class RuleEngine {
     const homeExitCheck = this.checkHomeExit(fromCellId, diceValue, context);
     if (!homeExitCheck.valid) return homeExitCheck;
 
-    // figure.color is safe here — it is an immutable property set at construction
     const finishCheck = this.checkFinishEntry(
       fromCellId,
       toCellId,
       diceValue,
       figure.color,
-      context,
+      context
     );
     if (!finishCheck.valid) return finishCheck;
 
     const pathBarrierCheck = this.checkBarriersAlongPath(
       figure.color,
       context,
-      this.barrierOnSafeSpotOnly(),
+      this.barrierOnSafeSpotOnly()
     );
     if (!pathBarrierCheck.valid) return pathBarrierCheck;
 
     return {
-      valid:           true,
+      valid: true,
       grantsExtraRoll: diceValue === 6,
-      restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
+      restrictedReset: this.shouldResetRestrictedCycle(
+        fromCellId,
+        toCellId,
+        context
+      ),
     };
   }
 
   public validateCapture(
-    figure:    Figure,
-    toCellId:  string,
+    figure: Figure,
+    toCellId: string,
     occupants: Figure[],
     diceValue: number,
-    context:   RuleContext,
+    context: RuleContext
   ): ValidationResult {
-
     const fromCellId = figure.currentTileId;
     const fromTile = context.board.getTile(figure.currentTileId);
 
@@ -144,13 +141,19 @@ export class RuleEngine {
     const homeExitCheck = this.checkHomeExit(fromCellId, diceValue, context);
     if (!homeExitCheck.valid) return homeExitCheck;
 
-    const finishCheck = this.checkFinishEntry(fromCellId, toCellId, diceValue, figure.color, context);
+    const finishCheck = this.checkFinishEntry(
+      fromCellId,
+      toCellId,
+      diceValue,
+      figure.color,
+      context
+    );
     if (!finishCheck.valid) return finishCheck;
 
     const pathBarrierCheck = this.checkBarriersAlongPath(
       figure.color,
       context,
-      barrierSafeOnly,
+      barrierSafeOnly
     );
     if (!pathBarrierCheck.valid) return pathBarrierCheck;
 
@@ -159,18 +162,37 @@ export class RuleEngine {
       toCellId,
       occupants,
       context,
-      barrierSafeOnly,
+      barrierSafeOnly
     );
     if (!destBarrierCheck.valid) return destBarrierCheck;
 
-    const isOwnPiece = occupants.some(o => o.color === figure.color);
+    // IMPORTANT:
+    // In our Ludo rules, a field can never contain more than one figure.
+    // If the destination already has 2 or more figures, the move is blocked.
+    if (occupants.length > 1) {
+      return this.reject(RejectionReason.TILE_FULLY_OCCUPIED);
+    }
+
+    const isOwnPiece = occupants.some((occupant) => {
+      return occupant.color === figure.color;
+    });
 
     return isOwnPiece
       ? this.validateOwnPieceDestination(
-          fromCellId, toCellId, figure, occupants, diceValue, context
+          fromCellId,
+          toCellId,
+          figure,
+          occupants,
+          diceValue,
+          context
         )
       : this.validateEnemyPieceDestination(
-          fromCellId, toCellId, figure, occupants, diceValue, context
+          fromCellId,
+          toCellId,
+          figure,
+          occupants,
+          diceValue,
+          context
         );
   }
 
@@ -179,107 +201,65 @@ export class RuleEngine {
   // =========================================================================
 
   private validateOwnPieceDestination(
-    fromCellId: string,
-    toCellId:   string,
-    figure:     Figure,
-    occupants:  Figure[],
-    diceValue:  number,
-    context:    RuleContext,
+    _fromCellId: string,
+    _toCellId: string,
+    _figure: Figure,
+    _occupants: Figure[],
+    _diceValue: number,
+    _context: RuleContext
   ): ValidationResult {
-
-    if (occupants.length >= 2) {
-      return this.reject(RejectionReason.TILE_FULLY_OCCUPIED);
-    }
-
-    const isSafe      = context.board.getTile(toCellId)?.type === TileType.Safe;
-    const bothEnabled = this.friendlyFire && this.noSafeSpace;
-    const onlyFF      = this.friendlyFire && !this.noSafeSpace;
-
-    // Both Friendly Fire + No Safe Spaces — capture own piece anywhere
-    if (bothEnabled) {
-      const target = occupants[0];
-      if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
-      return {
-        valid:           true,
-        grantsExtraRoll: true,
-        capturedFigure:  target,
-        restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
-      };
-    }
-
-    // Only Friendly Fire — capture own piece only on safe spots
-    if (onlyFF && isSafe) {
-      const target = occupants[0];
-      if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
-      return {
-        valid:           true,
-        grantsExtraRoll: true,
-        capturedFigure:  target,
-        restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
-      };
-    }
-
-    // Default — form a barricade
-    return {
-      valid:           true,
-      grantsExtraRoll: diceValue === 6,
-      formsBarricade:  true,
-      restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
-    };
+    // Own pieces are not allowed to stand on the same field.
+    // Therefore moving onto your own piece is always blocked.
+    return this.reject(RejectionReason.TILE_FULLY_OCCUPIED);
   }
 
   private validateEnemyPieceDestination(
     fromCellId: string,
-    toCellId:   string,
-    figure:     Figure,
-    occupants:  Figure[],
-    diceValue:  number,
-    context:    RuleContext,
+    toCellId: string,
+    figure: Figure,
+    occupants: Figure[],
+    _diceValue: number,
+    context: RuleContext
   ): ValidationResult {
-
-    // Special case — piece exiting BASE landing on own entry tile
-    // Can always capture one enemy regardless of safe tile or occupant count
-    const fromTile = context.board.getTile(fromCellId);
-    const toTile   = context.board.getTile(toCellId);
-
-    if (fromTile?.type === TileType.Home && toTile?.type === TileType.Safe) {
-      const target = occupants.find(o => o.color !== figure.color);
-      if (target) {
-        if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
-        return {
-          valid:           true,
-          grantsExtraRoll: true,
-          capturedFigure:  target,
-          restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
-        };
-      }
+    // A destination field may only have exactly one enemy before a capture.
+    // If there is more than one figure, the field is blocked.
+    if (occupants.length !== 1) {
+      return this.reject(RejectionReason.TILE_FULLY_OCCUPIED);
     }
 
-    // Central Logic
-    const isSafe      = context.board.getTile(toCellId)?.type === TileType.Safe;
-    const bothEnabled = this.friendlyFire && this.noSafeSpace;
-    const onlyNSS     = this.noSafeSpace  && !this.friendlyFire;
-
-    // Safe spot — shared spot unless No Safe Spaces overrides
-    if (isSafe && !bothEnabled && !onlyNSS) {
-      if (occupants.length >= 2) {
-        return this.reject(RejectionReason.TILE_FULLY_OCCUPIED);
-      }
-      return {
-        valid:           true,
-        grantsExtraRoll: diceValue === 6,
-        restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
-      };
-    }
-
-    // Capture
     const target = occupants[0];
-    if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
+
+    // Safety check:
+    // Own pieces may never be captured or stacked.
+    if (target.color === figure.color) {
+      return this.reject(RejectionReason.TILE_FULLY_OCCUPIED);
+    }
+
+    const toTile = context.board.getTile(toCellId);
+    const isProtectedSafeSpot =
+      toTile?.type === TileType.Safe && !this.noSafeSpace;
+
+    // Enemy on a safe spot is protected.
+    // The move is blocked, not stacked.
+    if (isProtectedSafeSpot) {
+      return this.reject(RejectionReason.CAPTURE_ON_SAFE_SPOT_BLOCKED);
+    }
+
+    if (target.isShielded) {
+      return this.reject(RejectionReason.TARGET_SHIELDED);
+    }
+
+    // Normal enemy field:
+    // Capture the enemy. After capture, only the moving figure remains on the field.
     return {
-      valid:           true,
+      valid: true,
       grantsExtraRoll: true,
-      capturedFigure:  target,
-      restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
+      capturedFigure: target,
+      restrictedReset: this.shouldResetRestrictedCycle(
+        fromCellId,
+        toCellId,
+        context
+      ),
     };
   }
 
@@ -288,77 +268,89 @@ export class RuleEngine {
   // =========================================================================
 
   private checkRestrictedMovement(
-    figure:  Figure,
-    context: RuleContext,
+    figure: Figure,
+    context: RuleContext
   ): ValidationResult {
     if (!this.restrictedMovements) return { valid: true };
+
     if (context.movedPieceIdsThisCycle.has(figure.id)) {
       return this.reject(RejectionReason.RESTRICTED_PIECE_ALREADY_MOVED);
     }
+
     return { valid: true };
   }
 
   private checkHomeExit(
     fromCellId: string,
-    diceValue:  number,
-    context:    RuleContext,
+    diceValue: number,
+    context: RuleContext
   ): ValidationResult {
     const tile = context.board.getTile(fromCellId);
+
     if (tile?.type === TileType.Home && diceValue !== 6) {
       return this.reject(RejectionReason.MUST_ROLL_SIX_TO_EXIT_HOME);
     }
+
     return { valid: true };
   }
 
   private checkFinishEntry(
-    fromCellId:   string,
-    toCellId:     string,
-    diceValue:    number,
-    figureColor:  PlayerColor,  // passed explicitly — safe, immutable, no coupling
-    context:      RuleContext,
+    fromCellId: string,
+    toCellId: string,
+    diceValue: number,
+    figureColor: PlayerColor,
+    context: RuleContext
   ): ValidationResult {
     const tile = context.board.getTile(toCellId);
+
     if (tile?.type === TileType.Finish) {
       const stepsNeeded = context.board.stepsToFinish(fromCellId, figureColor);
+
       if (diceValue !== stepsNeeded) {
         return this.reject(RejectionReason.EXCEEDS_HOME_COLUMN);
       }
     }
+
     return { valid: true };
   }
 
   private checkBarriersAlongPath(
-    movingColor:  PlayerColor,
-    context:      RuleContext,
-    safeSpotOnly: boolean,
+    movingColor: PlayerColor,
+    context: RuleContext,
+    safeSpotOnly: boolean
   ): ValidationResult {
     for (const tileId of context.intermediatePath) {
       const tile = context.board.getTile(tileId);
+
       if (!tile) continue;
       if (safeSpotOnly && tile.type !== TileType.Safe) continue;
 
       const occupants = context.board.getOccupants(tileId);
+
       if (this.isEnemyBarricade(occupants, movingColor)) {
         return this.reject(RejectionReason.BARRICADE_ALONG_PATH);
       }
     }
+
     return { valid: true };
   }
 
   private checkBarrierOnDestination(
-    movingColor:  PlayerColor,
-    toCellId:     string,
-    occupants:    Figure[],
-    context:      RuleContext,
-    safeSpotOnly: boolean,
+    movingColor: PlayerColor,
+    toCellId: string,
+    occupants: Figure[],
+    context: RuleContext,
+    safeSpotOnly: boolean
   ): ValidationResult {
     const tile = context.board.getTile(toCellId);
+
     if (!tile) return { valid: true };
     if (safeSpotOnly && tile.type !== TileType.Safe) return { valid: true };
 
     if (this.isEnemyBarricade(occupants, movingColor)) {
       return this.reject(RejectionReason.BARRICADE_ON_DESTINATION);
     }
+
     return { valid: true };
   }
 
@@ -366,9 +358,16 @@ export class RuleEngine {
   // PRIVATE — Helpers
   // =========================================================================
 
-  private isEnemyBarricade(occupants: Figure[], movingColor: PlayerColor): boolean {
+  private isEnemyBarricade(
+    occupants: Figure[],
+    movingColor: PlayerColor
+  ): boolean {
     if (occupants.length < 2) return false;
-    const allSameColor     = occupants.every(o => o.color === occupants[0].color);
+
+    const allSameColor = occupants.every((occupant) => {
+      return occupant.color === occupants[0].color;
+    });
+
     const isEnemyBarricade = occupants[0].color !== movingColor;
 
     return allSameColor && isEnemyBarricade;
@@ -382,16 +381,21 @@ export class RuleEngine {
   // Restricted cycle resets when a piece enters or leaves the board
   private shouldResetRestrictedCycle(
     fromCellId: string,
-    toCellId:   string,
-    context:    RuleContext,
+    toCellId: string,
+    context: RuleContext
   ): boolean {
     if (!this.restrictedMovements) return false;
+
     const fromTile = context.board.getTile(fromCellId);
-    const toTile   = context.board.getTile(toCellId);
+    const toTile = context.board.getTile(toCellId);
+
     return fromTile?.type === TileType.Home || toTile?.type === TileType.Finish;
   }
 
   private reject(reason: RejectionReason): ValidationResult {
-    return { valid: false, reason };
+    return {
+      valid: false,
+      reason,
+    };
   }
 }
