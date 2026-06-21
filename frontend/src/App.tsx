@@ -1,24 +1,66 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+﻿import type { ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import LoginPage from "./pages/LoginPage";
 import LobbyPage from "./pages/LobbyPage";
 import LevelsPage from "./pages/LevelsPage";
+import RulesPage from "./pages/RulesPage";
+import NotFoundPage from "./pages/NotFoundPage";
 import LudoBoard from "./components/LudoBoard";
+
+function RequireSession({ children }: { children: ReactNode }) {
+  const hasSession = Boolean(localStorage.getItem("ludo-user"));
+
+  if (!hasSession) {
+    localStorage.setItem("ludo-session-expired", "true");
+    return <Navigate to="/" replace />;
+  }
+
+  return children;
+}
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Login Startseite */}
         <Route path="/" element={<LoginPage />} />
 
-        {/* Lobby */}
-        <Route path="/lobby" element={<LobbyPage />} />
+        <Route
+          path="/lobby"
+          element={
+            <RequireSession>
+              <LobbyPage />
+            </RequireSession>
+          }
+        />
 
-        {/* Level Auswahl */}
-        <Route path="/levels" element={<LevelsPage />} />
+        <Route
+          path="/rules"
+          element={
+            <RequireSession>
+              <RulesPage />
+            </RequireSession>
+          }
+        />
 
-        {/* Spielfeld / Game Board */}
-        <Route path="/game" element={<LudoBoard />} />
+        <Route
+          path="/levels"
+          element={
+            <RequireSession>
+              <LevelsPage />
+            </RequireSession>
+          }
+        />
+
+        <Route
+          path="/game"
+          element={
+            <RequireSession>
+              <LudoBoard />
+            </RequireSession>
+          }
+        />
+
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </BrowserRouter>
   );

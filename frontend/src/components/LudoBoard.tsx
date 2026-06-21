@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./LudoBoard.css";
 
 import turtleAvatar from "../assets/avatars/turtle.jpeg";
@@ -59,16 +60,35 @@ function getSavedLevel() {
   return localStorage.getItem("ludo-level") || "0";
 }
 
+function getSavedRoomCode() {
+  return (
+    localStorage.getItem("room-code") ||
+    localStorage.getItem("joined-room") ||
+    "Local Game"
+  );
+}
+
 export default function LudoBoard() {
+  const navigate = useNavigate();
+
   const [game, setGame] = useState(() =>
     createNewGame(getPlayerCount(), getSavedSettings())
   );
 
   const [lastRolledPlayer, setLastRolledPlayer] = useState<Color | null>(null);
   const [hasRolledThisTurn, setHasRolledThisTurn] = useState(false);
+  const [winner, setWinner] = useState<Color | null>(null);
 
   const currentPlayer = game.players[game.currentPlayerIndex];
   const selectedLevel = getSavedLevel();
+  const roomCode = getSavedRoomCode();
+
+  useEffect(() => {
+    if (!localStorage.getItem("ludo-user")) {
+      localStorage.setItem("ludo-session-expired", "true");
+      navigate("/", { replace: true });
+    }
+  }, [navigate]);
 
   const activeColors = new Set<Color>(
     game.players.map((player) => player.color)
@@ -76,7 +96,15 @@ export default function LudoBoard() {
 
   const isInactiveColor = (color: Color) => !activeColors.has(color);
 
+  const handleBackToLobby = () => {
+    localStorage.removeItem("joined-room");
+    localStorage.removeItem("room-code");
+    navigate("/lobby");
+  };
+
   const handleRoll = () => {
+    if (winner) return;
+
     const rollingPlayer = game.players[game.currentPlayerIndex];
     const dice = Math.floor(Math.random() * 6) + 1;
 
@@ -90,6 +118,8 @@ export default function LudoBoard() {
   };
 
   const handleNextTurn = () => {
+    if (winner) return;
+
     setHasRolledThisTurn(false);
     setLastRolledPlayer(null);
 
@@ -98,6 +128,17 @@ export default function LudoBoard() {
       diceValue: null,
       currentPlayerIndex: (game.currentPlayerIndex + 1) % game.players.length,
     });
+  };
+
+  const handleDemoWin = () => {
+    setWinner(currentPlayer.color);
+  };
+
+  const handlePlayAgain = () => {
+    setWinner(null);
+    setLastRolledPlayer(null);
+    setHasRolledThisTurn(false);
+    setGame(createNewGame(getPlayerCount(), getSavedSettings()));
   };
 
   const stars = new Set([
@@ -259,10 +300,32 @@ export default function LudoBoard() {
 
   return (
     <div className="game-board-page">
+      {winner && (
+        <div className="post-game-overlay">
+          <div className={`post-game-card ${winner}`}>
+            <span className="winner-avatar">
+              <img src={players[winner].avatar} alt={players[winner].name} />
+            </span>
+
+            <p className="winner-label">Game Finished</p>
+            <h1>{players[winner].name} Wins!</h1>
+            <p>
+              Great match. You can start again or return to the lobby and create
+              a new game.
+            </p>
+
+            <div className="post-game-actions">
+              <button onClick={handlePlayAgain}>Play Again</button>
+              <button onClick={handleBackToLobby}>Back to Lobby</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <aside className="score-panel">
         <div className="score-panel-title">
           <h3>Score Board</h3>
-          <span>Points</span>
+          <span>Room {roomCode}</span>
         </div>
 
         <div className="score-row">
@@ -302,7 +365,14 @@ export default function LudoBoard() {
 
       <aside className="side-hud">
         <div className="hud-title">
-          <h2>Game Board</h2>
+          <div>
+            <h2>Game Board</h2>
+            <span className="room-code-pill">Room {roomCode}</span>
+          </div>
+
+          <button className="back-lobby-btn" onClick={handleBackToLobby}>
+            Back to Lobby
+          </button>
         </div>
 
         <div className={`current-player ${currentPlayer.color}`}>
@@ -343,14 +413,18 @@ export default function LudoBoard() {
           </div>
 
           {!hasRolledThisTurn ? (
-            <button className="dice-button" onClick={handleRoll}>
+            <button className="dice-button" onClick={handleRoll} disabled={!!winner}>
               {players[currentPlayer.color].name} Roll Dice
             </button>
           ) : (
-            <button className="dice-button" onClick={handleNextTurn}>
+            <button className="dice-button" onClick={handleNextTurn} disabled={!!winner}>
               Next Turn
             </button>
           )}
+
+          <button className="finish-demo-btn" onClick={handleDemoWin}>
+            Finish Game
+          </button>
         </div>
       </aside>
     </div>
