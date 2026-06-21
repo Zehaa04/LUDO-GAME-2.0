@@ -242,6 +242,11 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     setActiveLobby(updatedLobby);
     setJoinCode("");
     setSuccessMessage(`Joined lobby ${updatedLobby.code}.`);
+
+    localStorage.setItem("joined-room", updatedLobby.code);
+    localStorage.setItem("player-count", String(updatedLobby.players.length));
+
+    onJoinGame(updatedLobby.code, updatedLobby.level, updatedLobby.players.length);
   };
 
   const handleCopyCode = async () => {
@@ -671,4 +676,5 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     </div>
   );
 }
+
 
