@@ -224,34 +224,76 @@ npm run test:frontend
 4. Click **Run pipeline** (optional; push/MR already triggers it).
 
 ## API Documentation (REST)
-The Backend provides a REST API for game management. Base URL: `http://localhost:3000`
+The Backend provides a REST API for game and lobby management. Base URL: `http://localhost:3000`
 
-### Endpoints
+### Infrastructure Endpoints
 
 | Method | Endpoint | Description | Request Body | Response |
 |--------|----------|-------------|--------------|----------|
-| **GET** | `/health` | Service health check | None | `{ "status": "ok", ... }` |
-| **GET** | `/api/games` | Get all active games | None | `Array<GameState>` |
-| **POST** | `/api/games` | Create a new game | None | `GameState` (201 Created) |
-| **GET** | `/api/games/:id` | Get specific game data | None | `GameState` or 404 |
+| **GET** | `/health` | Service health check | None | `{ "status": "ok", "service": "ludo-backend" }` |
+| **GET** | `/ready` | Readiness check (DB connections) | None | `{ "status": "ready", checks: [...] }` |
+| **GET** | `/protected` | Test protected route (requires JWT) | None | `{ "message": "Protected route accessed", ... }` |
+| **GET** | `/api-docs` | Swagger UI / JSON spec | None | Swagger documentation |
+
+### Game Management Endpoints
+
+| Method | Endpoint | Description | Request Body | Response |
+|--------|----------|-------------|--------------|----------|
+| **GET** | `/api/games` | Get all games (filterable) | Query: `level` (0-4), `status` (LOBBY/ACTIVE/FINISHED) | `Array<GameState>` |
+| **POST** | `/api/games` | Create a new game | `{ playerNames?: string[], level?: 0-4 }` | `GameState` (201 Created) |
+| **GET** | `/api/games/:id` | Get specific game by ID | None | `GameState` or 404 |
+| **POST** | `/api/games/:id/roll` | Roll dice for a player | `{ playerName: string }` | `{ diceValue: number, gameState: GameState }` |
+| **POST** | `/api/games/:id/move` | Move a piece | `{ playerName: string, pieceId: 0-3, diceValue: 1-6 }` | Updated game state |
+| **POST** | `/api/games/:id/skip` | Skip player's turn | `{ playerName: string }` | Updated game state |
+| **GET** | `/api/games/:id/history` | Get move history | None | `Array<Move>` |
+| **GET** | `/api/games/:id/text-state` | Get game state as plain text | None | Plain text representation |
+
+### Lobby Management Endpoints
+
+| Method | Endpoint | Description | Request Body | Response |
+|--------|----------|-------------|--------------|----------|
+| **POST** | `/api/lobby` | Create a new lobby | `{ hostName: string, level?: 0-4 }` | `Lobby` (201 Created) |
+| **GET** | `/api/lobby/:code` | Get lobby by code | None | `Lobby` or 404 |
+| **POST** | `/api/lobby/:code/join` | Join a lobby | `{ playerName: string }` | Updated `Lobby` |
+| **DELETE** | `/api/lobby/:id/player/:playerId` | Kick a player from lobby | `{ adminId: string }` | Updated `Lobby` |
+| **POST** | `/api/lobby/:id/start` | Start the game from lobby | `{ adminId: string }` | `GameState` (201 Created) |
+| **DELETE** | `/api/lobby/:id` | Delete a lobby | `{ adminId: string }` | 204 No Content |
 
 ### Dice Microservice API (Port 3005)
-The isolated Dice utility is exposed independently as an internal microservice.
+The isolated Dice utility is exposed independently as an internal microservice. Base URL: `http://localhost:3005`
 
 | Method | Endpoint | Description | Request Body | Response |
 |--------|----------|-------------|--------------|----------|
 | **GET** | `/health` | Service health check | None | `{ "status": "ok", "service": "dice-microservice" }` |
-| **GET** | `/api/v1/dice/roll` | Roll a random 1-6 dice | None | `{ "value": 4 }` |
+| **GET** | `/api/v1/dice/roll` | Roll a random 1-6 dice | None | `{ "value": number }` |
 
 ### Data Models (Shared)
-The system uses a shared `GameState` interface defined in `/core/game.types.ts`. 
 
-**GameState Structure:**
+#### GameState
+Defined in `/core/game.types.ts`:
 - `id`: string (Unique identifier)
 - `status`: 'LOBBY' | 'ACTIVE' | 'FINISHED'
 - `players`: string[] (List of player IDs)
 - `pawnPositions`: Record<string, number> (Map of pawns to board tiles)
 - `currentTurn`: 'RED' | 'BLUE' | 'GREEN' | 'YELLOW'
+- `level`: 0 | 1 | 2 | 3 | 4 (Game difficulty level)
+- `moveHistory`: Array<Move> (History of all moves made)
+
+#### Lobby
+- `id`: string (Unique identifier)
+- `code`: string (5-character alphanumeric code, e.g., "A7K9B")
+- `hostId`: string (ID of the lobby host/admin)
+- `players`: Array<{ id: string, name: string }> (List of players in lobby)
+- `level`: 0 | 1 | 2 | 3 | 4 (Game difficulty level)
+- `isStarting`: boolean (Whether the game is starting)
+
+#### Move
+- `playerName`: string
+- `pieceId`: number (0-3)
+- `diceValue`: number (1-6)
+- `fromTile`: number
+- `toTile`: number
+- `timestamp`: Date
 
 ## DB and DB-Schema Setup
 After pulling, run the following from 'backend/' folder:
