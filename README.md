@@ -63,16 +63,78 @@ Adapters implement the ports:
 ```
 ludo-game-isep01/
 │
-├── backend/
-├── core/
-├── dice-service/
-├── docs/
-├── frontend/
-├── keycloak/
-├── mobile/
-├── scripts/
-├── tests/
-└── README.md
+├── backend/                          # Main backend service (Port 3000)
+│   ├── prisma/                       # Database schemas & migrations
+│   │   ├── main/                     # Main DB schema (users, lobbies)
+│   │   └── game/                     # Game DB schema (game states)
+│   ├── src/
+│   │   ├── adapters/                 # External interface implementations
+│   │   │   ├── in/                   # Primary adapters (controllers)
+│   │   │   └── out/                  # Secondary adapters (repositories, publishers)
+│   │   │       ├── dice/             # Dice service HTTP client
+│   │   │       ├── publishers/       # Event publishers
+│   │   │       ├── readiness/        # Readiness checks
+│   │   │       └── repositories/     # Repository implementations
+│   │   ├── application/              # Application business logic
+│   │   │   └── services/             # Domain services (Game, Lobby, Auth, etc.)
+│   │   ├── config/                   # Configuration (env, swagger)
+│   │   ├── controllers/              # REST API controllers
+│   │   ├── middleware/               # Express middleware (auth, error handler)
+│   │   ├── ports/                    # Port interfaces (repositories, publishers)
+│   │   └── types/                    # TypeScript type definitions
+│   └── test/                         # Backend tests
+│
+├── core/                             # Domain core (no external dependencies)
+│   ├── __tests__/                    # Core unit tests
+│   ├── domain/                       # Domain events & payloads
+│   ├── models/                       # Domain models
+│   │   ├── Board.ts                  # Game board logic
+│   │   ├── Figure.ts                 # Game pieces/pawns
+│   │   ├── Game.ts                   # Game aggregate
+│   │   ├── GameEngine.ts             # Game engine orchestrator
+│   │   ├── Player.ts                 # Player entity
+│   │   ├── RuleEngine.ts             # Rule validation
+│   │   └── ...                       # Other domain models
+│   ├── ports/                        # Core port interfaces
+│   └── utils/                        # Utility functions
+│
+├── dice-service/                     # Isolated dice microservice (Port 3005)
+│   ├── src/
+│   │   ├── adapters/
+│   │   │   └── in/
+│   │   │       └── web/              # REST API (controller, router)
+│   │   ├── application/              # Application service layer
+│   │   ├── domain/                   # Domain logic (Dice entity)
+│   │   └── index.ts                  # Service entry point
+│   └── test/                         # Dice service tests
+│
+├── frontend/                         # React web client (Port 5173)
+│   ├── public/
+│   │   └── rules/                    # Game rules translations (JSON)
+│   └── src/
+│       ├── components/               # Reusable UI components
+│       ├── game/                     # Game logic & rules (TypeScript)
+│       ├── pages/                    # Page components
+│       │   ├── LoginPage.tsx         # Login page
+│       │   ├── LobbyPage.tsx         # Lobby management
+│       │   ├── LevelsPage.tsx        # Level selection
+│       │   └── RulesPage.tsx         # Rules display
+│       └── styles/                   # Global styles
+│
+├── mobile/                           # React Native mobile app
+│
+├── keycloak/                         # Keycloak authentication configuration
+│
+├── scripts/                          # Automation scripts
+│   ├── smoke.sh                      # Smoke test automation
+│   └── ...                           # Other helper scripts
+│
+├── tests/                            # End-to-end tests (Codeception)
+│   └── acceptance/                   # E2E test suites
+│
+├── docker-compose.yml                # Main Docker Compose configuration
+├── docker-compose.test.yml           # Test-specific Docker configuration
+└── .gitlab-ci.yml                    # GitLab CI pipeline configuration
 ```
 
 ## Technology Stack
