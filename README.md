@@ -55,7 +55,6 @@ Adapters implement the ports:
 - REST API
 - WebSocket server
 - Frontend
-- Mobile app
 - CLI
 - Keycloak authentication
 
@@ -120,8 +119,6 @@ ludo-game-isep01/
 │       │   ├── LevelsPage.tsx        # Level selection
 │       │   └── RulesPage.tsx         # Rules display
 │       └── styles/                   # Global styles
-│
-├── mobile/                           # React Native mobile app
 │
 ├── keycloak/                         # Keycloak authentication configuration
 │
