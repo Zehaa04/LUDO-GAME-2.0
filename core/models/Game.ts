@@ -78,14 +78,6 @@ export class Game {
       gameRepository,
       () => this.endGame(),
     );
-
-    // --- Write initial state to DB ---
-    // await this.gameRepository.saveInitialState(
-    //   this.gameEngine.getSnapshot(),
-    //   config.gameFormat,
-    //   config.level,
-    //   config.mode,
-    // );
   }
 
   // PUBLIC API — GameService calls these

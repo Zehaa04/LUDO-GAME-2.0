@@ -1,6 +1,6 @@
 import { Server } from "socket.io";
-import { GameState } from "@core/game.types";
-import { IGameRealtimePublisher } from "../../../ports/IGameRealtimePublisher";
+import type { GameState } from "@core/game.types";
+import type { IGameRealtimePublisher } from "../../../ports/IGameRealtimePublisher";
 import { getGameRoom } from "../../in/realtime/configureRealtimeServer";
 
 export class SocketGameRealtimePublisher implements IGameRealtimePublisher {

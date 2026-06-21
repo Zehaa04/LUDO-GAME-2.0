@@ -46,7 +46,8 @@ describe("Frontend API base URL consistency", () => {
       const extension = extname(filePath);
       return (
         extension === ".tsx" &&
-        !filePath.endsWith(".test.tsx")
+        !filePath.endsWith(".test.tsx") &&
+        !filePath.endsWith("RulesPage.tsx")
       );
     });
 

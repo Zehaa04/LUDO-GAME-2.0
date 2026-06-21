@@ -118,7 +118,14 @@ export class GameManagementRepository implements IGameManagementRepository {
   }
 
   private mapPrismaGameToGameState(gameRecord: any, latestSnapshotData?: any): GameState {
-    const players = gameRecord.players.map((pg: any) => pg.player.nickname);
+    const snapshot = latestSnapshotData ?? gameRecord.initialState;
+    const storedPlayers = Array.isArray(snapshot?.players)
+      ? snapshot.players
+          .map((player: any) => typeof player === "string" ? player : player?.name)
+          .filter((name: unknown): name is string => typeof name === "string" && name.length > 0)
+      : [];
+    const relationPlayers = gameRecord.players.map((pg: any) => pg.player.nickname);
+    const players = storedPlayers.length > 0 ? storedPlayers : relationPlayers;
 
     let domainStatus: "LOBBY" | "ACTIVE" | "FINISHED" = "ACTIVE";
     if (gameRecord.gameStatus === GameStatus.Completed) {
@@ -134,11 +141,39 @@ export class GameManagementRepository implements IGameManagementRepository {
 
     return {
       id: gameRecord.id,
-      status: latestSnapshotData?.status ?? domainStatus,
-      players: latestSnapshotData?.players ?? players,
-      pawnPositions: latestSnapshotData?.pawnPositions ?? gameRecord.initialState ?? {},
-      currentTurn: latestSnapshotData?.currentTurn ?? "RED",
-      level: latestSnapshotData?.level ?? cleanLevel
+      status: snapshot?.status ?? (snapshot?.isGameOver ? "FINISHED" : domainStatus),
+      players,
+      pawnPositions: snapshot?.pawnPositions ?? this.mapSnapshotPawnPositions(snapshot),
+      currentTurn: snapshot?.currentTurn ?? snapshot?.currentPlayerName ?? "RED",
+      level: [0, 1, 2, 3, 4].includes(snapshot?.level) ? snapshot.level : cleanLevel
     };
+  }
+
+  private mapSnapshotPawnPositions(snapshot?: any): Record<string, number> {
+    const pawnPositions: Record<string, number> = {};
+
+    if (!Array.isArray(snapshot?.players)) {
+      return this.isPawnPositionsRecord(snapshot) ? snapshot : pawnPositions;
+    }
+
+    for (const player of snapshot.players) {
+      if (typeof player === "string" || !Array.isArray(player?.figures)) {
+        continue;
+      }
+
+      for (const figure of player.figures) {
+        const position = Number(String(figure.currentTileId ?? "").split("_").pop());
+        pawnPositions[`${player.name}-${figure.id}`] = Number.isFinite(position) ? position : 0;
+      }
+    }
+
+    return pawnPositions;
+  }
+
+  private isPawnPositionsRecord(value: unknown): value is Record<string, number> {
+    return Boolean(value)
+      && typeof value === "object"
+      && !Array.isArray(value)
+      && Object.values(value as Record<string, unknown>).every((position) => typeof position === "number");
   }
 }
