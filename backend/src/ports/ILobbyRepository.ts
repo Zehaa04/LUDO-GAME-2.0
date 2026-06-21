@@ -4,7 +4,7 @@ import { LobbyState } from "../application/services/LobbyService";
 export type LobbyStatus = "WAITING" | "STARTED" | "CANCELLED";
 
 export interface IPlayerRepository {
-  findOrCreateByNickname(nickname: string): Promise<{ id: string; nickname: string }>;
+  findOrCreateByNickname(nickname: string, tx?: any): Promise<{ id: string; nickname: string }>;
 }
 
 export interface ILobbyRepository {

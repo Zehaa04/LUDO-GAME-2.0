@@ -5,8 +5,9 @@ import { IPlayerRepository } from "../../../ports/ILobbyRepository";
 export class PlayerRepository implements IPlayerRepository {
   constructor(private readonly prisma: MainPrismaClient) {}
 
-  async findOrCreateByNickname(nickname: string): Promise<{ id: string; nickname: string }> {
-    const player = await (this.prisma as any).player.upsert({
+  async findOrCreateByNickname(nickname: string, tx?: any): Promise<{ id: string; nickname: string }> {
+    const dbClient = tx || this.prisma;
+    const player = await (dbClient as any).player.upsert({
       where: { nickname },
       create: {
         id: randomUUID(),

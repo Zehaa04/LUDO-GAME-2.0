@@ -13,10 +13,8 @@ export class LobbyRepository implements ILobbyRepository {
   async createLobby(hostName: string, level: number, tx?: any): Promise<LobbyState> {
     const lobbyId = randomUUID();
     const lobbyCode = generateLobbyCode();
-
-    const player = await this.playerRepository.findOrCreateByNickname(hostName);
-
     const dbClient = tx || this.prisma;
+    const player = await this.playerRepository.findOrCreateByNickname(hostName, dbClient);
 
     const created = await (dbClient as any).lobby.create({
       data: {

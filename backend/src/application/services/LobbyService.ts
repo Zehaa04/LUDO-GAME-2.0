@@ -59,7 +59,7 @@ export class LobbyService {
         throw new Error("Player already in lobby");
       }
 
-      const player = await this.playerRepository.findOrCreateByNickname(playerName);
+      const player = await this.playerRepository.findOrCreateByNickname(playerName, tx);
 
       await this.lobbyRepository.addPlayerToLobby(lobby.id, player.id, tx);
 

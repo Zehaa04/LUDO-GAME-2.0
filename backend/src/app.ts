@@ -18,7 +18,7 @@ import { swaggerSpec } from "./config/swagger";
 
 interface AppDependencies {
   gameService: GameService;
-  lobbyService: LobbyService;
+  lobbyService?: LobbyService;
   readinessService?: ReadinessService;
   realtimePublisher?: IGameRealtimePublisher;
   corsOrigins?: string[];
@@ -75,9 +75,13 @@ export function createApp({
 
   // ── Controllers ───────────────────────────────────────────────────────────
   const gamesCtrl = new GamesController(gameService, realtimePublisher);
-  const lobbyCtrl = new LobbyController(lobbyService);
+  const lobbyCtrl = lobbyService ? new LobbyController(lobbyService) : undefined;
 
   // app.use("/api", checkJwt); for now it's commented for development so we can test everything without authentication
+
+  app.get("/protected", checkJwt, (req: Request, res: Response) => {
+    res.json({ message: "Protected route accessed", auth: (req as any).auth ?? null });
+  });
 
   // Games
   app.get("/api/games", asyncHandler(gamesCtrl.getAllGames.bind(gamesCtrl)));
@@ -90,12 +94,14 @@ export function createApp({
   app.get("/api/games/:id/text-state", asyncHandler(gamesCtrl.getTextState.bind(gamesCtrl)));
 
   // Lobby
-  app.post("/api/lobby", asyncHandler(lobbyCtrl.createLobby.bind(lobbyCtrl)));
-  app.get("/api/lobby/:code", asyncHandler(lobbyCtrl.getLobbyByCode.bind(lobbyCtrl)));
-  app.post("/api/lobby/:code/join", asyncHandler(lobbyCtrl.joinLobby.bind(lobbyCtrl)));
-  app.delete("/api/lobby/:id/player/:playerId", asyncHandler(lobbyCtrl.kickPlayer.bind(lobbyCtrl)));
-  app.post("/api/lobby/:id/start", asyncHandler(lobbyCtrl.startLobby.bind(lobbyCtrl)));
-  app.delete("/api/lobby/:id", asyncHandler(lobbyCtrl.deleteLobby.bind(lobbyCtrl)));
+  if (lobbyCtrl) {
+    app.post("/api/lobby", asyncHandler(lobbyCtrl.createLobby.bind(lobbyCtrl)));
+    app.get("/api/lobby/:code", asyncHandler(lobbyCtrl.getLobbyByCode.bind(lobbyCtrl)));
+    app.post("/api/lobby/:code/join", asyncHandler(lobbyCtrl.joinLobby.bind(lobbyCtrl)));
+    app.delete("/api/lobby/:id/player/:playerId", asyncHandler(lobbyCtrl.kickPlayer.bind(lobbyCtrl)));
+    app.post("/api/lobby/:id/start", asyncHandler(lobbyCtrl.startLobby.bind(lobbyCtrl)));
+    app.delete("/api/lobby/:id", asyncHandler(lobbyCtrl.deleteLobby.bind(lobbyCtrl)));
+  }
 
   // ── Swagger UI ────────────────────────────────────────────────────────────
   // Dynamic import so the app still boots if swagger-ui-express is not installed
