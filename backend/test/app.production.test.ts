@@ -47,14 +47,35 @@ const eventPublisher: IEventPublisher = {
   publish: async () => undefined,
 };
 
+const buildMainDb = () => ({
+  game: {
+    create: jest.fn().mockResolvedValue(undefined),
+    update: jest.fn().mockResolvedValue(undefined),
+    findMany: jest.fn().mockResolvedValue([]),
+    findUnique: jest.fn().mockResolvedValue(null),
+  },
+  playerGame: {
+    updateMany: jest.fn().mockResolvedValue(undefined),
+  },
+});
+
+const buildGameDb = () => ({
+  gameState: {
+    create: jest.fn().mockResolvedValue(undefined),
+    aggregate: jest.fn().mockResolvedValue({ _max: { serialNo: 1 } }),
+    findFirst: jest.fn().mockResolvedValue(null),
+    findMany: jest.fn().mockResolvedValue([]),
+  },
+});
+
 const buildApp = (readinessService?: ReadinessService, isProduction = false) => {
   const repository = new InMemoryGameManagementRepository();
-  const gameService = new GameService(repository, eventRepository, eventPublisher);
+  const gameService = new GameService(repository, eventRepository, eventPublisher, buildMainDb() as any, buildGameDb() as any);
   return createApp({ gameService, readinessService, isProduction });
 };
 
 const buildAppWithRepository = (repository: IGameManagementRepository, isProduction = false) => {
-  const gameService = new GameService(repository, eventRepository, eventPublisher);
+  const gameService = new GameService(repository, eventRepository, eventPublisher, buildMainDb() as any, buildGameDb() as any);
   return createApp({ gameService, isProduction });
 };
 
@@ -69,7 +90,7 @@ describe("production app behavior", () => {
 
   it("publishes created games to the realtime publisher", async () => {
     const repository = new InMemoryGameManagementRepository();
-    const gameService = new GameService(repository, eventRepository, eventPublisher);
+    const gameService = new GameService(repository, eventRepository, eventPublisher, buildMainDb() as any, buildGameDb() as any);
     const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
       gameCreated: jest.fn(),
       gameUpdated: jest.fn(),
@@ -100,7 +121,7 @@ describe("production app behavior", () => {
 
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: "create failed" });
-    expect(gameService.createGame).toHaveBeenCalledWith(2);
+    expect(gameService.createGame).toHaveBeenCalledWith(["Player 1", "Player 2"], 2);
     expect(realtimePublisher.gameCreated).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });

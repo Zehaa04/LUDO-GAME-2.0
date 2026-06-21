@@ -1,0 +1,340 @@
+﻿.rules-page {
+  min-height: 100vh;
+  position: relative;
+  overflow-x: hidden;
+  padding: 54px 34px 80px;
+  box-sizing: border-box;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(59, 130, 246, 0.38), transparent 26%),
+    radial-gradient(circle at 82% 16%, rgba(168, 85, 247, 0.32), transparent 28%),
+    radial-gradient(circle at 58% 95%, rgba(34, 197, 94, 0.12), transparent 30%),
+    linear-gradient(135deg, #020617 0%, #07122d 48%, #08051f 100%);
+  color: #f8fafc;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.rules-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: radial-gradient(circle at center, black, transparent 76%);
+}
+
+.rules-page::after {
+  content: "🎲";
+  position: fixed;
+  right: 7%;
+  bottom: 5%;
+  font-size: 220px;
+  opacity: 0.045;
+  filter: blur(1px);
+  transform: rotate(-14deg);
+  pointer-events: none;
+}
+
+.rules-header {
+  width: min(100%, 1180px);
+  margin: 0 auto 34px;
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 28px;
+  padding: 34px;
+  border-radius: 38px;
+  background:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.86), rgba(30, 41, 59, 0.42)),
+    rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 30px 90px rgba(2, 6, 23, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px);
+}
+
+.rules-eyebrow {
+  margin: 0 0 12px;
+  color: #93c5fd;
+  font-size: 13px;
+  font-weight: 950;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+}
+
+.rules-header h1 {
+  max-width: 850px;
+  margin: 0;
+  font-size: clamp(54px, 7.4vw, 104px);
+  line-height: 0.88;
+  font-weight: 1000;
+  letter-spacing: -4px;
+  color: #ffffff;
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.3),
+    0 18px 50px rgba(59, 130, 246, 0.22);
+}
+
+.rules-header p {
+  max-width: 720px;
+  margin: 22px 0 0;
+  color: #cbd5e1;
+  font-size: 18px;
+  line-height: 1.75;
+}
+
+.rules-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.rules-actions select,
+.rules-actions button {
+  min-height: 58px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  padding: 0 22px;
+  color: #f8fafc;
+  font-size: 15px;
+  font-weight: 950;
+  cursor: pointer;
+  box-shadow: 0 18px 45px rgba(2, 6, 23, 0.34);
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.rules-actions select {
+  background: rgba(15, 23, 42, 0.88);
+}
+
+.rules-actions select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.rules-actions button {
+  border: none;
+  background:
+    linear-gradient(135deg, #38bdf8, #6366f1 50%, #a855f7);
+}
+
+.rules-actions select:hover,
+.rules-actions button:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 24px 55px rgba(59, 130, 246, 0.22);
+}
+
+.rules-card {
+  width: min(100%, 1180px);
+  margin: 0 auto;
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 18px;
+}
+
+.rules-card section {
+  position: relative;
+  grid-column: span 6;
+  min-height: 190px;
+  padding: 32px;
+  border-radius: 34px;
+  overflow: hidden;
+  background:
+    linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.58)),
+    rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 24px 70px rgba(2, 6, 23, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(16px);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.rules-card section::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 15% 18%, rgba(96, 165, 250, 0.22), transparent 28%),
+    radial-gradient(circle at 92% 14%, rgba(168, 85, 247, 0.18), transparent 24%);
+  pointer-events: none;
+}
+
+.rules-card section::after {
+  content: "";
+  position: absolute;
+  right: -32px;
+  bottom: -32px;
+  width: 120px;
+  height: 120px;
+  border-radius: 38px;
+  background:
+    linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(168, 85, 247, 0.12));
+  transform: rotate(18deg);
+  pointer-events: none;
+}
+
+.rules-card section:hover {
+  transform: translateY(-7px);
+  border-color: rgba(147, 197, 253, 0.34);
+  box-shadow:
+    0 34px 90px rgba(2, 6, 23, 0.55),
+    0 0 0 1px rgba(59, 130, 246, 0.08);
+}
+
+.rules-card section:first-child {
+  grid-column: 1 / -1;
+  min-height: 170px;
+  background:
+    linear-gradient(135deg, rgba(37, 99, 235, 0.26), rgba(124, 58, 237, 0.18)),
+    rgba(15, 23, 42, 0.88);
+}
+
+.rules-card span,
+.rules-card h2,
+.rules-card p {
+  position: relative;
+  z-index: 1;
+}
+
+.rules-card span {
+  display: inline-flex;
+  width: 54px;
+  height: 54px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  margin-bottom: 22px;
+  background:
+    linear-gradient(135deg, rgba(59, 130, 246, 0.42), rgba(99, 102, 241, 0.22));
+  color: #bfdbfe;
+  font-size: 16px;
+  font-weight: 1000;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 14px 30px rgba(59, 130, 246, 0.2);
+}
+
+.rules-card h2 {
+  margin: 0 0 14px;
+  font-size: 31px;
+  line-height: 1.05;
+  font-weight: 1000;
+  letter-spacing: -0.8px;
+  color: #ffffff;
+}
+
+.rules-card p {
+  max-width: 820px;
+  margin: 0;
+  color: #dbeafe;
+  font-size: 18px;
+  line-height: 1.75;
+}
+
+@media (max-width: 950px) {
+  .rules-header {
+    grid-template-columns: 1fr;
+  }
+
+  .rules-actions {
+    justify-content: flex-start;
+  }
+
+  .rules-card section {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .rules-page {
+    padding: 20px;
+  }
+
+  .rules-header {
+    padding: 24px;
+    border-radius: 28px;
+  }
+
+  .rules-header h1 {
+    font-size: 48px;
+    letter-spacing: -2.2px;
+  }
+
+  .rules-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .rules-actions select,
+  .rules-actions button {
+    width: 100%;
+  }
+
+  .rules-card section {
+    padding: 24px;
+    border-radius: 26px;
+  }
+
+  .rules-card h2 {
+    font-size: 26px;
+  }
+
+  .rules-card p {
+    font-size: 16px;
+  }
+}
+
+/* =========================
+   FIX: LESS HEAVY TYPOGRAPHY
+========================= */
+
+.rules-header h1 {
+  font-size: clamp(48px, 6vw, 88px);
+  font-weight: 760;
+  line-height: 0.95;
+  letter-spacing: -2.6px;
+}
+
+.rules-eyebrow {
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+.rules-header p {
+  font-weight: 400;
+}
+
+.rules-actions select,
+.rules-actions button {
+  font-weight: 750;
+}
+
+.rules-card h2 {
+  font-weight: 760;
+  font-size: 28px;
+  letter-spacing: -0.4px;
+}
+
+.rules-card span {
+  font-weight: 800;
+}
+
+.rules-card p {
+  font-weight: 400;
+}
