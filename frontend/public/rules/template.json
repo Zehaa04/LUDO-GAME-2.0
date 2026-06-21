@@ -1,0 +1,10 @@
+﻿{
+  "title": "Ludo Rules",
+  "objective": "Be the first to get all 4 pieces home.",
+  "setup": "Each player places 4 pieces in their base.",
+  "dice_roll": "Roll 1-6. Must roll 6 to exit base.",
+  "movement": "Pieces move clockwise based on dice value.",
+  "safe_zones": "Star squares are safe from capture.",
+  "capture": "Land on opponent to send them home.",
+  "winning": "First to get all pieces home wins."
+}
