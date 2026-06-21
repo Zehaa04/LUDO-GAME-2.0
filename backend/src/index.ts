@@ -63,7 +63,10 @@ const app = createApp({
 
 // ── HTTP + Socket.IO ──────────────────────────────────────────────────────────
 const httpServer = createServer(app);
-const realtimeServer = configureRealtimeServer(httpServer, { corsOrigins: config.corsOrigins });
+const realtimeServer = configureRealtimeServer(httpServer, {
+  corsOrigins: config.corsOrigins,
+  gameStateReader: gameService,
+});
 realtimePublisher.bind(realtimeServer);
 
 const server = httpServer.listen(config.port, () => {
