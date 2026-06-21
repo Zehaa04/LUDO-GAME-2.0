@@ -37,8 +37,8 @@ export class LobbyService {
     private readonly gameService: GameService,
   ) {}
 
-  async createLobby(hostName: string, level: number = 0): Promise<LobbyState> {
-    return this.lobbyRepository.createLobby(hostName, level, this.prisma);
+  async createLobby(hostName: string, level: number = 0, hostPlayerId?: string): Promise<LobbyState> {
+    return this.lobbyRepository.createLobby(hostName, level, this.prisma, hostPlayerId || undefined);
   }
 
   async getLobbyByCode(code: string): Promise<LobbyState | null> {
@@ -49,7 +49,7 @@ export class LobbyService {
     return this.lobbyRepository.getLobbyById(id);
   }
 
-  async joinLobby(code: string, playerName: string): Promise<LobbyState> {
+  async joinLobby(code: string, playerName: string, playerId?: string): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const lobby = await this.lobbyRepository.getLobbyByCode(code, tx);
       if (!lobby) throw new Error("Lobby not found");
@@ -59,7 +59,15 @@ export class LobbyService {
         throw new Error("Player already in lobby");
       }
 
-      const player = await this.playerRepository.findOrCreateByNickname(playerName, tx);
+      let player;
+      if (playerId) {
+        player = await this.playerRepository.findById(playerId, tx);
+        if (!player) {
+          throw new Error("Player not found");
+        }
+      } else {
+        player = await this.playerRepository.findOrCreateByNickname(playerName, tx);
+      }
 
       await this.lobbyRepository.addPlayerToLobby(lobby.id, player.id, tx);
 

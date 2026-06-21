@@ -10,11 +10,18 @@ export class LobbyRepository implements ILobbyRepository {
     private readonly playerRepository: IPlayerRepository,
   ) {}
 
-  async createLobby(hostName: string, level: number, tx?: any): Promise<LobbyState> {
+  async createLobby(hostName: string, level: number, tx?: any, hostPlayerId?: string): Promise<LobbyState> {
     const lobbyId = randomUUID();
     const lobbyCode = generateLobbyCode();
     const dbClient = tx || this.prisma;
-    const player = await this.playerRepository.findOrCreateByNickname(hostName, dbClient);
+    
+    const player = hostPlayerId
+      ? await this.playerRepository.findById(hostPlayerId, dbClient)
+      : await this.playerRepository.findOrCreateByNickname(hostName, dbClient);
+
+    if (!player) {
+      throw new Error("Player not found");
+    }
 
     const created = await (dbClient as any).lobby.create({
       data: {

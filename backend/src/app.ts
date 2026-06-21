@@ -4,7 +4,7 @@ try {
   require("dotenv/config");
 } catch {}
 
-import { checkJwt } from "./middleware/auth";
+import { checkJwt, requireAuth } from "./middleware/auth";
 import { createErrorHandler } from "./middleware/errorHandler";
 import { GameService } from "./application/services/GameService";
 import { LobbyService } from "./application/services/LobbyService";
@@ -77,10 +77,13 @@ export function createApp({
   const gamesCtrl = new GamesController(gameService, realtimePublisher);
   const lobbyCtrl = lobbyService ? new LobbyController(lobbyService) : undefined;
 
-  // app.use("/api", checkJwt); for now it's commented for development so we can test everything without authentication
+  app.use("/api", checkJwt);
 
-  app.get("/protected", checkJwt, (req: Request, res: Response) => {
-    res.json({ message: "Protected route accessed", auth: (req as any).auth ?? null });
+  app.get("/protected", requireAuth, (req: Request, res: Response) => {
+    res.json({ 
+      message: "Authenticated user", 
+      auth: (req as any).auth ?? null 
+    });
   });
 
   // Games

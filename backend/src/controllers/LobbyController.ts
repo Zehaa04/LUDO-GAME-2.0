@@ -7,10 +7,12 @@ import { LobbyService } from "../application/services/LobbyService";
 const createLobbySchema = z.object({
   hostName: z.string().min(1).max(50),
   level: z.number().int().min(0).max(4).optional().default(0),
+  playerId: z.string().optional(),
 });
 
 const joinLobbySchema = z.object({
   playerName: z.string().min(1).max(50),
+  playerId: z.string().optional(),
 });
 
 const kickPlayerSchema = z.object({
@@ -46,9 +48,13 @@ export class LobbyController {
       return;
     }
 
+    const auth = (req as any).auth;
+    const playerId = auth?.sub || parsed.data.playerId;
+    
     const lobby = await this.lobbyService.createLobby(
       parsed.data.hostName,
       parsed.data.level,
+      playerId,
     );
     res.status(201).json(lobby);
   }
@@ -78,10 +84,14 @@ export class LobbyController {
       return;
     }
 
+    const auth = (req as any).auth;
+    const playerId = auth?.sub;
+
     try {
       const lobby = await this.lobbyService.joinLobby(
         req.params.code,
         parsed.data.playerName,
+        playerId,
       );
       res.json(lobby);
     } catch (err: any) {

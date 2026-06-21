@@ -18,4 +18,14 @@ export class PlayerRepository implements IPlayerRepository {
 
     return { id: player.id, nickname: player.nickname };
   }
+
+  async findById(id: string, tx?: any): Promise<{ id: string; nickname: string } | null> {
+    const dbClient = tx || this.prisma;
+    const player = await (dbClient as any).player.findUnique({
+      where: { id },
+    });
+
+    if (!player) return null;
+    return { id: player.id, nickname: player.nickname };
+  }
 }
