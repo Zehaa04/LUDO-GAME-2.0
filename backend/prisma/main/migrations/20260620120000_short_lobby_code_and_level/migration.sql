@@ -1,0 +1,5 @@
+ALTER TABLE "lobby" ADD COLUMN "level" INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE "lobby"
+ALTER COLUMN "lobby_code" TYPE VARCHAR(5)
+USING LEFT("lobby_code"::text, 5);

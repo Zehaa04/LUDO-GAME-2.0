@@ -95,13 +95,41 @@ const testEventPublisher: IEventPublisher = {
   publish: async () => undefined,
 };
 
+const buildMainDb = () => ({
+  game: {
+    create: jest.fn().mockResolvedValue(undefined),
+    update: jest.fn().mockResolvedValue(undefined),
+    findMany: jest.fn().mockResolvedValue([]),
+    findUnique: jest.fn().mockResolvedValue(null),
+  },
+  playerGame: {
+    updateMany: jest.fn().mockResolvedValue(undefined),
+  },
+});
+
+const buildGameDb = () => ({
+  gameState: {
+    create: jest.fn().mockResolvedValue(undefined),
+    aggregate: jest.fn().mockResolvedValue({ _max: { serialNo: 1 } }),
+    findFirst: jest.fn().mockResolvedValue(null),
+    findMany: jest.fn().mockResolvedValue([]),
+  },
+});
+
 describe("Backend smoke / contract tests", () => {
-  const app = createApp({
-    gameService: new GameService(testRepository, testEventRepository, testEventPublisher)
-  });
+  let app: ReturnType<typeof createApp>;
 
   beforeEach(() => {
     mockGames.clear();
+    app = createApp({
+      gameService: new GameService(
+        testRepository,
+        testEventRepository,
+        testEventPublisher,
+        buildMainDb() as any,
+        buildGameDb() as any,
+      )
+    });
   });
 
   it("GET /health returns ok status", async () => {

@@ -4,9 +4,12 @@ import { loadConfig } from "./config/env";
 import { configureRealtimeServer } from "./adapters/in/realtime/configureRealtimeServer";
 import { GameManagementRepository } from "./adapters/out/repositories/GameManagementRepository";
 import { GameEventRepository } from "./adapters/out/repositories/GameEventRepository";
+import { LobbyRepository } from "./adapters/out/repositories/LobbyRepository";
+import { PlayerRepository } from "./adapters/out/repositories/PlayerRepository";
 import { ConsoleEventPublisher } from "./adapters/out/publishers/ConsoleEventPublisher";
 import { SocketGameRealtimePublisher } from "./adapters/out/realtime/SocketGameRealtimePublisher";
 import { GameService } from "./application/services/GameService";
+import { LobbyService } from "./application/services/LobbyService";
 import { ReadinessService } from "./application/services/ReadinessService";
 import { PrismaReadinessCheck } from "./adapters/out/readiness/PrismaReadinessCheck";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
@@ -14,35 +17,64 @@ import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
 
 const config = loadConfig();
 
+// ── Infrastructure ────────────────────────────────────────────────────────────
 const mainDb = new MainPrismaClient({ datasources: { db: { url: config.databaseUrl } } });
 const gameDb = new GamePrismaClient({ datasources: { db: { url: config.gameDatabaseUrl } } });
 
+// ── Adapters (out) ────────────────────────────────────────────────────────────
 const gameRepository = new GameManagementRepository(mainDb, gameDb);
 const eventRepository = new GameEventRepository(gameDb);
 const eventPublisher = new ConsoleEventPublisher();
 const realtimePublisher = new SocketGameRealtimePublisher();
+const playerRepository = new PlayerRepository(mainDb);
+const lobbyRepository = new LobbyRepository(mainDb, playerRepository);
+
 const readinessService = new ReadinessService([
   new PrismaReadinessCheck("db-main", mainDb),
   new PrismaReadinessCheck("db-game", gameDb),
 ]);
-const gameService = new GameService(gameRepository, eventRepository, eventPublisher);
 
+// ── Application services ─────────────────────────────────────────────────────
+const gameService = new GameService(
+  gameRepository,
+  eventRepository,
+  eventPublisher,
+  mainDb,
+  gameDb,
+);
+
+const lobbyService = new LobbyService(
+  lobbyRepository,
+  playerRepository,
+  gameRepository,
+  mainDb,
+  gameService,
+);
+
+// ── Express app ───────────────────────────────────────────────────────────────
 const app = createApp({
   gameService,
+  lobbyService,
   readinessService,
   realtimePublisher,
   corsOrigins: config.corsOrigins,
   isProduction: config.isProduction,
 });
 
+// ── HTTP + Socket.IO ──────────────────────────────────────────────────────────
 const httpServer = createServer(app);
 const realtimeServer = configureRealtimeServer(httpServer, { corsOrigins: config.corsOrigins });
 realtimePublisher.bind(realtimeServer);
 
 const server = httpServer.listen(config.port, () => {
   console.log(`Backend listening on :${config.port}`);
+  if (!config.isProduction) {
+    console.log(`Swagger UI  → http://localhost:${config.port}/api-docs`);
+    console.log(`Health      → http://localhost:${config.port}/health`);
+  }
 });
 
+// ── Graceful shutdown ─────────────────────────────────────────────────────────
 const shutdown = (signal: string) => {
   console.log(`Received ${signal}, shutting down`);
 
@@ -53,7 +85,6 @@ const shutdown = (signal: string) => {
 
   server.close(async (error) => {
     clearTimeout(timeout);
-
     try {
       await new Promise<void>((resolve) => realtimeServer.close(() => resolve()));
       await Promise.all([mainDb.$disconnect(), gameDb.$disconnect()]);
