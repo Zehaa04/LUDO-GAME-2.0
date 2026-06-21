@@ -69,10 +69,13 @@ ludo-game-isep01/
 │   ├── src/
 │   │   ├── adapters/                 # External interface implementations
 │   │   │   ├── in/                   # Primary adapters (controllers)
+│   │   │   │   ├── rest/             # REST controllers
+│   │   │   │   └── realtime/         # WebSocket server configuration
 │   │   │   └── out/                  # Secondary adapters (repositories, publishers)
 │   │   │       ├── dice/             # Dice service HTTP client
 │   │   │       ├── publishers/       # Event publishers
 │   │   │       ├── readiness/        # Readiness checks
+│   │   │       ├── realtime/         # Real-time event publishers (Socket.IO)
 │   │   │       └── repositories/     # Repository implementations
 │   │   ├── application/              # Application business logic
 │   │   │   └── services/             # Domain services (Game, Lobby, Auth, etc.)
@@ -325,6 +328,64 @@ The isolated Dice utility is exposed independently as an internal microservice. 
 |--------|----------|-------------|--------------|----------|
 | **GET** | `/health` | Service health check | None | `{ "status": "ok", "service": "dice-microservice" }` |
 | **GET** | `/api/v1/dice/roll` | Roll a random 1-6 dice | None | `{ "value": number }` |
+
+---
+
+## Real-time API (WebSocket)
+
+The backend provides real-time updates via **Socket.IO** for game state synchronization and lobby events.
+
+### Connection
+
+**URL:** `ws://localhost:3000` (same as HTTP server)  
+**Client Library:** `socket.io-client`
+
+```bash
+npm install socket.io-client
+```
+---
+
+### Game Events
+
+| Event | Direction | Payload | Description |
+|-------|-----------|---------|-------------|
+| `game:join` | Client → Server | `{ gameId, playerName }` | Join a game room |
+| `game:joined` | Server → Client | `{ ok, gameId, game? }` | Successfully joined game |
+| `game:leave` | Client → Server | `{ gameId }` | Leave a game room |
+| `game:left` | Server → Client | `{ gameId, socketId }` | Player left notification |
+| `game:state:get` | Client → Server | `{ gameId }` | Request current game state |
+| `game:state` | Server → Client | `{ ok, gameId, game }` | Game state response |
+| `game:updated` | Server → Client | `GameState` | Real-time game state update |
+| `game:event` | Server → Client | `{ type, gameId, playerName, sentAt }` | Game event notification |
+| `game:error` | Server → Client | `{ code, message, gameId }` | Game error occurred |
+
+**Event Types:** `PLAYER_JOINED`, `PLAYER_LEFT`, `PLAYER_DISCONNECTED`
+
+---
+
+### Lobby Events
+
+| Event | Direction | Payload | Description |
+|-------|-----------|---------|-------------|
+| `lobby:join` | Client → Server | `{ lobbyId, playerName }` | Join a lobby room |
+| `lobby:joined` | Server → Client | `{ ok, lobbyId }` | Successfully joined lobby |
+| `lobby:leave` | Client → Server | `{ lobbyId }` | Leave a lobby room |
+| `lobby:left` | Server → Client | `{ ok, lobbyId }` | Left lobby notification |
+| `lobby:event` | Server → Client | `{ type, lobbyId, playerName, sentAt }` | Lobby event notification |
+| `lobby:error` | Server → Client | `{ code, message, lobbyId }` | Lobby error occurred |
+
+---
+
+### Error Codes
+
+| Code | Description | Solution |
+|------|-------------|----------|
+| `INVALID_GAME_ID` | Game ID is missing or empty | Validate gameId before emitting |
+| `GAME_NOT_FOUND` | Game does not exist | Check if game exists via REST API |
+| `GAME_STATE_UNAVAILABLE` | Cannot retrieve game state | Retry or show error message |
+| `INVALID_LOBBY_ID` | Lobby ID is missing or empty | Validate lobbyId before emitting |
+
+---
 
 ### Data Models (Shared)
 
