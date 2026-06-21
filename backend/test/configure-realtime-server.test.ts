@@ -1,5 +1,12 @@
+import type { GameState } from "@core/game.types";
+
+const mockRoomEmitter = {
+  emit: jest.fn(),
+};
+
 const mockServerInstance = {
   on: jest.fn(),
+  to: jest.fn(() => mockRoomEmitter),
 };
 
 const mockSocketIoServerCalls: Array<{ httpServer: unknown; options: unknown }> = [];
@@ -15,7 +22,9 @@ jest.mock("socket.io", () => ({
 
 import { configureRealtimeServer } from "../src/adapters/in/realtime/configureRealtimeServer";
 
-type SocketHandler = (payload: unknown) => void;
+type SocketHandler = (payload: unknown, ack?: unknown) => void;
+
+const flushSocketTasks = () => new Promise((resolve) => setImmediate(resolve));
 
 const buildSocket = () => {
   const handlers = new Map<string, SocketHandler>();
@@ -28,27 +37,50 @@ const buildSocket = () => {
     on: jest.fn((event: string, handler: SocketHandler) => {
       handlers.set(event, handler);
     }),
-    trigger: (event: string, payload: unknown) => {
+    trigger: async (event: string, payload: unknown, ack?: unknown) => {
       const handler = handlers.get(event);
       if (!handler) {
         throw new Error(`No handler registered for ${event}`);
       }
-      handler(payload);
+      handler(payload, ack);
+      await flushSocketTasks();
     },
   };
 };
 
+const connectSocket = (socket: ReturnType<typeof buildSocket>) => {
+  const connectionHandler = mockServerInstance.on.mock.calls[0][1];
+  connectionHandler(socket);
+};
+
 describe("configureRealtimeServer", () => {
+  const game: GameState = {
+    id: "game-42",
+    status: "LOBBY",
+    players: [],
+    pawnPositions: {},
+    currentTurn: "RED",
+    level: 2,
+  };
+
   beforeEach(() => {
     mockServerInstance.on.mockClear();
+    mockServerInstance.to.mockClear();
+    mockServerInstance.to.mockImplementation(() => mockRoomEmitter);
+    mockRoomEmitter.emit.mockClear();
     mockSocketIoServerCalls.length = 0;
   });
 
-  it("emits connection:ready and joins/leaves the expected game room for valid ids", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("configures cors and emits connection:ready", () => {
     const httpServer = {} as any;
     const socket = buildSocket();
 
     configureRealtimeServer(httpServer, { corsOrigins: ["http://localhost:5173"] });
+    connectSocket(socket);
 
     expect(mockSocketIoServerCalls).toEqual([
       {
@@ -57,34 +89,305 @@ describe("configureRealtimeServer", () => {
       },
     ]);
     expect(mockServerInstance.on).toHaveBeenCalledWith("connection", expect.any(Function));
-
-    const connectionHandler = mockServerInstance.on.mock.calls[0][1];
-    connectionHandler(socket);
-
     expect(socket.emit).toHaveBeenCalledWith("connection:ready", { socketId: "socket-123" });
+  });
 
-    socket.trigger("game:join", "game-42");
-    socket.trigger("game:leave", "game-42");
+  it("joins and leaves the expected game room for valid string and object payloads", async () => {
+    const socket = buildSocket();
+    const joinAck = jest.fn();
+    const leaveAck = jest.fn();
+
+    configureRealtimeServer({} as any);
+    connectSocket(socket);
+
+    await socket.trigger("game:join", { gameId: "game-42", playerName: "Emrah" }, joinAck);
+    await socket.trigger("game:leave", { gameId: " game-42 " }, leaveAck);
 
     expect(socket.join).toHaveBeenCalledWith("game:game-42");
     expect(socket.leave).toHaveBeenCalledWith("game:game-42");
+    expect(socket.emit).toHaveBeenCalledWith("game:joined", { ok: true, gameId: "game-42" });
+    expect(socket.emit).toHaveBeenCalledWith("game:left", {
+      gameId: "game-42",
+      socketId: "socket-123",
+    });
+    expect(mockServerInstance.to).toHaveBeenCalledWith("game:game-42");
+    expect(mockRoomEmitter.emit).toHaveBeenCalledWith("game:event", {
+      type: "PLAYER_JOINED",
+      gameId: "game-42",
+      playerName: "Emrah",
+      sentAt: expect.any(String),
+    });
+    expect(mockRoomEmitter.emit).toHaveBeenCalledWith("game:event", {
+      type: "PLAYER_LEFT",
+      gameId: "game-42",
+      playerName: "Emrah",
+      sentAt: expect.any(String),
+    });
+    expect(joinAck).toHaveBeenCalledWith({ ok: true, gameId: "game-42" });
+    expect(leaveAck).toHaveBeenCalledWith({ ok: true, gameId: "game-42" });
   });
 
-  it("does not join or leave when the game id is invalid", () => {
+  it("emits current game state when joining or requesting state", async () => {
     const socket = buildSocket();
+    const joinAck = jest.fn();
+    const stateAck = jest.fn();
+    const gameStateReader = {
+      getGameById: jest.fn().mockResolvedValue(game),
+    };
+
+    configureRealtimeServer({} as any, { gameStateReader });
+    connectSocket(socket);
+
+    await socket.trigger("game:join", { gameId: "game-42" }, joinAck);
+    await socket.trigger("game:state:get", "game-42", stateAck);
+
+    expect(gameStateReader.getGameById).toHaveBeenCalledTimes(2);
+    expect(gameStateReader.getGameById).toHaveBeenCalledWith("game-42");
+    expect(socket.join).toHaveBeenCalledWith("game:game-42");
+    expect(socket.emit).toHaveBeenCalledWith("game:joined", {
+      ok: true,
+      gameId: "game-42",
+      game,
+    });
+    const stateEvents = socket.emit.mock.calls.filter(([event]) => event === "game:state");
+    expect(stateEvents).toEqual([
+      ["game:state", { ok: true, gameId: "game-42", game }],
+      ["game:state", { ok: true, gameId: "game-42", game }],
+    ]);
+    expect(joinAck).toHaveBeenCalledWith({ ok: true, gameId: "game-42", game });
+    expect(stateAck).toHaveBeenCalledWith({ ok: true, gameId: "game-42", game });
+  });
+
+  it("does not join a room when the game id is invalid", async () => {
+    const socket = buildSocket();
+    const ack = jest.fn();
 
     configureRealtimeServer({} as any);
-    const connectionHandler = mockServerInstance.on.mock.calls[0][1];
-    connectionHandler(socket);
+    connectSocket(socket);
 
-    socket.trigger("game:join", "");
-    socket.trigger("game:join", "   ");
-    socket.trigger("game:join", null);
-    socket.trigger("game:leave", "");
-    socket.trigger("game:leave", "   ");
-    socket.trigger("game:leave", 42);
+    await socket.trigger("game:join", "", ack);
+    await socket.trigger("game:leave", { gameId: "   " }, ack);
+    await socket.trigger("game:state:get", null, ack);
 
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.emit).toHaveBeenCalledWith("game:error", {
+      code: "INVALID_GAME_ID",
+      message: "A valid gameId is required",
+    });
+    expect(ack).toHaveBeenCalledWith({
+      ok: false,
+      error: {
+        code: "INVALID_GAME_ID",
+        message: "A valid gameId is required",
+      },
+    });
+  });
+
+  it("does not join a room when a configured game reader cannot find the game", async () => {
+    const socket = buildSocket();
+    const ack = jest.fn();
+    const gameStateReader = {
+      getGameById: jest.fn().mockResolvedValue(null),
+    };
+
+    configureRealtimeServer({} as any, { gameStateReader });
+    connectSocket(socket);
+
+    await socket.trigger("game:join", "missing-game", ack);
+
+    expect(socket.join).not.toHaveBeenCalled();
+    expect(socket.emit).toHaveBeenCalledWith("game:error", {
+      code: "GAME_NOT_FOUND",
+      message: "Game not found",
+      gameId: "missing-game",
+    });
+    expect(ack).toHaveBeenCalledWith({
+      ok: false,
+      error: {
+        code: "GAME_NOT_FOUND",
+        message: "Game not found",
+        gameId: "missing-game",
+      },
+    });
+  });
+
+  it("joins and leaves lobby rooms and broadcasts lobby events", async () => {
+    const socket = buildSocket();
+    const joinAck = jest.fn();
+    const leaveAck = jest.fn();
+
+    configureRealtimeServer({} as any);
+    connectSocket(socket);
+
+    await socket.trigger("lobby:join", { lobbyId: " lobby-7 ", playerName: "Emrah" }, joinAck);
+    await socket.trigger("lobby:leave", { lobbyId: "lobby-7" }, leaveAck);
+
+    expect(socket.join).toHaveBeenCalledWith("lobby:lobby-7");
+    expect(socket.leave).toHaveBeenCalledWith("lobby:lobby-7");
+    expect(socket.emit).toHaveBeenCalledWith("lobby:joined", { ok: true, lobbyId: "lobby-7" });
+    expect(socket.emit).toHaveBeenCalledWith("lobby:left", { ok: true, lobbyId: "lobby-7" });
+    expect(mockServerInstance.to).toHaveBeenCalledWith("lobby:lobby-7");
+    expect(mockRoomEmitter.emit).toHaveBeenCalledWith("lobby:event", {
+      type: "PLAYER_JOINED",
+      lobbyId: "lobby-7",
+      playerName: "Emrah",
+      sentAt: expect.any(String),
+    });
+    expect(mockRoomEmitter.emit).toHaveBeenCalledWith("lobby:event", {
+      type: "PLAYER_LEFT",
+      lobbyId: "lobby-7",
+      playerName: "Emrah",
+      sentAt: expect.any(String),
+    });
+    expect(joinAck).toHaveBeenCalledWith({ ok: true, lobbyId: "lobby-7" });
+    expect(leaveAck).toHaveBeenCalledWith({ ok: true, lobbyId: "lobby-7" });
+  });
+
+  it("broadcasts disconnect events for joined game and lobby rooms", async () => {
+    const socket = buildSocket();
+
+    configureRealtimeServer({} as any);
+    connectSocket(socket);
+
+    await socket.trigger("game:join", { gameId: "game-42", playerName: "Emrah" });
+    await socket.trigger("lobby:join", { lobbyId: "lobby-7", playerName: "Emrah" });
+    mockRoomEmitter.emit.mockClear();
+
+    await socket.trigger("disconnect", undefined);
+
+    expect(mockRoomEmitter.emit).toHaveBeenCalledWith("game:event", {
+      type: "PLAYER_DISCONNECTED",
+      gameId: "game-42",
+      playerName: "Emrah",
+      sentAt: expect.any(String),
+    });
+    expect(mockRoomEmitter.emit).toHaveBeenCalledWith("lobby:event", {
+      type: "PLAYER_DISCONNECTED",
+      lobbyId: "lobby-7",
+      playerName: "Emrah",
+      sentAt: expect.any(String),
+    });
+  });
+
+  it("does not join a lobby room when the lobby id is invalid", async () => {
+    const socket = buildSocket();
+    const ack = jest.fn();
+
+    configureRealtimeServer({} as any);
+    connectSocket(socket);
+
+    await socket.trigger("lobby:join", { lobbyId: " " }, ack);
+
+    expect(socket.join).not.toHaveBeenCalled();
+    expect(socket.emit).toHaveBeenCalledWith("lobby:error", {
+      code: "INVALID_LOBBY_ID",
+      message: "A valid lobbyId is required",
+    });
+    expect(ack).toHaveBeenCalledWith({
+      ok: false,
+      error: {
+        code: "INVALID_LOBBY_ID",
+        message: "A valid lobbyId is required",
+      },
+    });
+  });
+
+  it("broadcasts sanitized chat messages to the lobby room", async () => {
+    const socket = buildSocket();
+    const ack = jest.fn();
+    jest.spyOn(Date, "now").mockReturnValue(1700000000000);
+
+    configureRealtimeServer({} as any);
+    connectSocket(socket);
+
+    await socket.trigger("lobby:join", { lobbyId: "lobby-7", playerName: "Emrah" });
+    mockRoomEmitter.emit.mockClear();
+
+    await socket.trigger("chat:send", {
+      lobbyId: "lobby-7",
+      playerName: "Emrah",
+      message: "hello fuck",
+    }, ack);
+
+    const expectedMessage = {
+      lobbyId: "lobby-7",
+      playerName: "Emrah",
+      message: "hello ***",
+      sentAt: "2023-11-14T22:13:20.000Z",
+    };
+    expect(mockServerInstance.to).toHaveBeenCalledWith("lobby:lobby-7");
+    expect(mockRoomEmitter.emit).toHaveBeenCalledWith("chat:message", expectedMessage);
+    expect(ack).toHaveBeenCalledWith({
+      ok: true,
+      lobbyId: "lobby-7",
+      message: expectedMessage,
+    });
+  });
+
+  it("rejects chat messages before the socket joins the lobby", async () => {
+    const socket = buildSocket();
+    const ack = jest.fn();
+
+    configureRealtimeServer({} as any);
+    connectSocket(socket);
+
+    await socket.trigger("chat:send", {
+      lobbyId: "lobby-7",
+      playerName: "Emrah",
+      message: "hello",
+    }, ack);
+
+    expect(mockRoomEmitter.emit).not.toHaveBeenCalledWith("chat:message", expect.any(Object));
+    expect(ack).toHaveBeenCalledWith({
+      ok: false,
+      error: {
+        code: "LOBBY_NOT_JOINED",
+        message: "Join the lobby before sending chat messages",
+        lobbyId: "lobby-7",
+      },
+    });
+  });
+
+  it("rejects too long and too frequent chat messages", async () => {
+    const socket = buildSocket();
+    const ack = jest.fn();
+    jest.spyOn(Date, "now").mockReturnValue(1700000000000);
+
+    configureRealtimeServer({} as any);
+    connectSocket(socket);
+
+    await socket.trigger("lobby:join", { lobbyId: "lobby-7", playerName: "Emrah" });
+
+    await socket.trigger("chat:send", {
+      lobbyId: "lobby-7",
+      playerName: "Emrah",
+      message: "x".repeat(201),
+    }, ack);
+
+    expect(socket.emit).toHaveBeenCalledWith("chat:error", {
+      code: "CHAT_MESSAGE_TOO_LONG",
+      message: "Chat messages cannot exceed 200 characters",
+      lobbyId: "lobby-7",
+    });
+
+    ack.mockClear();
+
+    for (let i = 0; i < 4; i += 1) {
+      await socket.trigger("chat:send", {
+        lobbyId: "lobby-7",
+        playerName: "Emrah",
+        message: `message ${i}`,
+      }, ack);
+    }
+
+    expect(ack).toHaveBeenLastCalledWith({
+      ok: false,
+      error: {
+        code: "CHAT_RATE_LIMITED",
+        message: "Zu schnelles Senden",
+        lobbyId: "lobby-7",
+      },
+    });
   });
 });

@@ -70,10 +70,11 @@ model Player {
 
 model Lobby {
   id            String   @id @unique @default(uuid()) @db.Uuid
-  lobbyCode     String   @unique @default(uuid()) @map("lobby_code") @db.Uuid
+  lobbyCode     String   @unique @map("lobby_code") @db.VarChar(5)
   currentGameId String?  @unique @map("current_game_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()
   lobbyMode     Mode     @map("lobby_mode")
+  level         Int      @default(0) @map("level")
 
   currentGame   Game?        @relation("LobbyCurrentGame", fields: [currentGameId], references: [id])
   players       PlayerLobby[]
