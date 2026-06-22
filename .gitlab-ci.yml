@@ -11,6 +11,7 @@ stages:
   - services
   - backend
   - frontend
+  - coverage
   - e2e
 
 default:
@@ -97,6 +98,26 @@ frontend_ui_tests:
   script:
     - npm --prefix frontend ci
     - npm run test:frontend
+
+coverage_reports:
+  stage: coverage
+  image: node:22-alpine
+  services: []
+  before_script: []
+  script:
+    - npm --prefix backend ci
+    - npm --prefix frontend ci
+    - npm --prefix core ci
+    - npm --prefix dice-service ci
+    - npm run test:coverage
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - backend/coverage/
+      - frontend/coverage/
+      - core/coverage/
+      - dice-service/coverage/
 
 e2e_codeception:
   stage: e2e

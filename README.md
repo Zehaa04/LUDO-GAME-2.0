@@ -2,7 +2,7 @@
 
 ## Project Overview
 This project is part of an interdisciplinary software engineering project at Hof University.
-The goal is to develop a multiplayer Ludo game platform that can be used via Web, Mobile App, and CLI.
+The goal is to develop a multiplayer Ludo game platform that can be used via Web and CLI. A mobile client is not currently active in this repository.
 The system will be implemented using Hexagonal Architecture and Microservices.
 
 ## Project Goals
@@ -13,7 +13,7 @@ The system will be implemented using Hexagonal Architecture and Microservices.
 - Different game levels
 - Notifications
 - Web interface
-- Mobile app
+- Mobile app (not currently active)
 - CLI interface
 - Automated tests
 - Documentation
@@ -143,7 +143,7 @@ ludo-game-isep01/
 | Backend | Node.js (TypeScript) |
 | Core | TypeScript |
 | Frontend | React |
-| Mobile | React Native |
+| Mobile | Not currently active (the former React Native module was removed) |
 | CLI | Python |
 | Database | PostgreSQL |
 | Authentication | Keycloak |
@@ -197,7 +197,7 @@ Run the E2E tests:
 ```
 docker compose -f docker-compose.yml -f docker-compose.test.yml run --build --rm codeception
 ```
-Current marker text used by E2E checks: `Ludo Login`.
+Current marker text used by E2E checks: `Welcome back`.
 
 Stop everything:
 ```

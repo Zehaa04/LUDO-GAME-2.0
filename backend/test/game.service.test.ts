@@ -3,6 +3,7 @@ import { GameEventType } from "@core/domain/GameEventType";
 import type { IGameManagementRepository } from "../src/ports/IGameManagementRepository";
 import type { IGameEventRepository } from "../src/ports/IGameEventRepository";
 import type { IEventPublisher } from "../src/ports/IEventPublisher";
+import { DiceAdapter } from "../src/adapters/out/dice/DiceAdapter";
 
 const buildGameRepository = (overrides: Partial<IGameManagementRepository> = {}): IGameManagementRepository => ({
   saveGame: jest.fn().mockResolvedValue(undefined),
@@ -55,7 +56,33 @@ const buildGameService = (
   gameDb: any = buildGameDb(),
 ) => new GameService(gameRepository, eventRepository, eventPublisher, mainDb, gameDb);
 
+const buildLoadedGameService = async () => {
+  const saveEvent = jest.fn().mockResolvedValue(undefined);
+  const gameRepository = buildGameRepository();
+  const eventRepository = buildEventRepository({ saveEvent });
+  const eventPublisher = buildEventPublisher();
+  const mainDb = buildMainDb();
+  const gameDb = buildGameDb();
+  const service = buildGameService(
+    gameRepository,
+    eventRepository,
+    eventPublisher,
+    mainDb,
+    gameDb,
+  );
+  const game = await service.createGame(["Alice", "Bob"], 0);
+
+  saveEvent.mockClear();
+  gameDb.gameState.create.mockClear();
+
+  return { service, game, saveEvent, gameDb };
+};
+
 describe("GameService", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it("createGame returns canonical defaults and persists the created game", async () => {
     const saveEvent = jest.fn().mockResolvedValue(undefined);
     const publish = jest.fn().mockResolvedValue(undefined);
@@ -277,5 +304,219 @@ describe("GameService", () => {
     expect(saveEvent).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publish.mock.calls[0][0]).toBe(saveEvent.mock.calls[0][0]);
+  });
+
+  it("rollDice returns the deterministic roll and saves a DICE_ROLLED event", async () => {
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(6);
+    const { service, game, saveEvent } = await buildLoadedGameService();
+
+    const result = await service.rollDice(game.id, "Alice");
+
+    expect(result.diceValue).toBe(6);
+    expect(result.gameState).toMatchObject({
+      id: game.id,
+      status: "ACTIVE",
+      currentTurn: "Alice",
+      level: 0,
+    });
+    expect(saveEvent).toHaveBeenCalledTimes(1);
+    expect(saveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gameId: game.id,
+        type: GameEventType.DICE_ROLLED,
+        payload: {
+          playerId: "Alice",
+          diceValue: 6,
+        },
+      }),
+    );
+  });
+
+  it("movePiece saves a PIECE_MOVED event for a valid move", async () => {
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(6);
+    const { service, game, saveEvent } = await buildLoadedGameService();
+    await service.rollDice(game.id, "Alice");
+    saveEvent.mockClear();
+
+    const result = await service.movePiece(game.id, {
+      playerName: "Alice",
+      pieceId: 0,
+      diceValue: 6,
+    });
+
+    expect(result.valid).toBe(true);
+    expect(saveEvent).toHaveBeenCalledTimes(1);
+    expect(saveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gameId: game.id,
+        type: GameEventType.PIECE_MOVED,
+        payload: expect.objectContaining({
+          playerId: "Alice",
+          pieceId: 0,
+          from: expect.any(String),
+          to: expect.any(String),
+        }),
+      }),
+    );
+  });
+
+  it("movePiece does not save a PIECE_MOVED event for an invalid move", async () => {
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(1);
+    const { service, game, saveEvent } = await buildLoadedGameService();
+    await service.rollDice(game.id, "Alice");
+    saveEvent.mockClear();
+
+    const result = await service.movePiece(game.id, {
+      playerName: "Alice",
+      pieceId: 0,
+      diceValue: 1,
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.reason).toBeDefined();
+    expect(saveEvent).not.toHaveBeenCalled();
+  });
+
+  it("rejects game actions when the game is not loaded in memory", async () => {
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository(),
+      buildEventPublisher(),
+    );
+    const expectedMessage = "Game not found or not loaded in memory";
+
+    await expect(service.rollDice("missing-game", "Alice")).rejects.toThrow(expectedMessage);
+    await expect(
+      service.movePiece("missing-game", {
+        playerName: "Alice",
+        pieceId: 0,
+        diceValue: 6,
+      }),
+    ).rejects.toThrow(expectedMessage);
+    await expect(service.skipTurn("missing-game", "Alice")).rejects.toThrow(expectedMessage);
+  });
+
+  it("skipTurn advances the turn and persists the resulting snapshot", async () => {
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(1);
+    const { service, game, gameDb } = await buildLoadedGameService();
+    await service.rollDice(game.id, "Alice");
+    gameDb.gameState.create.mockClear();
+
+    const result = await service.skipTurn(game.id, "Alice");
+
+    expect(result.currentTurn).toBe("Bob");
+    expect(gameDb.gameState.create).toHaveBeenCalledTimes(1);
+    expect(gameDb.gameState.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        gameId: game.id,
+        serialNo: 2,
+      }),
+    });
+  });
+
+  it("getMoveHistory filters non-move events and maps move payloads in repository order", async () => {
+    const firstTimestamp = new Date("2026-06-22T10:00:00.000Z");
+    const secondTimestamp = new Date("2026-06-22T10:01:00.000Z");
+    const getEventsByGameId = jest.fn().mockResolvedValue([
+      {
+        gameId: "game-1",
+        type: GameEventType.PIECE_MOVED,
+        timestamp: firstTimestamp,
+        payload: { playerId: "Alice", pieceId: 0, from: "A", to: "B" },
+      },
+      {
+        gameId: "game-1",
+        type: GameEventType.DICE_ROLLED,
+        timestamp: new Date("2026-06-22T10:00:30.000Z"),
+        payload: { playerId: "Bob", diceValue: 4 },
+      },
+      {
+        gameId: "game-1",
+        type: GameEventType.PIECE_MOVED,
+        timestamp: secondTimestamp,
+        payload: { playerId: "Bob", pieceId: 2, from: "C", to: "D" },
+      },
+    ]);
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository({ getEventsByGameId }),
+      buildEventPublisher(),
+    );
+
+    const result = await service.getMoveHistory("game-1");
+
+    expect(getEventsByGameId).toHaveBeenCalledWith("game-1");
+    expect(result).toEqual([
+      { timestamp: firstTimestamp, playerId: "Alice", pieceId: 0, from: "A", to: "B" },
+      { timestamp: secondTimestamp, playerId: "Bob", pieceId: 2, from: "C", to: "D" },
+    ]);
+  });
+
+  it("getMoveHistory propagates event repository failures", async () => {
+    const getEventsByGameId = jest.fn().mockRejectedValue(new Error("history unavailable"));
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository({ getEventsByGameId }),
+      buildEventPublisher(),
+    );
+
+    await expect(service.getMoveHistory("game-1")).rejects.toThrow("history unavailable");
+  });
+
+  it("getTextState formats an active in-memory game without querying the repository", async () => {
+    const getGameById = jest.fn().mockResolvedValue(null);
+    const gameRepository = buildGameRepository({ getGameById });
+    const service = buildGameService(
+      gameRepository,
+      buildEventRepository(),
+      buildEventPublisher(),
+    );
+    const game = await service.createGame(["Alice", "Bob"], 0);
+
+    const result = await service.getTextState(game.id);
+
+    expect(result).toBe([
+      `Game  : ${game.id}`,
+      "Status: ACTIVE",
+      "Turn  : Alice",
+    ].join("\n"));
+    expect(getGameById).not.toHaveBeenCalled();
+  });
+
+  it("getTextState formats a persisted game when it is not loaded in memory", async () => {
+    const persistedGame = {
+      id: "persisted-game",
+      status: "FINISHED",
+      players: ["Alice", "Bob"],
+      pawnPositions: {},
+      currentTurn: "Bob",
+      level: 4,
+    } as const;
+    const getGameById = jest.fn().mockResolvedValue(persistedGame);
+    const service = buildGameService(
+      buildGameRepository({ getGameById }),
+      buildEventRepository(),
+      buildEventPublisher(),
+    );
+
+    const result = await service.getTextState(persistedGame.id);
+
+    expect(result).toBe([
+      "Game  : persisted-game",
+      "Status: FINISHED",
+      "Turn  : Bob",
+      "Level : 4",
+    ].join("\n"));
+    expect(getGameById).toHaveBeenCalledWith(persistedGame.id);
+  });
+
+  it("getTextState rejects when neither an active nor persisted game exists", async () => {
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository(),
+      buildEventPublisher(),
+    );
+
+    await expect(service.getTextState("missing-game")).rejects.toThrow("Game not found");
   });
 });
