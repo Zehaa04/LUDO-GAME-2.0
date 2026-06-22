@@ -167,7 +167,7 @@ docker compose up --build -d
 ### Access services
 - Frontend: http://localhost:5173
 - Backend health: http://localhost:3000/health
-- Keycloak: http://localhost:8080 (credentials - admin/admin)
+- Keycloak: http://192.168.64.139:8080 (course server, realm `isep-01`)
 - Postgres (main DB): `docker compose exec db-main psql -U ludo -d ludo_main`
 - Postgres (game DB): `docker compose exec db-game psql -U ludo -d ludo_game`
 

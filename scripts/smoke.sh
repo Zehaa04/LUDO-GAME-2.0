@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.smoke.yml)
 STACK_NETWORK="${COMPOSE_PROJECT_NAME:-ludo-game-isep01}_default"
+KEYCLOAK_URL="${KEYCLOAK_URL:-http://192.168.64.139:8080}"
 
 function net_curl() {
   docker run --rm --network "$STACK_NETWORK" curlimages/curl:8.8.0 "$@"
@@ -55,15 +56,13 @@ function dump_docker_debug() {
   docker compose "${COMPOSE_FILES[@]}" ps || true
   echo "[smoke] docker compose logs (backend)"
   docker compose "${COMPOSE_FILES[@]}" logs --no-color --tail=200 backend || true
-  echo "[smoke] docker compose logs (keycloak)"
-  docker compose "${COMPOSE_FILES[@]}" logs --no-color --tail=120 keycloak || true
 }
 
 echo "[smoke] starting docker compose stack (smoke overrides: no bind mounts)"
 docker compose "${COMPOSE_FILES[@]}" down --remove-orphans -v >/dev/null 2>&1 || true
 docker compose "${COMPOSE_FILES[@]}" up -d --build
 
-wait_http "http://keycloak:8080/realms/isep-01" "keycloak" 180 2 || { dump_docker_debug; exit 1; }
+wait_http "$KEYCLOAK_URL/realms/isep-01" "keycloak" 180 2 || { dump_docker_debug; exit 1; }
 wait_http "http://backend:3000/health" "backend" || { dump_docker_debug; exit 1; }
 wait_http "http://backend:3000/ready" "backend readiness" || { dump_docker_debug; exit 1; }
 wait_http "http://frontend:5173" "frontend" || { dump_docker_debug; exit 1; }
@@ -72,12 +71,12 @@ expect_http_status "http://backend:3000/api/games" "200" "backend /api/games sho
 expect_http_status "http://backend:3000/protected" "401" "backend /protected without token should be 401"
 
 echo "[smoke] obtaining Keycloak token for testuser"
-token_resp="$(net_curl -sS -X POST 'http://keycloak:8080/realms/isep-01/protocol/openid-connect/token' \
+token_resp="$(net_curl -sS -X POST "$KEYCLOAK_URL/realms/isep-01/protocol/openid-connect/token" \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   --data-urlencode 'grant_type=password' \
   --data-urlencode 'client_id=backend' \
   --data-urlencode 'username=testuser' \
-  --data-urlencode 'password=testpass' \
+  --data-urlencode 'password=test' \
   -w $'\n%{http_code}')"
 
 token_status="${token_resp##*$'\n'}"

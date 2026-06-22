@@ -7,10 +7,10 @@ import { GameService } from "../src/application/services/GameService";
 
 const mockGames = new Map<string, GameState>();
 
-jest.mock("../src/middleware/auth", () => ({
-  checkJwt: (req: any, res: any, next: any) => {
+jest.mock("../src/middleware/auth", () => {
+  const validateBearer = (req: any, res: any, next: any) => {
     const authHeader = req.headers?.authorization;
-    const expectedIssuer = "http://localhost:8080/realms/isep-01";
+    const expectedIssuer = "http://192.168.64.139:8080/realms/isep-01";
 
     const decodePayload = (token: string) => {
       const parts = token.split(".");
@@ -56,8 +56,23 @@ jest.mock("../src/middleware/auth", () => ({
     }
 
     return res.status(401).json({ error: "Unauthorized" });
-  },
-}));
+  };
+
+  return {
+    checkJwt: (req: any, res: any, next: any) => {
+      const authHeader = req.headers?.authorization;
+      if (!authHeader) {
+        req.auth = null;
+        return next();
+      }
+
+      return validateBearer(req, res, next);
+    },
+    requireAuth: (req: any, res: any, next: any) => {
+      return validateBearer(req, res, next);
+    },
+  };
+});
 
 import { createApp } from "../src/app";
 
@@ -238,7 +253,7 @@ describe("Backend smoke / contract tests", () => {
   it("GET /protected rejects token from wrong issuer/realm", async () => {
     const token = buildUnsignedJwt({
       sub: "test-user",
-      iss: "http://localhost:8080/realms/wrong-realm",
+      iss: "http://192.168.64.139:8080/realms/wrong-realm",
       exp: Math.floor(Date.now() / 1000) + 60,
     });
     const res = await request(app)
@@ -257,7 +272,7 @@ describe("Backend smoke / contract tests", () => {
   it("GET /protected rejects expired token", async () => {
     const token = buildUnsignedJwt({
       sub: "test-user",
-      iss: "http://localhost:8080/realms/isep-01",
+      iss: "http://192.168.64.139:8080/realms/isep-01",
       exp: Math.floor(Date.now() / 1000) - 60,
     });
     const res = await request(app)

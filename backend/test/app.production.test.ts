@@ -9,6 +9,7 @@ import { IGameRealtimePublisher } from "../src/ports/IGameRealtimePublisher";
 
 jest.mock("../src/middleware/auth", () => ({
   checkJwt: (_req: any, _res: any, next: any) => next(),
+  requireAuth: (_req: any, _res: any, next: any) => next(),
 }));
 
 import { createApp } from "../src/app";

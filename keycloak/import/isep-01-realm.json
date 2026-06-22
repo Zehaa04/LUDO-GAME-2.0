@@ -33,7 +33,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "testpass",
+          "value": "test",
           "temporary": false
         }
       ]

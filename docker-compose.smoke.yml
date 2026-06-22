@@ -2,8 +2,8 @@ services:
   backend:
     volumes: !reset []
     environment:
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_ISSUER: http://keycloak:8080/realms/isep-01
-      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/isep-01/protocol/openid-connect/certs
+      KEYCLOAK_URL: http://192.168.64.139:8080
+      KEYCLOAK_ISSUER: http://192.168.64.139:8080/realms/isep-01
+      KEYCLOAK_JWKS_URI: http://192.168.64.139:8080/realms/isep-01/protocol/openid-connect/certs
   frontend:
     volumes: !reset []
