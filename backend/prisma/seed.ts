@@ -47,11 +47,11 @@ async function main() {
 
   // ── Lobby ─────────────────────────────────────────────────
   const lobby = await mainDb.lobby.upsert({
-    where:  { lobbyCode: 'deadbeef-0000-0000-0000-000000000001' },  
+    where:  { lobbyCode: 'ABCDE' },
     update: {},                                                     
     create: {
       id:        'eeeeeeee-0000-0000-0000-000000000001',
-      lobbyCode: 'deadbeef-0000-0000-0000-000000000001',
+      lobbyCode: 'ABCDE',
       lobbyMode: 'Online',
     }
   })

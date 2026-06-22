@@ -68,12 +68,18 @@ check_contains "$README_FILE" '\bludo_main\b' "README references ludo_main db na
 check_contains "$README_FILE" '\bludo_game\b' "README references ludo_game db name"
 
 echo "[doc-check] validating e2e marker text"
-check_contains "$E2E_TEST_FILE" "waitForText\\('Ludo Login'" "E2E test marker is Ludo Login"
-check_contains "$README_FILE" 'Ludo Login' "README documents current E2E marker text"
+check_contains "$E2E_TEST_FILE" "waitForText\\('Welcome back'" "E2E test marker is Welcome back"
+check_contains "$README_FILE" 'Welcome back' "README documents current E2E marker text"
 
 echo "[doc-check] validating dice-service docs"
 check_contains "$README_FILE" 'dice-service.*not part of the default Docker Compose stack' \
   "README states current dice-service compose status"
+
+echo "[doc-check] validating mobile status"
+check_contains "$README_FILE" '(?i)mobile.*not currently active' \
+  "README marks the mobile client as not currently active"
+check_not_contains "$README_FILE" '^\| Mobile \| React Native \|$' \
+  "README does not claim an active React Native module"
 
 echo "[doc-check] validating npm script references in README"
 missing_scripts="$(node -e '

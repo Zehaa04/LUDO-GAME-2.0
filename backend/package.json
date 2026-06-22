@@ -7,6 +7,7 @@
     "build": "npm run prisma:generate && tsc",
     "start": "node dist/index.js",
     "test": "jest",
+    "test:coverage": "jest --coverage --runInBand",
     "test:integration:db": "jest -c jest.integration.config.cjs",
     "test:watch": "jest --watch",
     "prisma:generate": "prisma generate --schema prisma/main/schema.prisma && prisma generate --schema prisma/game/schema.prisma",

@@ -30,4 +30,13 @@ describe("ReadinessService", () => {
       ],
     });
   });
+
+  it("propagates a rejected readiness check", async () => {
+    const failure = new Error("db-main check exploded");
+    const service = new ReadinessService([
+      { name: "db-main", check: async () => Promise.reject(failure) },
+    ]);
+
+    await expect(service.getReadiness()).rejects.toBe(failure);
+  });
 });
