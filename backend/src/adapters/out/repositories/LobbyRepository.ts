@@ -167,7 +167,7 @@ export class LobbyRepository implements ILobbyRepository {
     return {
       id: lobby.id,
       code: lobby.lobbyCode,
-      hostId: host.name,
+      hostId: host.id,
       players,
       status: this._determineStatus(lobby),
       gameId: lobby.currentGameId ?? undefined,

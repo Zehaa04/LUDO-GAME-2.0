@@ -8,7 +8,9 @@ import { GameService } from "../src/application/services/GameService";
 const mockGames = new Map<string, GameState>();
 
 jest.mock("../src/middleware/auth", () => {
-  const expectedIssuer = "http://192.168.64.139:8080/realms/isep-01";
+  const keycloakUrl = process.env.KEYCLOAK_URL || "http://192.168.64.139:8080";
+  const realm = process.env.KEYCLOAK_REALM || "isep-01";
+  const expectedIssuer = process.env.KEYCLOAK_ISSUER || `${keycloakUrl}/realms/${realm}`;
 
   const decodePayload = (token: string) => {
     const parts = token.split(".");
@@ -67,6 +69,12 @@ jest.mock("../src/middleware/auth", () => {
 });
 
 import { createApp } from "../src/app";
+
+const currentTestIssuer = () => {
+  const keycloakUrl = process.env.KEYCLOAK_URL || "http://192.168.64.139:8080";
+  const realm = process.env.KEYCLOAK_REALM || "isep-01";
+  return process.env.KEYCLOAK_ISSUER || `${keycloakUrl}/realms/${realm}`;
+};
 
 const testRepository: IGameManagementRepository = {
   getAllGamesByStatus: async (status, level) => {
@@ -294,7 +302,7 @@ describe("Backend smoke / contract tests", () => {
   it("GET /protected rejects token from wrong issuer/realm", async () => {
     const token = buildUnsignedJwt({
       sub: "test-user",
-      iss: "http://192.168.64.139:8080/realms/wrong-realm",
+      iss: currentTestIssuer().replace(/\/realms\/[^/]+$/, "/realms/wrong-realm"),
       exp: Math.floor(Date.now() / 1000) + 60,
     });
     const res = await request(app)
@@ -313,7 +321,7 @@ describe("Backend smoke / contract tests", () => {
   it("GET /protected rejects expired token", async () => {
     const token = buildUnsignedJwt({
       sub: "test-user",
-      iss: "http://192.168.64.139:8080/realms/isep-01",
+      iss: currentTestIssuer(),
       exp: Math.floor(Date.now() / 1000) - 60,
     });
     const res = await request(app)
