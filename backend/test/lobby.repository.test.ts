@@ -1,0 +1,164 @@
+import { LobbyRepository } from "../src/adapters/out/repositories/LobbyRepository";
+import { PlayerRepository } from "../src/adapters/out/repositories/PlayerRepository";
+import { IPlayerRepository } from "../src/ports/ILobbyRepository";
+
+const dbLobby = {
+  id: "lobby-1",
+  lobbyCode: "A7K9B",
+  currentGameId: null,
+  level: 2,
+  createdAt: new Date("2026-06-21T10:00:00Z"),
+  players: [
+    {
+      host: true,
+      joinedAt: new Date("2026-06-21T10:00:00Z"),
+      player: { id: "host-id", nickname: "Alice" },
+    },
+    {
+      host: false,
+      joinedAt: new Date("2026-06-21T10:01:00Z"),
+      player: { id: "bob-id", nickname: "Bob" },
+    },
+  ],
+};
+
+const buildPrisma = () => ({
+  lobby: {
+    create: jest.fn().mockResolvedValue({ id: "lobby-1" }),
+    findUnique: jest.fn().mockResolvedValue(dbLobby),
+    update: jest.fn().mockResolvedValue(undefined),
+    delete: jest.fn().mockResolvedValue(undefined),
+  },
+  playerLobby: {
+    create: jest.fn().mockResolvedValue(undefined),
+    delete: jest.fn().mockResolvedValue(undefined),
+  },
+  player: {
+    upsert: jest.fn().mockResolvedValue({ id: "player-1", nickname: "Alice" }),
+    findUnique: jest.fn().mockResolvedValue({ id: "player-1", nickname: "Alice" }),
+  },
+});
+
+describe("DBA-020 LobbyRepository and PlayerRepository", () => {
+  it("creates a lobby with a five-character code and maps host/player relations", async () => {
+    const prisma = buildPrisma();
+    const playerRepository: jest.Mocked<IPlayerRepository> = {
+      findOrCreateByNickname: jest.fn().mockResolvedValue({ id: "host-id", nickname: "Alice" }),
+      findById: jest.fn(),
+    };
+    const repository = new LobbyRepository(prisma as any, playerRepository);
+
+    const result = await repository.createLobby("Alice", 2);
+
+    expect(playerRepository.findOrCreateByNickname).toHaveBeenCalledWith("Alice", prisma);
+    expect(prisma.lobby.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          id: expect.any(String),
+          lobbyCode: expect.stringMatching(/^[0-9A-Z]{5}$/),
+          lobbyMode: "Online",
+          level: 2,
+          players: {
+            create: expect.objectContaining({ playerId: "host-id", host: true }),
+          },
+        }),
+      }),
+    );
+    expect(result).toMatchObject({
+      id: "lobby-1",
+      code: "A7K9B",
+      hostId: "host-id",
+      level: 2,
+      status: "WAITING",
+      players: [
+        { id: "host-id", name: "Alice", isHost: true },
+        { id: "bob-id", name: "Bob", isHost: false },
+      ],
+    });
+  });
+
+  it("uses an existing host player id and rejects when that player does not exist", async () => {
+    const prisma = buildPrisma();
+    const playerRepository: jest.Mocked<IPlayerRepository> = {
+      findOrCreateByNickname: jest.fn(),
+      findById: jest.fn().mockResolvedValue({ id: "host-id", nickname: "Alice" }),
+    };
+    const repository = new LobbyRepository(prisma as any, playerRepository);
+
+    await repository.createLobby("Alice", 1, undefined, "host-id");
+
+    expect(playerRepository.findById).toHaveBeenCalledWith("host-id", prisma);
+    expect(playerRepository.findOrCreateByNickname).not.toHaveBeenCalled();
+
+    playerRepository.findById.mockResolvedValueOnce(null);
+    await expect(repository.createLobby("Alice", 1, undefined, "missing-id")).rejects.toThrow("Player not found");
+  });
+
+  it("maps started lobbies when a current game id exists", async () => {
+    const prisma = buildPrisma();
+    prisma.lobby.findUnique.mockResolvedValueOnce({ ...dbLobby, currentGameId: "game-1" });
+    const repository = new LobbyRepository(prisma as any, {} as IPlayerRepository);
+
+    const result = await repository.getLobbyByCode("A7K9B");
+
+    expect(result).toMatchObject({
+      id: "lobby-1",
+      gameId: "game-1",
+      status: "STARTED",
+      hostId: "host-id",
+    });
+  });
+
+  it("returns null for missing lobbies and propagates Prisma failures", async () => {
+    const prisma = buildPrisma();
+    const repository = new LobbyRepository(prisma as any, {} as IPlayerRepository);
+
+    prisma.lobby.findUnique.mockResolvedValueOnce(null);
+    await expect(repository.getLobbyById("missing-id")).resolves.toBeNull();
+
+    prisma.lobby.findUnique.mockRejectedValueOnce(new Error("db unavailable"));
+    await expect(repository.getLobbyByCode("A7K9B")).rejects.toThrow("db unavailable");
+  });
+
+  it("adds, removes, updates, and deletes lobby records with the expected Prisma calls", async () => {
+    const prisma = buildPrisma();
+    const repository = new LobbyRepository(prisma as any, {} as IPlayerRepository);
+
+    await repository.addPlayerToLobby("lobby-1", "player-1");
+    expect(prisma.playerLobby.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ lobbyId: "lobby-1", playerId: "player-1", host: false }),
+    });
+
+    await repository.removePlayerFromLobby("lobby-1", "player-1");
+    expect(prisma.playerLobby.delete).toHaveBeenCalledWith({
+      where: { playerId_lobbyId: { playerId: "player-1", lobbyId: "lobby-1" } },
+    });
+
+    await repository.updateLobbyStatus("lobby-1", "STARTED", "game-1");
+    expect(prisma.lobby.update).toHaveBeenCalledWith({
+      where: { id: "lobby-1" },
+      data: { currentGameId: "game-1" },
+    });
+
+    await repository.deleteLobby("lobby-1");
+    expect(prisma.lobby.delete).toHaveBeenCalledWith({ where: { id: "lobby-1" } });
+  });
+
+  it("finds or creates players and returns null for missing player ids", async () => {
+    const prisma = buildPrisma();
+    const repository = new PlayerRepository(prisma as any);
+
+    await expect(repository.findOrCreateByNickname("Alice")).resolves.toEqual({
+      id: "player-1",
+      nickname: "Alice",
+    });
+    expect(prisma.player.upsert).toHaveBeenCalledWith({
+      where: { nickname: "Alice" },
+      create: expect.objectContaining({ id: expect.any(String), nickname: "Alice" }),
+      update: {},
+    });
+
+    prisma.player.findUnique.mockResolvedValueOnce(null);
+    await expect(repository.findById("missing-id")).resolves.toBeNull();
+  });
+});

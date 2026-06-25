@@ -23,6 +23,9 @@ export class HttpDiceService implements IDiceService {
         throw new Error(`Dice service responded ${response.status}`);
       }
       const data = (await response.json()) as { value: number };
+      if (!Number.isInteger(data.value) || data.value < 1 || data.value > 6) {
+        throw new Error(`Dice service returned invalid value ${data.value}`);
+      }
       return data.value;
     } catch (error) {
       console.warn("[HttpDiceService] Microservice unavailable, using local fallback:", error);
