@@ -1,0 +1,85 @@
+import { io } from "socket.io-client";
+
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:3000";
+
+export const gameSocket = io(SOCKET_URL, {
+  autoConnect: false,
+  transports: ["websocket", "polling"],
+});
+
+export function connectGameSocket() {
+  if (!gameSocket.connected) {
+    gameSocket.connect();
+  }
+}
+
+export function joinGameRoom(gameId: string, _playerName?: string) {
+  connectGameSocket();
+  gameSocket.emit("game:join", gameId);
+}
+
+export function leaveGameRoom(gameId: string) {
+  if (!gameSocket.connected) return;
+  gameSocket.emit("game:leave", gameId);
+}
+
+export function subscribeToGameUpdates(onUpdate: (game: any) => void) {
+  const handleGameState = (data: any) => {
+    const game = data?.game ?? data?.gameState ?? data?.snapshot ?? data;
+    onUpdate(game);
+  };
+
+  gameSocket.on("game:state", handleGameState);
+  gameSocket.on("game:updated", handleGameState);
+
+  return () => {
+    gameSocket.off("game:state", handleGameState);
+    gameSocket.off("game:updated", handleGameState);
+  };
+}
+
+export function subscribeToGameEvents(onEvent: (event: any) => void) {
+  gameSocket.on("game:event", onEvent);
+
+  return () => {
+    gameSocket.off("game:event", onEvent);
+  };
+}
+
+export function subscribeToGameErrors(onError: (error: any) => void) {
+  gameSocket.on("game:error", onError);
+  gameSocket.on("connect_error", onError);
+
+  return () => {
+    gameSocket.off("game:error", onError);
+    gameSocket.off("connect_error", onError);
+  };
+}
+
+export function sendLobbyChatMessage(lobbyId: string, message: string) {
+  if (!gameSocket.connected) {
+    connectGameSocket();
+  }
+
+  gameSocket.emit("chat:send", {
+    lobbyId,
+    message,
+  });
+}
+
+export function subscribeToLobbyChat(onMessage: (message: any) => void) {
+  gameSocket.on("chat:message", onMessage);
+
+  return () => {
+    gameSocket.off("chat:message", onMessage);
+  };
+}
+
+export function removeGameSocketListeners() {
+  gameSocket.off("game:state");
+  gameSocket.off("game:updated");
+  gameSocket.off("game:event");
+  gameSocket.off("game:error");
+  gameSocket.off("connect_error");
+  gameSocket.off("chat:message");
+}
