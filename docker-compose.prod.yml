@@ -1,0 +1,85 @@
+services:
+
+  db-main:
+    image: postgres:15-alpine
+    container_name: ludo-postgres-main
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ludo
+      POSTGRES_PASSWORD: ludo
+      POSTGRES_DB:       ludo_main
+    ports:
+      - "${MAIN_DB_PORT:-5433}:5432"
+    volumes:
+      - db_main_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ludo -d ludo_main"]
+      interval: 5s
+      timeout:  5s
+      retries:  10
+
+  db-game:
+    image: postgres:15-alpine
+    container_name: ludo-postgres-game
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ludo
+      POSTGRES_PASSWORD: ludo
+      POSTGRES_DB:       ludo_game
+    ports:
+      - "${GAME_DB_PORT:-5434}:5432"
+    volumes:
+      - db_game_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ludo -d ludo_game"]
+      interval: 5s
+      timeout:  5s
+      retries:  10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ludo-backend
+    restart: unless-stopped
+    environment:
+      PORT:              3000
+      NODE_ENV:          production
+      DATABASE_URL:      postgresql://ludo:ludo@db-main:5432/ludo_main?schema=public
+      GAME_DATABASE_URL: postgresql://ludo:ludo@db-game:5432/ludo_game?schema=public
+      CORS_ORIGIN:       ${CORS_ORIGIN:-http://localhost:5173}
+      KEYCLOAK_URL:      ${KEYCLOAK_URL:-http://192.168.64.139:8080}
+      KEYCLOAK_REALM:    ${KEYCLOAK_REALM:-isep-01}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-backend}
+      KEYCLOAK_ISSUER:   ${KEYCLOAK_ISSUER:-http://192.168.64.139:8080/realms/isep-01}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://192.168.64.139:8080/realms/isep-01/protocol/openid-connect/certs}
+      DICE_SERVICE_URL:  ${DICE_SERVICE_URL:-http://localhost:3005}
+    ports:
+      - "3000:3000"
+    depends_on:
+      db-main:
+        condition: service_healthy
+      db-game:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout:  10s
+      retries:  5
+      start_period: 40s
+
+  frontend:
+    build: ./frontend
+    container_name: ludo-frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+    ports:
+      - "5173:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db_main_data:
+  db_game_data:
