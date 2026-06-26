@@ -1,6 +1,8 @@
 ﻿import type { ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { hasActiveKeycloakSession } from "./auth/keycloak";
 import LoginPage from "./pages/LoginPage";
+import AuthCallbackPage from "./pages/AuthCallbackPage";
 import LobbyPage from "./pages/LobbyPage";
 import LevelsPage from "./pages/LevelsPage";
 import RulesPage from "./pages/RulesPage";
@@ -8,7 +10,8 @@ import NotFoundPage from "./pages/NotFoundPage";
 import LudoBoard from "./components/LudoBoard";
 
 function RequireSession({ children }: { children: ReactNode }) {
-  const hasSession = Boolean(localStorage.getItem("ludo-user"));
+  const hasSession =
+    hasActiveKeycloakSession() || localStorage.getItem("ludo-user") === "Guest";
 
   if (!hasSession) {
     localStorage.setItem("ludo-session-expired", "true");
@@ -23,6 +26,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<LoginPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
         <Route
           path="/lobby"

@@ -1,83 +1,35 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { API_BASE_URL } from "../config";
+import { startKeycloakRedirect, type LoginMode } from "../auth/keycloak";
 import "./LoginPage.css";
 
 function LoginPage() {
   const navigate = useNavigate();
-
-  const [mode, setMode] = useState<"login" | "register">("login");
-
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [redirecting, setRedirecting] = useState<LoginMode | null>(null);
 
-  const getFallbackName = () => {
-    if (email.includes("@")) {
-      return email.split("@")[0];
-    }
-
-    return email || "Player";
-  };
-
-  const handleLogin = async () => {
-    if (!email.trim() || !password.trim()) {
-      setError("Please enter your email and password.");
-      return;
-    }
-
+  const handleKeycloak = async (mode: LoginMode) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/health`);
-
-      if (!res.ok) {
-        throw new Error("Backend is not reachable");
-      }
-
-      const data = await res.json();
-      console.log("Backend response:", data);
-
-      localStorage.setItem("ludo-user", username.trim() || getFallbackName());
-      localStorage.setItem("ludo-email", email.trim());
-
-      navigate("/lobby");
+      setError("");
+      setRedirecting(mode);
+      await startKeycloakRedirect(mode);
     } catch (err) {
       console.error(err);
-      setError("Backend is not reachable. Please try again later.");
+      setRedirecting(null);
+      setError("Keycloak is not reachable. Please try again later.");
     }
-  };
-
-  const handleRegister = () => {
-    if (!username.trim() || !email.trim() || !password.trim()) {
-      setError("Please fill in all required fields.");
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
-    localStorage.setItem("ludo-user", username.trim());
-    localStorage.setItem("ludo-username", username.trim());
-    localStorage.setItem("ludo-email", email.trim());
-
-    navigate("/lobby");
   };
 
   const handleGuest = () => {
     localStorage.setItem("ludo-user", "Guest");
     localStorage.removeItem("ludo-username");
     localStorage.removeItem("ludo-email");
+    localStorage.removeItem("ludo-access-token");
+    localStorage.removeItem("ludo-refresh-token");
+    localStorage.removeItem("ludo-token-expires-at");
+    localStorage.removeItem("ludo-keycloak-sub");
 
     navigate("/lobby");
-  };
-
-  const switchMode = () => {
-    setError("");
-    setMode(mode === "login" ? "register" : "login");
   };
 
   return (
@@ -93,77 +45,39 @@ function LoginPage() {
 
         <p className="login-eyebrow">Premium Ludo</p>
 
-        <h1>{mode === "login" ? "Welcome back" : "Create account"}</h1>
+        <h1>Welcome back</h1>
 
         <p className="login-subtitle">
-          {mode === "login"
-            ? "Sign in and continue to your modern Ludo lobby."
-            : "Create your player profile and start playing with friends."}
+          Sign in with the university Keycloak realm or create a new player account.
         </p>
 
         <div className="login-form">
-          {mode === "register" && (
-            <>
-              <label>Username</label>
-              <input
-                type="text"
-                placeholder="Choose a username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </>
-          )}
-
-          <label>Email</label>
-          <input
-            type="email"
-            placeholder="Enter your email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-
-          <label>Password</label>
-          <input
-            type="password"
-            placeholder="Enter your password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-
-          {mode === "register" && (
-            <>
-              <label>Confirm Password</label>
-              <input
-                type="password"
-                placeholder="Repeat your password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-              />
-            </>
-          )}
-
           {error && <p className="login-error">{error}</p>}
 
           <button
             className="login-primary-btn"
-            onClick={mode === "login" ? handleLogin : handleRegister}
+            onClick={() => handleKeycloak("login")}
+            disabled={redirecting !== null}
           >
-            {mode === "login" ? "Login" : "Register"}
+            {redirecting === "login" ? "Opening Keycloak..." : "Login with Keycloak"}
           </button>
 
-          <button className="login-ghost-btn" onClick={handleGuest}>
+          <button
+            className="login-secondary-btn"
+            onClick={() => handleKeycloak("register")}
+            disabled={redirecting !== null}
+          >
+            {redirecting === "register" ? "Opening Keycloak..." : "Register with Keycloak"}
+          </button>
+
+          <button
+            className="login-ghost-btn"
+            onClick={handleGuest}
+            disabled={redirecting !== null}
+          >
             Continue as Guest
           </button>
         </div>
-
-        <p className="login-switch">
-          {mode === "login"
-            ? "Don’t have an account?"
-            : "Already have an account?"}{" "}
-          <button onClick={switchMode}>
-            {mode === "login" ? "Register" : "Login"}
-          </button>
-        </p>
       </div>
     </div>
   );

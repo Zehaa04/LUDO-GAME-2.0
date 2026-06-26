@@ -64,6 +64,9 @@ services:
     container_name: ludo-frontend
     environment:
       VITE_API_URL: http://localhost:3000
+      VITE_KEYCLOAK_URL: http://192.168.64.139:8080
+      VITE_KEYCLOAK_REALM: isep-01
+      VITE_KEYCLOAK_CLIENT_ID: frontend
     ports:
       - "5173:5173"
     depends_on:
