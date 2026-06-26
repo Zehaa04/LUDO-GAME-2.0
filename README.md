@@ -330,30 +330,12 @@ The isolated Dice utility is exposed independently as an internal microservice. 
 | **GET** | `/api/v1/dice/roll` | Roll a random 1-6 dice | None | `{ "value": number }` |
 
 ### Leaderboard API (Port 3000)
-THe Leaderboard data is fetched from ludo-main DB via Backend. Base URL: `http://localhost:3000`
+The Leaderboard data is fetched from ludo-main DB via Backend. Base URL: `http://localhost:3000`
 
 | Method | Endpoint | Description | Request Body | Response |
 |--------|----------|-------------|--------------|----------|
-| **GET** | `/api/leaderboard/global` | This URL is intended for players logged in as Guest, It returns only Top 5 Players | None | `{
-  "top5": [
-    { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 },
-    { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 },
-    { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 },
-    { "rank": 4, "nickname": "emma",  "xp": 90,  "score": 500 },
-    { "rank": 5, "nickname": "bob",   "xp": 80,  "score": 210 }
-  ],
-  "requestingPlayer": null      
-}` |
-
-| **GET** | `/api/leaderboard/global?nickname=<nickname>` | This Url is intended for a authenticated Player, because this query returns Top 5 Player, and if <nickname> is not in Top 5 it returns their Information seperately | None | `{ "top5": [
-    { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 },
-    { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 },
-    { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 },
-    { "rank": 4, "nickname": "emma",  "xp": 90,  "score": 500 },
-    { "rank": 5, "nickname": "bob",   "xp": 80,  "score": 210 }
-  ],
-  { "rank": 7, "nickname": "grace", "xp": 10, "score": 50 }` #Example for player nickname=grace 
-}|
+| **GET** | `/api/leaderboard/global` | This URL is intended for players logged in as Guest, It returns only Top 5 Players | None | `{ "top5": [ { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 }, { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 }, { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 }, { "rank": 4, "nickname": "emma",  "xp": 90,  "score": 500 }, { "rank": 5, "nickname": "bob",   "xp": 80,  "score": 210 } ], "requestingPlayer": null }` |
+| **GET** | `/api/leaderboard/global?nickname=<nickname>` | This Url is intended for a authenticated Player, because this query returns Top 5 Player, and if `<nickname>` is not in Top 5 it returns their Information seperately | None | `{ "top5": [ { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 } { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 }, { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 }, { "rank": 4, "nickname": "emma",  "xp": 90,  "score": 500 }, { "rank": 5, "nickname": "bob",   "xp": 80,  "score": 210 } ], { "rank": 7, "nickname": "grace", "xp": 10, "score": 50 }` #Example for player nickname=grace |
 
 ---
 
@@ -479,7 +461,5 @@ For Launching the full setup using prod.yaml:
 
 1. In the root directory, run: `docker compose -f docker-compose.prod.yml up -d --build`
 
-2. TO check if everything is working, `curl http://localhost:3000/ready | jq`  
--> Output should "ok" for all four services. For Keycloak to return "ok", the device needs to be in the HAWHOF's Network (physically or through VPN)
--
-
+2. To check if everything is working, `curl http://localhost:3000/ready | jq`  
+-> Response should be "ok" for all four services. For Keycloak to return "ok", the device needs to be in the HAWHof's Network (physically or through VPN)
