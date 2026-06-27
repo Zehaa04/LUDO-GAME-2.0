@@ -13,6 +13,7 @@ import { LobbyController } from "./controllers/LobbyController";
 import { ReadinessService } from "./application/services/ReadinessService";
 import { IGameRealtimePublisher } from "./ports/IGameRealtimePublisher";
 import { swaggerSpec } from "./config/swagger";
+import { LeaderboardController } from "./adapters/in/http/LeaderboardController";
 
 // ── App factory ───────────────────────────────────────────────────────────────
 
@@ -21,6 +22,7 @@ interface AppDependencies {
   lobbyService?: LobbyService;
   readinessService?: ReadinessService;
   realtimePublisher?: IGameRealtimePublisher;
+  leaderboardController?: LeaderboardController;
   corsOrigins?: string[];
   isProduction?: boolean;
 }
@@ -38,6 +40,7 @@ export function createApp({
   lobbyService,
   readinessService,
   realtimePublisher,
+  leaderboardController,
   corsOrigins,
   isProduction = false,
 }: AppDependencies) {
@@ -106,6 +109,12 @@ export function createApp({
     app.delete("/api/lobby/:id", asyncHandler(lobbyCtrl.deleteLobby.bind(lobbyCtrl)));
   }
 
+  // Leaderboard
+  if (leaderboardController) {
+  app.get("/api/leaderboard/global", asyncHandler(
+    leaderboardController.getGlobal.bind(leaderboardController)
+    ));
+  }
   // ── Swagger UI ────────────────────────────────────────────────────────────
   // Dynamic import so the app still boots if swagger-ui-express is not installed
   try {

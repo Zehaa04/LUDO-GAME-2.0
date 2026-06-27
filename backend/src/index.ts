@@ -14,6 +14,11 @@ import { ReadinessService } from "./application/services/ReadinessService";
 import { PrismaReadinessCheck } from "./adapters/out/readiness/PrismaReadinessCheck";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
 import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
+import { KeycloakReadinessCheck } from "./adapters/out/readiness/KeycloakReadinessCheck";
+import { WebSocketReadinessCheck } from "./adapters/out/readiness/WebSocketReadinessCheck";
+import { LeaderboardRepository } from "./adapters/out/repositories/LeaderboardRepository";
+import { GetGlobalLeaderboardUseCase } from "./application/services/usecases/GetGlobalLeaderboardUseCase";
+import { LeaderboardController } from "./adapters/in/http/LeaderboardController";
 
 const config = loadConfig();
 
@@ -28,10 +33,14 @@ const eventPublisher = new ConsoleEventPublisher();
 const realtimePublisher = new SocketGameRealtimePublisher();
 const playerRepository = new PlayerRepository(mainDb);
 const lobbyRepository = new LobbyRepository(mainDb, playerRepository);
+const leaderboardRepository = new LeaderboardRepository(mainDb);
+const getGlobalLeaderboardUseCase = new GetGlobalLeaderboardUseCase(leaderboardRepository);
+const leaderboardController = new LeaderboardController(getGlobalLeaderboardUseCase);
 
 const readinessService = new ReadinessService([
   new PrismaReadinessCheck("db-main", mainDb),
   new PrismaReadinessCheck("db-game", gameDb),
+  new KeycloakReadinessCheck("keycloak", process.env.KEYCLOAK_URL ?? "http://192.168.64.139:8080"),
 ]);
 
 // ── Application services ─────────────────────────────────────────────────────
@@ -57,6 +66,7 @@ const app = createApp({
   lobbyService,
   readinessService,
   realtimePublisher,
+  leaderboardController,
   corsOrigins: config.corsOrigins,
   isProduction: config.isProduction,
 });
@@ -68,6 +78,9 @@ const realtimeServer = configureRealtimeServer(httpServer, {
   gameStateReader: gameService,
 });
 realtimePublisher.bind(realtimeServer);
+
+readinessService.addCheck(new WebSocketReadinessCheck("websocket", realtimeServer));
+
 
 const server = httpServer.listen(config.port, () => {
   console.log(`Backend listening on :${config.port}`);
