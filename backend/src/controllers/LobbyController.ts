@@ -7,26 +7,37 @@ import { LobbyService } from "../application/services/LobbyService";
 const createLobbySchema = z.object({
   hostName: z.string().min(1).max(50),
   level: z.number().int().min(0).max(4).optional().default(0),
-  playerId: z.string().optional(),
 });
 
 const joinLobbySchema = z.object({
   playerName: z.string().min(1).max(50),
-  playerId: z.string().optional(),
 });
 
 const kickPlayerSchema = z.object({
   /** ID of the admin (host) performing the kick */
-  adminId: z.string().min(1),
+  adminId: z.string().min(1).optional(),
 });
 
 const startLobbySchema = z.object({
-  adminId: z.string().min(1),
+  adminId: z.string().min(1).optional(),
 });
 
 const deleteLobbySchema = z.object({
-  adminId: z.string().min(1),
+  adminId: z.string().min(1).optional(),
 });
+
+const getAuthenticatedIdentity = (req: Request) => {
+  const auth = (req as any).auth;
+  if (!auth?.sub) return null;
+
+  return {
+    id: auth.sub as string,
+    name: (auth.preferred_username || auth.name || auth.email || "Player") as string,
+  };
+};
+
+const getActorId = (req: Request, fallback?: string) =>
+  getAuthenticatedIdentity(req)?.id || fallback;
 
 // ── Controller ───────────────────────────────────────────────────────────────
 
@@ -48,13 +59,12 @@ export class LobbyController {
       return;
     }
 
-    const auth = (req as any).auth;
-    const playerId = auth?.sub || parsed.data.playerId;
+    const identity = getAuthenticatedIdentity(req);
     
     const lobby = await this.lobbyService.createLobby(
-      parsed.data.hostName,
+      identity?.name || parsed.data.hostName,
       parsed.data.level,
-      playerId,
+      identity?.id,
     );
     res.status(201).json(lobby);
   }
@@ -84,14 +94,13 @@ export class LobbyController {
       return;
     }
 
-    const auth = (req as any).auth;
-    const playerId = auth?.sub;
+    const identity = getAuthenticatedIdentity(req);
 
     try {
       const lobby = await this.lobbyService.joinLobby(
         req.params.code,
-        parsed.data.playerName,
-        playerId,
+        identity?.name || parsed.data.playerName,
+        identity?.id,
       );
       res.json(lobby);
     } catch (err: any) {
@@ -121,12 +130,17 @@ export class LobbyController {
       res.status(400).json({ error: "Validation error", details: parsed.error.issues });
       return;
     }
+    const adminId = getActorId(req, parsed.data.adminId);
+    if (!adminId) {
+      res.status(400).json({ error: "Validation error" });
+      return;
+    }
 
     try {
       const lobby = await this.lobbyService.kickPlayer(
         req.params.id,
         req.params.playerId,
-        parsed.data.adminId,
+        adminId,
       );
       res.json(lobby);
     } catch (err: any) {
@@ -155,11 +169,16 @@ export class LobbyController {
       res.status(400).json({ error: "Validation error", details: parsed.error.issues });
       return;
     }
+    const adminId = getActorId(req, parsed.data.adminId);
+    if (!adminId) {
+      res.status(400).json({ error: "Validation error" });
+      return;
+    }
 
     try {
       const game = await this.lobbyService.startLobby(
         req.params.id,
-        parsed.data.adminId,
+        adminId,
       );
       res.status(201).json(game);
     } catch (err: any) {
@@ -189,9 +208,14 @@ export class LobbyController {
       res.status(400).json({ error: "Validation error", details: parsed.error.issues });
       return;
     }
+    const adminId = getActorId(req, parsed.data.adminId);
+    if (!adminId) {
+      res.status(400).json({ error: "Validation error" });
+      return;
+    }
 
     try {
-      await this.lobbyService.deleteLobby(req.params.id, parsed.data.adminId);
+      await this.lobbyService.deleteLobby(req.params.id, adminId);
       res.status(204).send();
     } catch (err: any) {
       if (err.message === "Lobby not found") {

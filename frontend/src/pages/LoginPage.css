@@ -141,7 +141,8 @@
 
 .login-primary-btn,
 .login-secondary-btn,
-.login-ghost-btn {
+.login-ghost-btn,
+.login-link-btn {
   width: 100%;
   padding: 15px;
   border-radius: 16px;
@@ -149,6 +150,19 @@
   font-weight: 800;
   cursor: pointer;
   transition: 0.2s ease;
+}
+
+.login-link-btn {
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: #93c5fd;
+  box-shadow: none;
+}
+
+.login-link-btn:hover {
+  color: #dbeafe;
+  text-decoration: underline;
 }
 
 .login-primary-btn {
@@ -191,7 +205,8 @@
 
 .login-primary-btn:disabled,
 .login-secondary-btn:disabled,
-.login-ghost-btn:disabled {
+.login-ghost-btn:disabled,
+.login-link-btn:disabled {
   cursor: wait;
   opacity: 0.7;
   transform: none;

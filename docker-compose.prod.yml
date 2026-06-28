@@ -74,6 +74,9 @@ services:
     restart: unless-stopped
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+      VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://192.168.64.139:8080}
+      VITE_KEYCLOAK_REALM: ${VITE_KEYCLOAK_REALM:-isep-01}
+      VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-frontend}
     ports:
       - "5173:5173"
     depends_on:

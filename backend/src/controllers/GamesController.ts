@@ -27,6 +27,11 @@ const skipTurnSchema = z.object({
   playerName: z.string().min(1).max(50),
 });
 
+const getAuthenticatedName = (req: Request) => {
+  const auth = (req as any).auth;
+  return (auth?.preferred_username || auth?.name || auth?.email) as string | undefined;
+};
+
 // ── Controller ───────────────────────────────────────────────────────────────
 
 /**
@@ -112,6 +117,12 @@ export class GamesController {
       | 4;
 
     let names = playerNames;
+    const authenticatedName = getAuthenticatedName(req);
+    if (authenticatedName) {
+      names = names?.length
+        ? [authenticatedName, ...names.slice(1)]
+        : [authenticatedName, "Player 2"];
+    }
     if (!names || names.length === 0) {
       names = ["Player 1", "Player 2"];
     }
@@ -135,7 +146,7 @@ export class GamesController {
     try {
       const result = await this.gameService.rollDice(
         req.params.id,
-        parsed.data.playerName,
+        getAuthenticatedName(req) || parsed.data.playerName,
       );
       this.realtimePublisher?.gameUpdated(result.gameState);
       res.json({ diceValue: result.diceValue, gameState: result.gameState });
@@ -160,7 +171,10 @@ export class GamesController {
     }
 
     try {
-      const result = await this.gameService.movePiece(req.params.id, parsed.data);
+      const result = await this.gameService.movePiece(req.params.id, {
+        ...parsed.data,
+        playerName: getAuthenticatedName(req) || parsed.data.playerName,
+      });
       this.realtimePublisher?.gameUpdated(result.snapshot);
       res.json(result);
     } catch (err: any) {
@@ -186,7 +200,7 @@ export class GamesController {
     try {
       const gameState = await this.gameService.skipTurn(
         req.params.id,
-        parsed.data.playerName,
+        getAuthenticatedName(req) || parsed.data.playerName,
       );
       this.realtimePublisher?.gameUpdated(gameState);
       res.json(gameState);

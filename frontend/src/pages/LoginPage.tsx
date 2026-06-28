@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { startKeycloakRedirect, type LoginMode } from "../auth/keycloak";
+import {
+  clearKeycloakSession,
+  startKeycloakRedirect,
+  type LoginMode,
+} from "../auth/keycloak";
 import "./LoginPage.css";
 
 function LoginPage() {
@@ -21,13 +25,8 @@ function LoginPage() {
   };
 
   const handleGuest = () => {
+    clearKeycloakSession();
     localStorage.setItem("ludo-user", "Guest");
-    localStorage.removeItem("ludo-username");
-    localStorage.removeItem("ludo-email");
-    localStorage.removeItem("ludo-access-token");
-    localStorage.removeItem("ludo-refresh-token");
-    localStorage.removeItem("ludo-token-expires-at");
-    localStorage.removeItem("ludo-keycloak-sub");
 
     navigate("/lobby");
   };
@@ -60,6 +59,14 @@ function LoginPage() {
             disabled={redirecting !== null}
           >
             {redirecting === "login" ? "Opening Keycloak..." : "Login with Keycloak"}
+          </button>
+
+          <button
+            className="login-link-btn"
+            onClick={() => handleKeycloak("reset")}
+            disabled={redirecting !== null}
+          >
+            {redirecting === "reset" ? "Opening Keycloak..." : "Forgot password?"}
           </button>
 
           <button

@@ -1,12 +1,6 @@
-import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
 import { LobbyState } from "../application/services/LobbyService";
 
 export type LobbyStatus = "WAITING" | "STARTED" | "CANCELLED";
-
-export interface IPlayerRepository {
-  findOrCreateByNickname(nickname: string, tx?: any): Promise<{ id: string; nickname: string }>;
-  findById(id: string, tx?: any): Promise<{ id: string; nickname: string } | null>;
-}
 
 export interface ILobbyRepository {
   createLobby(hostName: string, level: number, tx?: any, hostPlayerId?: string): Promise<LobbyState>;

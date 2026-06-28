@@ -4,7 +4,12 @@ import { GameService } from "../src/application/services/GameService";
 import { IGameRealtimePublisher } from "../src/ports/IGameRealtimePublisher";
 
 jest.mock("../src/middleware/auth", () => ({
-  checkJwt: (_req: any, _res: any, next: any) => next(),
+  checkJwt: (req: any, _res: any, next: any) => {
+    if (req.headers?.authorization) {
+      req.auth = { sub: "user-1", preferred_username: "KeycloakAlice" };
+    }
+    next();
+  },
   requireAuth: (_req: any, _res: any, next: any) => next(),
 }));
 
@@ -74,6 +79,17 @@ describe("API-020 game action endpoints", () => {
       diceValue: 6,
     });
     expect(realtimePublisher.gameUpdated).toHaveBeenCalledWith(gameState);
+  });
+
+  it("uses the authenticated player name for game actions", async () => {
+    const { app, gameService } = buildApp();
+
+    await request(app)
+      .post("/api/games/game-1/roll")
+      .set("Authorization", "Bearer token")
+      .send({ playerName: "OtherPlayer" });
+
+    expect(gameService.rollDice).toHaveBeenCalledWith("game-1", "KeycloakAlice");
   });
 
   it("skips a turn and publishes the updated game state", async () => {

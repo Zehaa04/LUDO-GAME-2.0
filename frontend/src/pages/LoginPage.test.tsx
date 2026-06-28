@@ -4,6 +4,7 @@ import LoginPage from "./LoginPage";
 
 const mockNavigate = vi.fn();
 const authMocks = vi.hoisted(() => ({
+  clearKeycloakSession: vi.fn(),
   startKeycloakRedirect: vi.fn(),
 }));
 
@@ -18,6 +19,7 @@ vi.mock("react-router-dom", async () => {
 });
 
 vi.mock("../auth/keycloak", () => ({
+  clearKeycloakSession: authMocks.clearKeycloakSession,
   startKeycloakRedirect: authMocks.startKeycloakRedirect,
 }));
 
@@ -59,6 +61,18 @@ describe("LoginPage", () => {
     expect(localStorage.getItem("ludo-user")).toBeNull();
   });
 
+  it("starts the Keycloak password reset flow", async () => {
+    authMocks.startKeycloakRedirect.mockResolvedValue(undefined);
+
+    render(<LoginPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+
+    await waitFor(() => {
+      expect(authMocks.startKeycloakRedirect).toHaveBeenCalledWith("reset");
+    });
+  });
+
   it("shows feedback when Keycloak cannot be opened", async () => {
     authMocks.startKeycloakRedirect.mockRejectedValue(new Error("network error"));
 
@@ -83,9 +97,7 @@ describe("LoginPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue as Guest" }));
 
     expect(localStorage.getItem("ludo-user")).toBe("Guest");
-    expect(localStorage.getItem("ludo-username")).toBeNull();
-    expect(localStorage.getItem("ludo-email")).toBeNull();
-    expect(localStorage.getItem("ludo-access-token")).toBeNull();
+    expect(authMocks.clearKeycloakSession).toHaveBeenCalledOnce();
     expect(mockNavigate).toHaveBeenCalledWith("/lobby");
   });
 });
