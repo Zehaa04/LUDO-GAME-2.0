@@ -13,7 +13,7 @@ import { LobbyController } from "./controllers/LobbyController";
 import { ReadinessService } from "./application/services/ReadinessService";
 import { IGameRealtimePublisher } from "./ports/IGameRealtimePublisher";
 import { swaggerSpec } from "./config/swagger";
-import { LeaderboardController } from "./adapters/in/http/LeaderboardController";
+import { LeaderboardController } from "./controllers/LeaderboardController";
 
 // ── App factory ───────────────────────────────────────────────────────────────
 

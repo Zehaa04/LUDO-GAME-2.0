@@ -18,7 +18,7 @@ import { KeycloakReadinessCheck } from "./adapters/out/readiness/KeycloakReadine
 import { WebSocketReadinessCheck } from "./adapters/out/readiness/WebSocketReadinessCheck";
 import { LeaderboardRepository } from "./adapters/out/repositories/LeaderboardRepository";
 import { GetGlobalLeaderboardUseCase } from "./application/services/usecases/GetGlobalLeaderboardUseCase";
-import { LeaderboardController } from "./adapters/in/http/LeaderboardController";
+import { LeaderboardController } from "./controllers/LeaderboardController";
 
 const config = loadConfig();
 
