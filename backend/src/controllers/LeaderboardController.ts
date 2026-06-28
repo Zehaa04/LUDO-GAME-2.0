@@ -1,7 +1,5 @@
-// backend/src/adapters/in/http/LeaderboardController.ts
-
 import { Request, Response } from "express";
-import { GetGlobalLeaderboardUseCase } from "../../../application/services/usecases/GetGlobalLeaderboardUseCase";
+import { GetGlobalLeaderboardUseCase } from "../application/services/usecases/GetGlobalLeaderboardUseCase";
 
 export class LeaderboardController {
   constructor(
