@@ -158,7 +158,8 @@ function isHomeColumnTile(normalized: string) {
     normalized.includes("HOME_COLUMN") ||
     normalized.includes("HOME_PATH") ||
     normalized.includes("FINAL_PATH") ||
-    normalized.includes("SAFE_HOME")
+    normalized.includes("SAFE_HOME") ||
+    normalized.includes("COLUMN")
   );
 }
 

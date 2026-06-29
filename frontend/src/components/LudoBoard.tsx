@@ -36,13 +36,6 @@ type PieceOnBoard = {
   isShielded?: boolean;
 };
 
-/*
-  Core-Zuordnung:
-  Fox    -> Red
-  Owl    -> Blue
-  Turtle -> Green
-  Rabbit -> Yellow
-*/
 const DEFAULT_PLAYER_NAMES = ["Fox", "Owl", "Turtle", "Rabbit"];
 
 const defaultPlayerNamesByColor: Record<Color, string> = {
@@ -128,9 +121,6 @@ const homePathCells: Record<Color, string[]> = {
   yellow: ["13-7", "12-7", "11-7", "10-7", "9-7", "8-7"],
 };
 
-/*
-  4 Startfelder = sicher und farbig.
-*/
 const arrows: Record<string, { symbol: string; color: Color }> = {
   "1-6": { symbol: "↓", color: "red" },
   "6-13": { symbol: "←", color: "blue" },
@@ -139,14 +129,19 @@ const arrows: Record<string, { symbol: string; color: Color }> = {
 };
 
 /*
-  4 gelbe sichere Sternfelder.
-  Zusammen mit 4 Startfeldern = 8 sichere Felder.
+  Safe stars are visually shifted by -1 index in the frontend.
+
+  Old visual positions:
+  "1-8", "6-1", "8-13", "13-6"
+
+  New visual positions:
+  "2-8", "6-2", "8-12", "12-6"
 */
 const yellowSafeSpaces = new Set<string>([
-  "1-8",
-  "6-1",
-  "8-13",
-  "13-6",
+  "2-8",
+  "6-2",
+  "8-12",
+  "12-6",
 ]);
 
 const startSafeSpaces = new Set<string>(Object.keys(arrows));
@@ -213,6 +208,32 @@ function isPieceInBase(piece: PieceOnBoard) {
 
 function Star() {
   return <span className="ludo-star">★</span>;
+}
+
+function DiceFace({ value }: { value?: number | null }) {
+  const diceValue = value && value >= 1 && value <= 6 ? value : null;
+
+  const pipMap: Record<number, number[]> = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8],
+  };
+
+  return (
+    <span className="dice-face" aria-hidden="true">
+      {Array.from({ length: 9 }, (_, index) => (
+        <span
+          key={index}
+          className={`dice-pip ${
+            diceValue && pipMap[diceValue].includes(index) ? "visible" : ""
+          }`}
+        />
+      ))}
+    </span>
+  );
 }
 
 type TokenProps = {
@@ -379,6 +400,22 @@ function LudoBoard() {
     };
   }, [backendSnapshot]);
 
+  const shortStatusMessage = useMemo(() => {
+    if (connectionError) return "Error";
+
+    if (!backendSnapshot) {
+      return statusMessage === "Loading game..." ? "Loading" : statusMessage;
+    }
+
+    if (backendSnapshot.isGameOver) return "Game over";
+
+    if (backendSnapshot.lastDiceValue === null) {
+      return `${backendSnapshot.currentPlayerName}: roll`;
+    }
+
+    return `${backendSnapshot.currentPlayerName}: move`;
+  }, [backendSnapshot, connectionError, statusMessage]);
+
   const getCellForPiece = (piece: PieceOnBoard) => {
     if (piece.isFinished) {
       return "7-7";
@@ -388,7 +425,40 @@ function LudoBoard() {
   };
 
   const getPiecesForCell = (cellKey: string) => {
-    return allPieces.filter((piece) => {
+    const piecesOnSameCell = allPieces.filter((piece) => {
+      if (piece.isFinished) return false;
+      return getCellForPiece(piece) === cellKey;
+    });
+
+    if (piecesOnSameCell.length <= 1) {
+      return piecesOnSameCell;
+    }
+
+    const isHomeBaseCell = piecesOnSameCell.some((piece) =>
+      isBaseCell(piece.color, cellKey)
+    );
+
+    if (isHomeBaseCell) {
+      return piecesOnSameCell;
+    }
+
+    const currentPlayerPiece = piecesOnSameCell.find(
+      (piece) => piece.playerName === backendSnapshot?.currentPlayerName
+    );
+
+    if (currentPlayerPiece) {
+      return [currentPlayerPiece];
+    }
+
+    return [piecesOnSameCell[piecesOnSameCell.length - 1]];
+  };
+
+  const isSafePlaceBlocked = (cellKey: string) => {
+    if (!safeSpaces.has(cellKey)) {
+      return false;
+    }
+
+    return allPieces.some((piece) => {
       if (piece.isFinished) return false;
       return getCellForPiece(piece) === cellKey;
     });
@@ -704,10 +774,18 @@ function LudoBoard() {
 
     if (arrow) {
       className += ` start-safe start-safe-${arrow.color}`;
+
+      if (isSafePlaceBlocked(key)) {
+        className += " safe-blocked";
+      }
     }
 
     if (yellowSafeSpaces.has(key)) {
       className += " yellow-safe";
+
+      if (isSafePlaceBlocked(key)) {
+        className += " safe-blocked";
+      }
     }
 
     const piecesOnCell = getPiecesForCell(key);
@@ -750,7 +828,7 @@ function LudoBoard() {
     );
   });
 
-  const renderPlayerCornerCard = (color: Color, positionClass: string) => {
+  const renderPlayerCard = (color: Color) => {
     const playerMeta = displayPlayers[color];
     const playerName = playerMeta.name;
     const score = getScore(backendSnapshot, playerName);
@@ -759,22 +837,22 @@ function LudoBoard() {
 
     return (
       <div
-        className={`corner-player-card ${positionClass} ${color} ${
-          isCurrent ? "active-corner-player" : ""
-        } ${isWinner ? "winner-corner-player" : ""}`}
+        className={`player-card ${color} ${
+          isCurrent ? "active-player-card" : ""
+        } ${isWinner ? "winner-player-card" : ""}`}
       >
-        <div className="corner-player-avatar-wrap">
+        <div className="player-avatar-wrap">
           <img src={playerMeta.avatar} alt={playerName} />
         </div>
 
-        <div className="corner-player-info">
-          <div className="corner-player-topline">
+        <div className="player-card-info">
+          <div className="player-card-topline">
             <strong>{playerName}</strong>
             {isCurrent && <span>TURN</span>}
             {isWinner && <span>WINNER</span>}
           </div>
 
-          <div className="corner-player-stats">
+          <div className="player-card-stats">
             <small>Score: {score.score}</small>
             <small>XP: {score.xp}</small>
           </div>
@@ -786,90 +864,74 @@ function LudoBoard() {
   return (
     <main className="game-board-page">
       <section className="ludo-table-layout">
-        {renderPlayerCornerCard("red", "corner-top-left")}
-        {renderPlayerCornerCard("blue", "corner-top-right")}
-        {renderPlayerCornerCard("green", "corner-bottom-left")}
-        {renderPlayerCornerCard("yellow", "corner-bottom-right")}
+        <aside className="player-side player-side-left">
+          {renderPlayerCard("red")}
+          {renderPlayerCard("green")}
+        </aside>
 
-        <section className="board-zone">
-          <div className="turn-indicator">
-            <div className="turn-indicator-left">
-              <span
-                className={`turn-color-dot ${currentPlayer?.color ?? "red"}`}
-              />
+        <section className="center-zone">
+          <section className="board-zone">
+            <div
+              className={`current-player-dot current-player-dot-${
+                currentPlayer?.color ?? "red"
+              }`}
+              title={`${currentPlayer?.name ?? "Player"} is playing`}
+              aria-label={`${currentPlayer?.name ?? "Player"} is playing`}
+            />
 
-              <div>
-                <span className="turn-label">Current Turn</span>
-                <strong>{currentPlayer?.name ?? "Loading..."}</strong>
-              </div>
+            <div className="premium-board-frame">
+              <div className="premium-ludo-board">{cells}</div>
             </div>
+          </section>
 
-            <div className="turn-indicator-right">
-              <span>{currentPlayer?.color ?? ""}</span>
-              <b>{canRollDiceNow ? "Roll now" : "Move now"}</b>
-            </div>
-          </div>
-
-          <div className="premium-board-frame">
-            <div className="premium-ludo-board">{cells}</div>
-          </div>
-        </section>
-
-        <section className="dice-bottom-panel">
-          <div className="bottom-message-box">
-            <div>
-              <span>Message</span>
-              <strong>{connectionError || statusMessage}</strong>
-            </div>
-
-            <div>
-              <span>Level</span>
-              <strong>{selectedLevelNumber}</strong>
-            </div>
-          </div>
-
-          <div className="bottom-dice-controls">
-            <div className="dice-display compact-dice">
-              <span>▦</span>
-              <strong>{backendSnapshot?.lastDiceValue ?? "-"}</strong>
+          <section className="dice-bottom-panel">
+            <div className="compact-message">
+              <strong>{shortStatusMessage}</strong>
             </div>
 
             <button
-              className="dice-button"
+              className={`dice-display compact-dice clickable-dice dice-${
+                currentPlayer?.color ?? "red"
+              }`}
               type="button"
               disabled={!canRollDiceNow}
               onClick={handleRollDice}
+              title={`Roll dice for ${currentPlayer?.name ?? "Player"}`}
+              aria-label={`Roll dice for ${currentPlayer?.name ?? "Player"}`}
             >
-              Roll Dice for {currentPlayer?.name ?? "Player"}
+              <DiceFace value={backendSnapshot?.lastDiceValue} />
             </button>
 
             <button
-              className="dice-button"
+              className={`dice-button compact-button player-next-turn player-action-${
+                currentPlayer?.color ?? "red"
+              }`}
               type="button"
               disabled={isBusy || !backendSnapshot}
               onClick={handleSkipMove}
             >
-              Next Turn
+              Next
             </button>
 
             <button
-              className="dice-button"
+              className="dice-button compact-button new-game-button"
               type="button"
               disabled={isBusy}
               onClick={handleNewGame}
             >
-              New Game
+              New
             </button>
-          </div>
 
-          <p className="last-roll-info">
-            {backendSnapshot?.currentPlayerName ?? "Loading"}{" "}
-            {backendSnapshot?.lastDiceValue !== null &&
-            backendSnapshot?.lastDiceValue !== undefined
-              ? `rolled ${backendSnapshot.lastDiceValue}`
-              : "must roll"}
-          </p>
+            <div className="compact-level">
+              <strong>L{selectedLevelNumber}</strong>
+            </div>
+          </section>
         </section>
+
+        <aside className="player-side player-side-right">
+          {renderPlayerCard("blue")}
+          {renderPlayerCard("yellow")}
+        </aside>
       </section>
 
       {backendSnapshot?.isGameOver && (
