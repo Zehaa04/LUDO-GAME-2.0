@@ -6,7 +6,7 @@ import { LobbyService, LobbyState } from "../src/application/services/LobbyServi
 jest.mock("../src/middleware/auth", () => ({
   checkJwt: (req: any, _res: any, next: any) => {
     if (req.headers?.authorization) {
-      req.auth = { sub: "auth-player" };
+      req.auth = { sub: "auth-player", preferred_username: "keycloak-player" };
     }
     next();
   },
@@ -64,7 +64,7 @@ describe("API-021 lobby routes", () => {
 
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ id: "lobby-1", code: "A7K9B", level: 2 });
-    expect(lobbyService.createLobby).toHaveBeenCalledWith("Alice", 2, "auth-player");
+    expect(lobbyService.createLobby).toHaveBeenCalledWith("keycloak-player", 2, "auth-player");
   });
 
   it("gets and joins a lobby by code", async () => {
@@ -80,7 +80,7 @@ describe("API-021 lobby routes", () => {
       .set("Authorization", "Bearer token")
       .send({ playerName: "Bob", playerId: "ignored-body-player" });
     expect(joinRes.status).toBe(200);
-    expect(lobbyService.joinLobby).toHaveBeenCalledWith("A7K9B", "Bob", "auth-player");
+    expect(lobbyService.joinLobby).toHaveBeenCalledWith("A7K9B", "keycloak-player", "auth-player");
   });
 
   it("kicks, starts, and deletes a lobby through admin-controlled routes", async () => {
@@ -104,6 +104,22 @@ describe("API-021 lobby routes", () => {
       .send({ adminId: "host-id" });
     expect(deleteRes.status).toBe(204);
     expect(lobbyService.deleteLobby).toHaveBeenCalledWith("lobby-1", "host-id");
+  });
+
+  it("uses the authenticated subject for host actions", async () => {
+    const { app, lobbyService } = buildApp();
+
+    await request(app)
+      .delete("/api/lobby/lobby-1/player/bob-id")
+      .set("Authorization", "Bearer token")
+      .send({ adminId: "body-player" });
+    await request(app)
+      .post("/api/lobby/lobby-1/start")
+      .set("Authorization", "Bearer token")
+      .send({});
+
+    expect(lobbyService.kickPlayer).toHaveBeenCalledWith("lobby-1", "bob-id", "auth-player");
+    expect(lobbyService.startLobby).toHaveBeenCalledWith("lobby-1", "auth-player");
   });
 
   it.each([

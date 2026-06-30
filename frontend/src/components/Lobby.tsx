@@ -1,5 +1,10 @@
 ﻿import "./Lobby.css";
 import { useEffect, useState } from "react";
+import {
+  clearKeycloakSession,
+  hasKeycloakSessionHint,
+  logoutFromKeycloak,
+} from "../auth/keycloak";
 
 type LobbyProps = {
   onJoinGame: (gameId: string, level: number, playerCount: number) => void;
@@ -331,6 +336,16 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     onJoinGame(room.code, room.level, room.currentPlayers);
   };
 
+  const handleLogout = async () => {
+    if (hasKeycloakSessionHint()) {
+      await logoutFromKeycloak();
+      return;
+    }
+
+    clearKeycloakSession();
+    window.location.assign("/");
+  };
+
   return (
     <div className="lobby-page">
       {!isOnline && (
@@ -364,6 +379,12 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             onClick={() => { window.location.href = "/rules"; }}
           >
             📘 Instructions
+          </button>
+          <button className="small-btn" onClick={handleLogout}>
+            Sign out
+          </button>
+          <button className="small-btn" onClick={() => { window.location.href = "/settings"; }}>
+            Settings
           </button>
         </div>
       </header>

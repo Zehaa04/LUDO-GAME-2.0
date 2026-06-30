@@ -1,6 +1,6 @@
 import { LobbyRepository } from "../src/adapters/out/repositories/LobbyRepository";
 import { PlayerRepository } from "../src/adapters/out/repositories/PlayerRepository";
-import { IPlayerRepository } from "../src/ports/ILobbyRepository";
+import { IPlayerRepository } from "../src/ports/IPlayerRepository";
 
 const dbLobby = {
   id: "lobby-1",
@@ -36,6 +36,7 @@ const buildPrisma = () => ({
   player: {
     upsert: jest.fn().mockResolvedValue({ id: "player-1", nickname: "Alice" }),
     findUnique: jest.fn().mockResolvedValue({ id: "player-1", nickname: "Alice" }),
+    create: jest.fn().mockResolvedValue({ id: "identity-1", nickname: "Alice" }),
   },
 });
 
@@ -44,6 +45,7 @@ describe("DBA-020 LobbyRepository and PlayerRepository", () => {
     const prisma = buildPrisma();
     const playerRepository: jest.Mocked<IPlayerRepository> = {
       findOrCreateByNickname: jest.fn().mockResolvedValue({ id: "host-id", nickname: "Alice" }),
+      findOrCreateByIdentity: jest.fn(),
       findById: jest.fn(),
     };
     const repository = new LobbyRepository(prisma as any, playerRepository);
@@ -77,21 +79,19 @@ describe("DBA-020 LobbyRepository and PlayerRepository", () => {
     });
   });
 
-  it("uses an existing host player id and rejects when that player does not exist", async () => {
+  it("creates or reuses the authenticated host identity", async () => {
     const prisma = buildPrisma();
     const playerRepository: jest.Mocked<IPlayerRepository> = {
       findOrCreateByNickname: jest.fn(),
-      findById: jest.fn().mockResolvedValue({ id: "host-id", nickname: "Alice" }),
+      findOrCreateByIdentity: jest.fn().mockResolvedValue({ id: "host-id", nickname: "Alice" }),
+      findById: jest.fn(),
     };
     const repository = new LobbyRepository(prisma as any, playerRepository);
 
     await repository.createLobby("Alice", 1, undefined, "host-id");
 
-    expect(playerRepository.findById).toHaveBeenCalledWith("host-id", prisma);
+    expect(playerRepository.findOrCreateByIdentity).toHaveBeenCalledWith("host-id", "Alice", prisma);
     expect(playerRepository.findOrCreateByNickname).not.toHaveBeenCalled();
-
-    playerRepository.findById.mockResolvedValueOnce(null);
-    await expect(repository.createLobby("Alice", 1, undefined, "missing-id")).rejects.toThrow("Player not found");
   });
 
   it("maps started lobbies when a current game id exists", async () => {
@@ -156,6 +156,15 @@ describe("DBA-020 LobbyRepository and PlayerRepository", () => {
       where: { nickname: "Alice" },
       create: expect.objectContaining({ id: expect.any(String), nickname: "Alice" }),
       update: {},
+    });
+
+    prisma.player.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    await expect(repository.findOrCreateByIdentity("identity-1", "Alice")).resolves.toEqual({
+      id: "identity-1",
+      nickname: "Alice",
+    });
+    expect(prisma.player.create).toHaveBeenCalledWith({
+      data: { id: "identity-1", nickname: "Alice" },
     });
 
     prisma.player.findUnique.mockResolvedValueOnce(null);

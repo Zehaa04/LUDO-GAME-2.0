@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveApiBaseUrl } from "./config";
+import { resolveApiBaseUrl, resolveKeycloakConfig } from "./config";
 
 const SRC_DIR = join(process.cwd(), "src");
 const CONFIG_FILE = join(SRC_DIR, "config.ts");
@@ -22,6 +22,25 @@ describe("Frontend API base URL consistency", () => {
       resolveApiBaseUrl({ VITE_API_URL: "http://backend:3000" } as ImportMetaEnv)
     ).toBe("http://backend:3000");
     expect(resolveApiBaseUrl({} as ImportMetaEnv)).toBe("http://localhost:3000");
+  });
+
+  it("uses the professor Keycloak realm by default and allows env overrides", () => {
+    expect(resolveKeycloakConfig({} as ImportMetaEnv)).toEqual({
+      url: "http://192.168.64.139:8080",
+      realm: "isep-01",
+      clientId: "frontend",
+    });
+    expect(
+      resolveKeycloakConfig({
+        VITE_KEYCLOAK_URL: "http://keycloak:8080",
+        VITE_KEYCLOAK_REALM: "local",
+        VITE_KEYCLOAK_CLIENT_ID: "ludo-ui",
+      } as ImportMetaEnv)
+    ).toEqual({
+      url: "http://keycloak:8080",
+      realm: "local",
+      clientId: "ludo-ui",
+    });
   });
 
   it("does not hardcode localhost API URL outside config.ts", () => {
