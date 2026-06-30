@@ -1,30 +1,19 @@
-import { KEYCLOAK_CONFIG } from "../config";
+import { API_BASE_URL, KEYCLOAK_CONFIG } from "../config";
 
-const ACCESS_TOKEN_KEY = "ludo-access-token";
-const REFRESH_TOKEN_KEY = "ludo-refresh-token";
-const ID_TOKEN_KEY = "ludo-id-token";
-const TOKEN_EXPIRES_AT_KEY = "ludo-token-expires-at";
+const AUTHENTICATED_KEY = "ludo-authenticated";
 const LAST_ACTIVITY_KEY = "ludo-last-activity";
 const AUTH_STATE_KEY = "ludo-auth-state";
 const CODE_VERIFIER_KEY = "ludo-auth-code-verifier";
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-type KeycloakTokenResponse = {
-  access_token: string;
-  refresh_token?: string;
-  id_token?: string;
-  expires_in?: number;
-};
+export type LoginMode = "login" | "register" | "reset";
 
-type TokenPayload = {
-  sub?: string;
-  preferred_username?: string;
+interface SessionUser {
+  id: string;
+  username?: string;
   name?: string;
   email?: string;
-  exp?: number;
-};
-
-export type LoginMode = "login" | "register" | "reset";
+}
 
 function getRealmUrl() {
   const baseUrl = KEYCLOAK_CONFIG.url.replace(/\/$/, "");
@@ -33,6 +22,10 @@ function getRealmUrl() {
 
 function getRedirectUri() {
   return `${window.location.origin}/auth/callback`;
+}
+
+function getApiUrl(path: string) {
+  return `${API_BASE_URL.replace(/\/$/, "")}${path}`;
 }
 
 function encodeBase64Url(bytes: Uint8Array) {
@@ -54,71 +47,31 @@ async function createCodeChallenge(verifier: string) {
   return encodeBase64Url(new Uint8Array(digest));
 }
 
-function decodePayload(token: string): TokenPayload {
-  const payload = token.split(".")[1];
-  if (!payload) return {};
-
-  const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized.padEnd(
-    normalized.length + ((4 - (normalized.length % 4)) % 4),
-    "="
-  );
-
-  try {
-    return JSON.parse(atob(padded)) as TokenPayload;
-  } catch {
-    return {};
-  }
-}
-
-function storeSession(tokens: KeycloakTokenResponse, recordActivity: boolean) {
-  const payload = decodePayload(tokens.access_token);
-  const displayName =
-    payload.preferred_username || payload.name || payload.email || "Player";
-
-  localStorage.setItem(ACCESS_TOKEN_KEY, tokens.access_token);
+function storeProfile(user: SessionUser) {
+  const displayName = user.username || user.name || user.email || "Player";
+  localStorage.setItem(AUTHENTICATED_KEY, "true");
   localStorage.setItem("ludo-user", displayName);
+  localStorage.setItem("ludo-keycloak-sub", user.id);
 
-  if (tokens.refresh_token) {
-    localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refresh_token);
-  }
+  if (user.username) localStorage.setItem("ludo-username", user.username);
+  else localStorage.removeItem("ludo-username");
 
-  if (tokens.id_token) {
-    localStorage.setItem(ID_TOKEN_KEY, tokens.id_token);
-  }
-
-  if (tokens.expires_in) {
-    localStorage.setItem(
-      TOKEN_EXPIRES_AT_KEY,
-      String(Date.now() + tokens.expires_in * 1000)
-    );
-  }
-
-  if (payload.email) {
-    localStorage.setItem("ludo-email", payload.email);
-  } else {
-    localStorage.removeItem("ludo-email");
-  }
-
-  if (payload.preferred_username) {
-    localStorage.setItem("ludo-username", payload.preferred_username);
-  } else {
-    localStorage.removeItem("ludo-username");
-  }
-
-  if (payload.sub) {
-    localStorage.setItem("ludo-keycloak-sub", payload.sub);
-  }
+  if (user.email) localStorage.setItem("ludo-email", user.email);
+  else localStorage.removeItem("ludo-email");
 
   localStorage.removeItem("ludo-session-expired");
-
-  if (recordActivity) {
-    updateLastActivity();
-  }
 }
 
-export function getAccessToken() {
-  return localStorage.getItem(ACCESS_TOKEN_KEY);
+async function readSession(): Promise<SessionUser | null> {
+  const response = await fetch(getApiUrl("/api/auth/session"), {
+    credentials: "include",
+  });
+  if (!response.ok) return null;
+  return response.json() as Promise<SessionUser>;
+}
+
+export function hasKeycloakSessionHint() {
+  return localStorage.getItem(AUTHENTICATED_KEY) === "true";
 }
 
 export function getLastActivity() {
@@ -131,71 +84,52 @@ export function updateLastActivity() {
 }
 
 export function clearKeycloakSession() {
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
-  localStorage.removeItem(ID_TOKEN_KEY);
-  localStorage.removeItem(TOKEN_EXPIRES_AT_KEY);
+  localStorage.removeItem(AUTHENTICATED_KEY);
   localStorage.removeItem(LAST_ACTIVITY_KEY);
   localStorage.removeItem("ludo-user");
   localStorage.removeItem("ludo-username");
   localStorage.removeItem("ludo-email");
   localStorage.removeItem("ludo-keycloak-sub");
+  localStorage.removeItem("ludo-access-token");
+  localStorage.removeItem("ludo-refresh-token");
+  localStorage.removeItem("ludo-id-token");
+  localStorage.removeItem("ludo-token-expires-at");
   sessionStorage.removeItem(AUTH_STATE_KEY);
   sessionStorage.removeItem(CODE_VERIFIER_KEY);
 }
 
-export function hasActiveKeycloakSession() {
-  const token = getAccessToken();
-  const expiresAt = Number(localStorage.getItem(TOKEN_EXPIRES_AT_KEY));
-  const lastActivity = getLastActivity();
-
-  if (!token) return false;
-  if (lastActivity && Date.now() - lastActivity > SEVEN_DAYS_MS) {
-    clearKeycloakSession();
-    return false;
-  }
-  if (!lastActivity) {
-    updateLastActivity();
-  }
-  if (!Number.isFinite(expiresAt) || !expiresAt) return true;
-
-  return Date.now() < expiresAt - 10000;
-}
-
 export async function ensureActiveKeycloakSession() {
-  if (hasActiveKeycloakSession()) {
-    return true;
-  }
-
-  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
   const lastActivity = getLastActivity();
-  if (!refreshToken || !lastActivity || Date.now() - lastActivity > SEVEN_DAYS_MS) {
+  if (lastActivity && Date.now() - lastActivity > SEVEN_DAYS_MS) {
+    await fetch(getApiUrl("/api/auth/logout"), {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => undefined);
     clearKeycloakSession();
     return false;
   }
-
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    client_id: KEYCLOAK_CONFIG.clientId,
-    refresh_token: refreshToken,
-  });
 
   try {
-    const response = await fetch(`${getRealmUrl()}/protocol/openid-connect/token`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body,
-    });
+    let user = await readSession();
+    if (!user) {
+      const refresh = await fetch(getApiUrl("/api/auth/refresh"), {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!refresh.ok) {
+        clearKeycloakSession();
+        return false;
+      }
+      user = await readSession();
+    }
 
-    if (!response.ok) {
+    if (!user) {
       clearKeycloakSession();
       return false;
     }
 
-    const tokens = (await response.json()) as KeycloakTokenResponse;
-    storeSession(tokens, false);
+    storeProfile(user);
+    if (!lastActivity) updateLastActivity();
     return true;
   } catch {
     clearKeycloakSession();
@@ -203,22 +137,27 @@ export async function ensureActiveKeycloakSession() {
   }
 }
 
-export async function getValidAccessToken() {
-  return await ensureActiveKeycloakSession() ? getAccessToken() : null;
+export async function clearBackendSession() {
+  await fetch(getApiUrl("/api/auth/logout"), {
+    method: "POST",
+    credentials: "include",
+  }).catch(() => undefined);
+  clearKeycloakSession();
 }
 
-export function logoutFromKeycloak() {
-  const idToken = localStorage.getItem(ID_TOKEN_KEY);
-  const url = new URL(`${getRealmUrl()}/protocol/openid-connect/logout`);
-
-  url.searchParams.set("client_id", KEYCLOAK_CONFIG.clientId);
-  url.searchParams.set("post_logout_redirect_uri", window.location.origin);
-  if (idToken) {
-    url.searchParams.set("id_token_hint", idToken);
+export async function logoutFromKeycloak() {
+  try {
+    const response = await fetch(getApiUrl("/api/auth/logout"), {
+      method: "POST",
+      credentials: "include",
+    });
+    const data = response.ok ? await response.json() as { logoutUrl?: string } : {};
+    clearKeycloakSession();
+    window.location.assign(data.logoutUrl || "/");
+  } catch {
+    clearKeycloakSession();
+    window.location.assign("/");
   }
-
-  clearKeycloakSession();
-  window.location.assign(url.toString());
 }
 
 export async function startKeycloakRedirect(mode: LoginMode) {
@@ -234,7 +173,6 @@ export async function startKeycloakRedirect(mode: LoginMode) {
 
   sessionStorage.setItem(AUTH_STATE_KEY, state);
   sessionStorage.setItem(CODE_VERIFIER_KEY, verifier);
-
   url.searchParams.set("client_id", KEYCLOAK_CONFIG.clientId);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", "openid profile email");
@@ -242,7 +180,6 @@ export async function startKeycloakRedirect(mode: LoginMode) {
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
-
   window.location.assign(url.toString());
 }
 
@@ -262,30 +199,26 @@ export async function completeKeycloakLogin(search = window.location.search) {
     throw new Error("Keycloak login could not be completed.");
   }
 
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    client_id: KEYCLOAK_CONFIG.clientId,
-    code,
-    redirect_uri: getRedirectUri(),
-    code_verifier: verifier,
-  });
-
-  const response = await fetch(`${getRealmUrl()}/protocol/openid-connect/token`, {
+  const response = await fetch(getApiUrl("/api/auth/callback"), {
     method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body,
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      code,
+      codeVerifier: verifier,
+      redirectUri: getRedirectUri(),
+    }),
   });
 
   if (!response.ok) {
-    throw new Error("Keycloak token exchange failed.");
+    throw new Error("Keycloak login could not be completed.");
   }
 
-  const tokens = (await response.json()) as KeycloakTokenResponse;
-  storeSession(tokens, true);
   sessionStorage.removeItem(AUTH_STATE_KEY);
   sessionStorage.removeItem(CODE_VERIFIER_KEY);
 
-  return tokens;
+  const active = await ensureActiveKeycloakSession();
+  if (!active) {
+    throw new Error("Keycloak session could not be verified.");
+  }
 }

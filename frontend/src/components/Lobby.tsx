@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import {
   clearKeycloakSession,
-  getAccessToken,
+  hasKeycloakSessionHint,
   logoutFromKeycloak,
 } from "../auth/keycloak";
 
@@ -336,9 +336,9 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     onJoinGame(room.code, room.level, room.currentPlayers);
   };
 
-  const handleLogout = () => {
-    if (getAccessToken()) {
-      logoutFromKeycloak();
+  const handleLogout = async () => {
+    if (hasKeycloakSessionHint()) {
+      await logoutFromKeycloak();
       return;
     }
 
@@ -382,6 +382,9 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
           </button>
           <button className="small-btn" onClick={handleLogout}>
             Sign out
+          </button>
+          <button className="small-btn" onClick={() => { window.location.href = "/settings"; }}>
+            Settings
           </button>
         </div>
       </header>

@@ -14,6 +14,8 @@ import { ReadinessService } from "./application/services/ReadinessService";
 import { IGameRealtimePublisher } from "./ports/IGameRealtimePublisher";
 import { swaggerSpec } from "./config/swagger";
 import { LeaderboardController } from "./controllers/LeaderboardController";
+import { AuthController } from "./controllers/AuthController";
+import { AccountController } from "./controllers/AccountController";
 
 // ── App factory ───────────────────────────────────────────────────────────────
 
@@ -23,6 +25,8 @@ interface AppDependencies {
   readinessService?: ReadinessService;
   realtimePublisher?: IGameRealtimePublisher;
   leaderboardController?: LeaderboardController;
+  authController?: AuthController;
+  accountController?: AccountController;
   corsOrigins?: string[];
   isProduction?: boolean;
 }
@@ -41,6 +45,8 @@ export function createApp({
   readinessService,
   realtimePublisher,
   leaderboardController,
+  authController,
+  accountController,
   corsOrigins,
   isProduction = false,
 }: AppDependencies) {
@@ -53,7 +59,10 @@ export function createApp({
     res.setHeader("Referrer-Policy", "no-referrer");
     next();
   });
-  app.use(cors(corsOrigins ? { origin: corsOrigins } : undefined));
+  app.use(cors({
+    origin: corsOrigins ?? true,
+    credentials: true,
+  }));
   app.use(express.json({ limit: "1mb" }));
 
   // ── Request logging ───────────────────────────────────────────────────────
@@ -80,7 +89,17 @@ export function createApp({
   const gamesCtrl = new GamesController(gameService, realtimePublisher);
   const lobbyCtrl = lobbyService ? new LobbyController(lobbyService) : undefined;
 
+  if (authController) {
+    app.post("/api/auth/callback", asyncHandler(authController.callback.bind(authController)));
+    app.post("/api/auth/refresh", asyncHandler(authController.refresh.bind(authController)));
+    app.post("/api/auth/logout", authController.logout.bind(authController));
+  }
+
   app.use("/api", checkJwt);
+
+  if (authController) {
+    app.get("/api/auth/session", requireAuth, authController.session.bind(authController));
+  }
 
   app.get("/protected", requireAuth, (req: Request, res: Response) => {
     res.json({ 
@@ -107,6 +126,14 @@ export function createApp({
     app.delete("/api/lobby/:id/player/:playerId", asyncHandler(lobbyCtrl.kickPlayer.bind(lobbyCtrl)));
     app.post("/api/lobby/:id/start", asyncHandler(lobbyCtrl.startLobby.bind(lobbyCtrl)));
     app.delete("/api/lobby/:id", asyncHandler(lobbyCtrl.deleteLobby.bind(lobbyCtrl)));
+  }
+
+  if (accountController) {
+    app.delete(
+      "/api/account",
+      requireAuth,
+      asyncHandler(accountController.deleteAccount.bind(accountController)),
+    );
   }
 
   // Leaderboard

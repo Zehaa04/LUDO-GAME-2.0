@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  clearKeycloakSession,
+  clearBackendSession,
   startKeycloakRedirect,
   type LoginMode,
 } from "../auth/keycloak";
@@ -24,8 +24,8 @@ function LoginPage() {
     }
   };
 
-  const handleGuest = () => {
-    clearKeycloakSession();
+  const handleGuest = async () => {
+    await clearBackendSession();
     localStorage.setItem("ludo-user", "Guest");
 
     navigate("/lobby");

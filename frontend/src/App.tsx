@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { useEffect, useState } from "react";
 import {
   ensureActiveKeycloakSession,
-  getAccessToken,
+  hasKeycloakSessionHint,
   updateLastActivity,
 } from "./auth/keycloak";
 import LoginPage from "./pages/LoginPage";
@@ -13,11 +13,12 @@ import LevelsPage from "./pages/LevelsPage";
 import RulesPage from "./pages/RulesPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import LudoBoard from "./components/LudoBoard";
+import SettingsPage from "./pages/SettingsPage";
 
 function RequireSession({ children }: { children: ReactNode }) {
   const isGuest = localStorage.getItem("ludo-user") === "Guest";
   const [hasSession, setHasSession] = useState<boolean | null>(
-    isGuest ? true : getAccessToken() ? null : false
+    isGuest ? true : hasKeycloakSessionHint() ? null : false
   );
 
   useEffect(() => {
@@ -43,7 +44,7 @@ function useActivityTracking() {
     let lastUpdate = 0;
     const recordActivity = () => {
       const now = Date.now();
-      if (!getAccessToken() || now - lastUpdate < 60000) return;
+      if (!hasKeycloakSessionHint() || now - lastUpdate < 60000) return;
       lastUpdate = now;
       updateLastActivity();
     };
@@ -95,6 +96,15 @@ function App() {
           element={
             <RequireSession>
               <LudoBoard />
+            </RequireSession>
+          }
+        />
+
+        <Route
+          path="/settings"
+          element={
+            <RequireSession>
+              <SettingsPage />
             </RequireSession>
           }
         />
