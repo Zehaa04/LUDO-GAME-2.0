@@ -67,6 +67,7 @@ export interface MoveRequest {
 export interface MoveResult {
   valid: boolean;
   reason?: string;
+  delta?: any;
   snapshot: GameState;
 }
 
@@ -166,10 +167,10 @@ export class GameService {
 
     const config = {
       // Restored frontend level configs mapping
-      noSafeSpace: false,
-      friendlyFire: gameLevel >= 2,
-      restrictedMovements: gameLevel >= 3,
-      randomEvents: gameLevel >= 4,
+      noSafeSpace: gameLevel >= 2,
+      friendlyFire: gameLevel >= 3,
+      restrictedMovements: gameLevel >= 4,
+      randomEvents: false,
       playerNames,
       numOfAiPlayers,
       playerColors: [
@@ -270,6 +271,7 @@ export class GameService {
     return {
       valid: result.valid,
       reason: result.reason,
+      delta: result.delta,
       snapshot: this._toGameState(gameId, snapshot, game.level),
     };
   }

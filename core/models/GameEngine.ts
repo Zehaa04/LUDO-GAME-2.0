@@ -166,7 +166,9 @@ export class GameEngine {
 public async rollDice(playerName: string): Promise<number> {
   this.assertCurrentPlayer(playerName);
 
-  const diceValue    = await this.diceService.roll();
+  const diceValue = await this.diceService.roll();
+  
+  
   this.lastDiceValue = diceValue;
 
   // Fire rescue check
@@ -203,7 +205,7 @@ public async rollDice(playerName: string): Promise<number> {
   if (this.consecutiveSixes === 3) {
     this.handleThreeSixes();
     await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
-    return diceValue;
+    return 0;
   }
 
   await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
