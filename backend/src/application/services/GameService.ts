@@ -212,7 +212,7 @@ export class GameService {
   }
 
   // Made playerName optional to support frontend API signature, falling back to current turn
-  async rollDice(gameId: string, playerName?: string): Promise<GameState> {
+  async rollDice(gameId: string, playerName?: string): Promise<RollResult> {
     const game = this._requireGame(gameId);
     const snapshotBeforeRoll = game.getSnapshot();
 
@@ -236,7 +236,10 @@ export class GameService {
 
     await this.coreGameRepo.saveStateAfterMove(newSnapshot);
 
-    return this._toGameState(gameId, newSnapshot, game.level);
+    return {
+      diceValue,
+      gameState: this._toGameState(gameId, newSnapshot, game.level),
+    };
   }
 
   async movePiece(gameId: string, request: MoveRequest): Promise<MoveResult> {

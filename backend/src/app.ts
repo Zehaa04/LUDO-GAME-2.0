@@ -194,9 +194,9 @@ export function createApp({
   app.post(
     "/api/games/:id/roll",
     asyncHandler(async (req, res) => {
-      const game = await gameService.rollDice(req.params.id);
-      realtimePublisher?.gameUpdated(game as any);
-      return res.json(game);
+      const result = await gameService.rollDice(req.params.id);
+      realtimePublisher?.gameUpdated(result.gameState as any);
+      return res.json({ diceValue: result.diceValue, gameState: result.gameState });
     })
   );
 
