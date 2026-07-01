@@ -385,6 +385,29 @@ function LudoBoard() {
     });
   }, [backendSnapshot]);
 
+  const finishedPiecesByColor = useMemo<Record<Color, number>>(() => {
+    const counts: Record<Color, number> = {
+      red: 0,
+      blue: 0,
+      green: 0,
+      yellow: 0,
+    };
+
+    allPieces.forEach((piece) => {
+      if (piece.isFinished) {
+        counts[piece.color] += 1;
+      }
+    });
+
+    return counts;
+  }, [allPieces]);
+
+  const hasFinishedPieces =
+    finishedPiecesByColor.red > 0 ||
+    finishedPiecesByColor.blue > 0 ||
+    finishedPiecesByColor.green > 0 ||
+    finishedPiecesByColor.yellow > 0;
+
   const currentPlayer = useMemo(() => {
     if (!backendSnapshot) return null;
 
@@ -728,20 +751,33 @@ function LudoBoard() {
 
     let className = "cell";
 
-    const topLeftBase = row < 6 && col < 6;
-    const topRightBase = row < 6 && col > 8;
-    const bottomLeftBase = row > 8 && col < 6;
-    const bottomRightBase = row > 8 && col > 8;
+    const topLeftBaseArea = row < 6 && col < 6;
+    const topRightBaseArea = row < 6 && col > 8;
+    const bottomLeftBaseArea = row > 8 && col < 6;
+    const bottomRightBaseArea = row > 8 && col > 8;
+
+    const topLeftHome = row >= 1 && row <= 4 && col >= 1 && col <= 4;
+    const topRightHome = row >= 1 && row <= 4 && col >= 10 && col <= 13;
+    const bottomLeftHome = row >= 10 && row <= 13 && col >= 1 && col <= 4;
+    const bottomRightHome = row >= 10 && row <= 13 && col >= 10 && col <= 13;
+
     const center = row >= 6 && row <= 8 && col >= 6 && col <= 8;
 
-    if (topLeftBase) {
+    if (topLeftHome) {
       className += " base red-base";
-    } else if (topRightBase) {
+    } else if (topRightHome) {
       className += " base blue-base";
-    } else if (bottomLeftBase) {
+    } else if (bottomLeftHome) {
       className += " base green-base";
-    } else if (bottomRightBase) {
+    } else if (bottomRightHome) {
       className += " base yellow-base";
+    } else if (
+      topLeftBaseArea ||
+      topRightBaseArea ||
+      bottomLeftBaseArea ||
+      bottomRightBaseArea
+    ) {
+      className += " base-margin";
     } else if (center) {
       className += " center";
     } else if (mainRoute.includes(key)) {
@@ -806,7 +842,32 @@ function LudoBoard() {
             <div className="finish-part finish-blue" />
             <div className="finish-part finish-green" />
             <div className="finish-part finish-yellow" />
-            <span className="crown">♕</span>
+
+            {finishedPiecesByColor.red > 0 && (
+              <span className="finish-count finish-count-red">
+                {finishedPiecesByColor.red}
+              </span>
+            )}
+
+            {finishedPiecesByColor.blue > 0 && (
+              <span className="finish-count finish-count-blue">
+                {finishedPiecesByColor.blue}
+              </span>
+            )}
+
+            {finishedPiecesByColor.green > 0 && (
+              <span className="finish-count finish-count-green">
+                {finishedPiecesByColor.green}
+              </span>
+            )}
+
+            {finishedPiecesByColor.yellow > 0 && (
+              <span className="finish-count finish-count-yellow">
+                {finishedPiecesByColor.yellow}
+              </span>
+            )}
+
+            {!hasFinishedPieces && <span className="crown">♕</span>}
           </div>
         )}
 
