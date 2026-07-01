@@ -1,10 +1,21 @@
 import { GameEngine, GameEngineConfig } from "../models/GameEngine";
 import { IDiceService }                 from "../ports/IDiceService";
 import { IGameRepository }              from "../ports/IGameRepository";
+import { PlayerColor }                  from "../models/types";
 
 
 const makeDice = (value: number): IDiceService => ({
   roll: async () => value,
+});
+
+const makeDiceSequence = (...values: number[]): jest.Mocked<IDiceService> => ({
+  roll: jest.fn(async () => {
+    const nextValue = values.shift();
+    if (nextValue === undefined) {
+      throw new Error("No dice value configured for this roll");
+    }
+    return nextValue;
+  }),
 });
 
 const makeRepo = (): IGameRepository => ({
@@ -165,5 +176,225 @@ describe("GameEngine — handleMoveRequest", () => {
     const snapshot = engine.getSnapshot();
     const alice    = snapshot.players.find(p => p.name === "Alice")!;
     expect(alice.figures[0].currentTileId).not.toContain("BASE");
+  });
+
+  test("records a triggered random event in the persisted move snapshot", async () => {
+    const repo = {
+      saveInitialState: jest.fn(),
+      saveStateAfterRoll: jest.fn(),
+      saveStateAfterMove: jest.fn(),
+      markGameEnded: jest.fn(),
+      loadLatestState: jest.fn(),
+    };
+    const dice = makeDiceSequence(6, 1);
+    const randomSpy = jest
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)   // trigger random event
+      .mockReturnValueOnce(0.6) // select SHIELD event
+      .mockReturnValue(0);      // shield first eligible figure per player
+    const engine = new GameEngine(
+      "game-random",
+      {
+        ...baseConfig,
+        randomEvents: true,
+        playerColors: [PlayerColor.Red, PlayerColor.Blue],
+      },
+      dice,
+      repo,
+      () => {},
+    );
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 1, pieceId: 0 });
+
+    const persistedSnapshot = repo.saveStateAfterMove.mock.calls[repo.saveStateAfterMove.mock.calls.length - 1]?.[0];
+    expect(persistedSnapshot.lastRandomEvent).toMatchObject({
+      type: "SHIELD",
+      grantsExtraRoll: false,
+      affected: expect.arrayContaining([
+        expect.objectContaining({ playerName: "Alice", figureId: 0, isShielded: true }),
+        expect.objectContaining({ playerName: "Bob", figureId: 0, isShielded: true }),
+      ]),
+    });
+    expect(persistedSnapshot.players.flatMap((player: any) => player.figures).filter((figure: any) => figure.isShielded)).toHaveLength(2);
+    randomSpy.mockRestore();
+  });
+
+  test("applies EARTHQUAKE events to board positions and persists the affected snapshot", async () => {
+    const repo = {
+      saveInitialState: jest.fn(),
+      saveStateAfterRoll: jest.fn(),
+      saveStateAfterMove: jest.fn(),
+      markGameEnded: jest.fn(),
+      loadLatestState: jest.fn(),
+    };
+    const engine = new GameEngine(
+      "game-earthquake",
+      {
+        ...baseConfig,
+        randomEvents: true,
+        playerColors: [PlayerColor.Red, PlayerColor.Blue],
+      },
+      makeDiceSequence(1),
+      repo,
+      () => {},
+    );
+    const board = (engine as any).board;
+    const aliceFigure = board.getTile("Red_BASE_0").currentFigures[0];
+    board.moveFigure(aliceFigure, "Red_BASE_0", "TRACK_20");
+    const randomSpy = jest
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0) // trigger random event
+      .mockReturnValueOnce(0) // select EARTHQUAKE
+      .mockReturnValueOnce(0) // move 1 step
+      .mockReturnValueOnce(0); // move forward
+
+    await engine.rollDice("Alice");
+    const result = await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 1, pieceId: 0 });
+    expect(result.valid).toBe(true);
+    const snapshot = result.snapshot!;
+
+    expect(snapshot.lastRandomEvent).toMatchObject({
+      type: "EARTHQUAKE",
+      grantsExtraRoll: false,
+      affected: expect.arrayContaining([
+        expect.objectContaining({
+          playerName: "Alice",
+          figureId: 0,
+          fromTileId: "TRACK_21",
+          toTileId: "TRACK_22",
+        }),
+      ]),
+    });
+    expect(snapshot.players[0].figures[0].currentTileId).toBe("TRACK_22");
+    randomSpy.mockRestore();
+  });
+
+  test("resolves FIRE rescue failure by sending the burning figure back to base", async () => {
+    const repo = {
+      saveInitialState: jest.fn(),
+      saveStateAfterRoll: jest.fn(),
+      saveStateAfterMove: jest.fn(),
+      markGameEnded: jest.fn(),
+      loadLatestState: jest.fn(),
+    };
+    const engine = new GameEngine(
+      "game-fire-fail",
+      {
+        ...baseConfig,
+        randomEvents: true,
+        playerColors: [PlayerColor.Red, PlayerColor.Blue],
+      },
+      makeDiceSequence(1, 1, 2),
+      repo,
+      () => {},
+    );
+    const board = (engine as any).board;
+    const aliceFigure = board.getTile("Red_BASE_0").currentFigures[0];
+    board.moveFigure(aliceFigure, "Red_BASE_0", "TRACK_20");
+    const randomSpy = jest
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)   // trigger random event
+      .mockReturnValueOnce(0.3) // select FIRE
+      .mockReturnValueOnce(0)   // select Alice's eligible figure
+      .mockReturnValueOnce(0);  // save roll is 1
+
+    await engine.rollDice("Alice");
+    const fireMove = await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 1, pieceId: 0 });
+    expect(fireMove.valid).toBe(true);
+    expect(fireMove.snapshot!.lastRandomEvent).toMatchObject({
+      type: "FIRE",
+      affected: [expect.objectContaining({ playerName: "Alice", figureId: 0, onFire: true })],
+    });
+
+    await engine.rollDice("Bob");
+    engine.skipMove("Bob");
+    await engine.rollDice("Alice");
+
+    const snapshot = engine.getSnapshot();
+    expect(snapshot.players[0].figures[0].currentTileId).toBe("Red_BASE_0");
+    expect(snapshot.figuresOnFire).toEqual([]);
+    randomSpy.mockRestore();
+  });
+
+  test("resolves FIRE rescue success by keeping the burning figure on the board", async () => {
+    const repo = {
+      saveInitialState: jest.fn(),
+      saveStateAfterRoll: jest.fn(),
+      saveStateAfterMove: jest.fn(),
+      markGameEnded: jest.fn(),
+      loadLatestState: jest.fn(),
+    };
+    const engine = new GameEngine(
+      "game-fire-save",
+      {
+        ...baseConfig,
+        randomEvents: true,
+        playerColors: [PlayerColor.Red, PlayerColor.Blue],
+      },
+      makeDiceSequence(1, 1, 1),
+      repo,
+      () => {},
+    );
+    const board = (engine as any).board;
+    const aliceFigure = board.getTile("Red_BASE_0").currentFigures[0];
+    board.moveFigure(aliceFigure, "Red_BASE_0", "TRACK_20");
+    const randomSpy = jest
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.3)
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0);
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 1, pieceId: 0 });
+    await engine.rollDice("Bob");
+    engine.skipMove("Bob");
+    await engine.rollDice("Alice");
+
+    const snapshot = engine.getSnapshot();
+    expect(snapshot.players[0].figures[0].currentTileId).not.toContain("BASE");
+    expect(snapshot.figuresOnFire).toEqual([]);
+    randomSpy.mockRestore();
+  });
+
+  test("records LIGHTNING events as extra-roll random events", async () => {
+    const repo = {
+      saveInitialState: jest.fn(),
+      saveStateAfterRoll: jest.fn(),
+      saveStateAfterMove: jest.fn(),
+      markGameEnded: jest.fn(),
+      loadLatestState: jest.fn(),
+    };
+    const randomSpy = jest
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)    // trigger random event
+      .mockReturnValueOnce(0.9); // select LIGHTNING
+    const engine = new GameEngine(
+      "game-lightning",
+      {
+        ...baseConfig,
+        randomEvents: true,
+        playerColors: [PlayerColor.Red, PlayerColor.Blue],
+      },
+      makeDiceSequence(6, 1),
+      repo,
+      () => {},
+    );
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+    await engine.rollDice("Alice");
+    const result = await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 1, pieceId: 0 });
+    expect(result.valid).toBe(true);
+
+    expect(result.snapshot!.lastRandomEvent).toMatchObject({
+      type: "LIGHTNING",
+      grantsExtraRoll: true,
+      affected: [],
+    });
+    randomSpy.mockRestore();
   });
 });

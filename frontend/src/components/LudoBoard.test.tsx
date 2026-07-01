@@ -60,4 +60,39 @@ describe("LudoBoard", () => {
     expect(screen.queryByText("Game Finished")).not.toBeInTheDocument();
     expect(screen.getByText("Fox can roll now")).toBeInTheDocument();
   });
+
+  it("renders persisted room code, level, and active level settings", () => {
+    localStorage.setItem("ludo-user", "Guest");
+    localStorage.setItem("room-code", "AB123");
+    localStorage.setItem("ludo-level", "4");
+    localStorage.setItem("ludo-settings", JSON.stringify({
+      randomEvents: true,
+      noSafeSpaces: true,
+      friendlyFire: true,
+      restrictedMovement: true,
+    }));
+
+    render(<LudoBoard />);
+
+    expect(screen.getAllByText("Room AB123")).toHaveLength(2);
+    expect(screen.getByText("Level 4")).toBeInTheDocument();
+    expect(screen.getByText("Random Events")).toBeInTheDocument();
+    expect(screen.getByText("No Safe Spaces")).toBeInTheDocument();
+    expect(screen.getByText("Friendly Fire")).toBeInTheDocument();
+    expect(screen.getByText("Restricted Movement")).toBeInTheDocument();
+  });
+
+  it("returns to lobby and clears room state", () => {
+    localStorage.setItem("ludo-user", "Guest");
+    localStorage.setItem("room-code", "AB123");
+    localStorage.setItem("joined-room", "AB123");
+
+    render(<LudoBoard />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Lobby" }));
+
+    expect(localStorage.getItem("room-code")).toBeNull();
+    expect(localStorage.getItem("joined-room")).toBeNull();
+    expect(mockNavigate).toHaveBeenCalledWith("/lobby");
+  });
 });

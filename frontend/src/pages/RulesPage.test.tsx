@@ -81,4 +81,14 @@ describe("RulesPage", () => {
     });
     expect(fetchMock).toHaveBeenCalledWith("/rules/de.json");
   });
+
+  it("navigates back to the lobby", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+
+    render(<RulesPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Lobby" }));
+
+    expect(mockNavigate).toHaveBeenCalledWith("/lobby");
+  });
 });

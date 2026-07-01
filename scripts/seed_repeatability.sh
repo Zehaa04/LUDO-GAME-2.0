@@ -55,7 +55,7 @@ default_test_port() {
 export MAIN_DB_PORT
 export GAME_DB_PORT
 
-# In GitLab CI with docker:dind, localhost refers to the job container.
+# In Docker-in-Docker environments, localhost refers to the job container.
 # The published compose ports are reachable via the dind service host "docker".
 if [[ "${CI:-}" == "true" ]]; then
   : "${DATABASE_URL:=postgresql://ludo:ludo@docker:${MAIN_DB_PORT}/ludo_main?schema=public}"
@@ -107,6 +107,39 @@ game_count() {
   run_compose exec -T db-game psql -U ludo -d ludo_game -tAc "SELECT COUNT(*) FROM \"$1\";"
 }
 
+leaderboard_top5() {
+  run_compose exec -T db-main psql -U ludo -d ludo_main -tAc "
+    WITH aggregated AS (
+      SELECT s.player_id, p.nickname, SUM(s.xp) AS total_xp, SUM(s.score) AS total_score
+      FROM stats_player s
+      INNER JOIN player p ON p.id = s.player_id
+      GROUP BY s.player_id, p.nickname
+    ),
+    ranked AS (
+      SELECT RANK() OVER (ORDER BY total_xp DESC, total_score DESC, nickname ASC) AS rank, nickname
+      FROM aggregated
+    )
+    SELECT string_agg(nickname, ',' ORDER BY rank, nickname) FROM ranked WHERE rank <= 5;
+  "
+}
+
+leaderboard_rank() {
+  local nickname="$1"
+  run_compose exec -T db-main psql -U ludo -d ludo_main -tAc "
+    WITH aggregated AS (
+      SELECT s.player_id, p.nickname, SUM(s.xp) AS total_xp, SUM(s.score) AS total_score
+      FROM stats_player s
+      INNER JOIN player p ON p.id = s.player_id
+      GROUP BY s.player_id, p.nickname
+    ),
+    ranked AS (
+      SELECT RANK() OVER (ORDER BY total_xp DESC, total_score DESC, nickname ASC) AS rank, nickname
+      FROM aggregated
+    )
+    SELECT rank FROM ranked WHERE nickname = '$nickname';
+  "
+}
+
 assert_count() {
   local label="$1"
   local actual="$2"
@@ -137,17 +170,27 @@ stats_first="$(main_count stats_player)"
 states_first="$(game_count game_state)"
 events_first="$(game_count game_event)"
 lobby_code_first="$(run_compose exec -T db-main psql -U ludo -d ludo_main -tAc 'SELECT lobby_code FROM lobby LIMIT 1;')"
+leaderboard_top5_first="$(leaderboard_top5)"
+grace_rank_first="$(leaderboard_rank grace)"
 
-assert_count player "$players_first" 4
+assert_count player "$players_first" 7
 assert_count lobby "$lobbies_first" 1
 assert_count player_lobby "$player_lobbies_first" 4
 assert_count game "$games_first" 1
 assert_count player_game "$player_games_first" 4
-assert_count stats_player "$stats_first" 4
+assert_count stats_player "$stats_first" 7
 assert_count game_state "$states_first" 4
 assert_count game_event "$events_first" 0
 if [[ ! "$lobby_code_first" =~ ^[[:alnum:]]{5}$ ]]; then
   echo "[seed] ERROR: expected one five-character alphanumeric lobby code, got '$lobby_code_first'" >&2
+  exit 1
+fi
+if [[ "$leaderboard_top5_first" != "carol,alice,denny,emma,bob" ]]; then
+  echo "[seed] ERROR: unexpected seeded leaderboard top5 order: '$leaderboard_top5_first'" >&2
+  exit 1
+fi
+if [[ "$grace_rank_first" != "7" ]]; then
+  echo "[seed] ERROR: expected seeded grace rank 7, got '$grace_rank_first'" >&2
   exit 1
 fi
 
@@ -167,6 +210,14 @@ assert_unchanged game_event "$events_first" "$(game_count game_event)"
 lobby_code_second="$(run_compose exec -T db-main psql -U ludo -d ludo_main -tAc 'SELECT lobby_code FROM lobby LIMIT 1;')"
 if [[ "$lobby_code_second" != "$lobby_code_first" ]]; then
   echo "[seed] ERROR: lobby code changed after second seed: '$lobby_code_first' -> '$lobby_code_second'" >&2
+  exit 1
+fi
+if [[ "$(leaderboard_top5)" != "$leaderboard_top5_first" ]]; then
+  echo "[seed] ERROR: leaderboard top5 order changed after second seed" >&2
+  exit 1
+fi
+if [[ "$(leaderboard_rank grace)" != "$grace_rank_first" ]]; then
+  echo "[seed] ERROR: grace leaderboard rank changed after second seed" >&2
   exit 1
 fi
 

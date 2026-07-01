@@ -19,6 +19,7 @@ import { WebSocketReadinessCheck } from "./adapters/out/readiness/WebSocketReadi
 import { LeaderboardRepository } from "./adapters/out/repositories/LeaderboardRepository";
 import { GetGlobalLeaderboardUseCase } from "./application/services/usecases/GetGlobalLeaderboardUseCase";
 import { LeaderboardController } from "./controllers/LeaderboardController";
+import { HttpDiceService } from "./adapters/out/dice/HttpDiceService";
 import { KeycloakSessionAdapter } from "./adapters/out/auth/KeycloakSessionAdapter";
 import { KeycloakIdentityAdminAdapter } from "./adapters/out/auth/KeycloakIdentityAdminAdapter";
 import { AuthSessionService } from "./application/services/AuthSessionService";
@@ -42,6 +43,7 @@ const lobbyRepository = new LobbyRepository(mainDb, playerRepository);
 const leaderboardRepository = new LeaderboardRepository(mainDb);
 const getGlobalLeaderboardUseCase = new GetGlobalLeaderboardUseCase(leaderboardRepository);
 const leaderboardController = new LeaderboardController(getGlobalLeaderboardUseCase);
+const diceService = new HttpDiceService(process.env.DICE_SERVICE_URL);
 const keycloakUrl = process.env.KEYCLOAK_URL ?? "http://192.168.64.139:8080";
 const keycloakRealm = process.env.KEYCLOAK_REALM ?? "isep-01";
 const frontendUrl = (process.env.FRONTEND_URL ?? config.corsOrigins?.[0] ?? "http://localhost:5173")
@@ -81,6 +83,7 @@ const gameService = new GameService(
   eventPublisher,
   mainDb,
   gameDb,
+  diceService,
 );
 
 const lobbyService = new LobbyService(

@@ -8,9 +8,9 @@ services:
     volumes: !reset []
     environment:
       JWT_SECRET: ${SMOKE_JWT_SECRET:-smoke-test-secret-with-sufficient-length}
-      KEYCLOAK_URL: http://192.168.64.139:8080
-      KEYCLOAK_ISSUER: http://192.168.64.139:8080/realms/isep-01
-      KEYCLOAK_JWKS_URI: http://192.168.64.139:8080/realms/isep-01/protocol/openid-connect/certs
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://192.168.64.139:8080}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-http://192.168.64.139:8080/realms/isep-01}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://192.168.64.139:8080/realms/isep-01/protocol/openid-connect/certs}
   frontend:
     ports: !reset []
     volumes: !reset []

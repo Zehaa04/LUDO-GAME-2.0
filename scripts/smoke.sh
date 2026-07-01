@@ -72,7 +72,11 @@ if [[ "$SMOKE_AUTH_MODE" == "keycloak" ]]; then
   wait_http "$KEYCLOAK_URL/realms/isep-01" "keycloak" 30 2 || { dump_docker_debug; exit 1; }
 fi
 wait_http "http://backend:3000/health" "backend" || { dump_docker_debug; exit 1; }
-wait_http "http://backend:3000/ready" "backend readiness" || { dump_docker_debug; exit 1; }
+if [[ "$SMOKE_AUTH_MODE" == "keycloak" ]]; then
+  wait_http "http://backend:3000/ready" "backend readiness" || { dump_docker_debug; exit 1; }
+else
+  echo "[smoke] skipping /ready in local-jwt mode; external Keycloak readiness is covered by keycloak mode"
+fi
 wait_http "http://frontend:5173" "frontend" || { dump_docker_debug; exit 1; }
 
 expect_http_status "http://backend:3000/api/games" "200" "backend /api/games should be reachable inside the container network"

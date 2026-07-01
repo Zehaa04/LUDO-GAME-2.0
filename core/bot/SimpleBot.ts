@@ -5,7 +5,6 @@ import { Figure } from "../models/Figure";
 import { PlayerColor, TileType } from "../models/types";
 import { MoveRequest, MoveResponse } from "../models/Move";
 import { GameEngine } from "../models/GameEngine";
-import { DiceAdapter } from "./DiceAdapter";
 import { MoveExecutor } from "./MoveExecutor";
 
 export class SimpleBot {
@@ -26,8 +25,7 @@ export class SimpleBot {
     this.moveExecutor = moveExecutor;
   }
 
-  static createForGame(gameEngine: GameEngine, botColor: PlayerColor): SimpleBot {
-    const diceService = new DiceAdapter();
+  static createForGame(gameEngine: GameEngine, botColor: PlayerColor, diceService: IDiceService): SimpleBot {
     const moveExecutor = new MoveExecutor(gameEngine);
     const boardReader = gameEngine.getBoard();
     
