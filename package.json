@@ -12,8 +12,9 @@
     "build:frontend": "npm --prefix frontend run build",
     "build:dice": "npm --prefix dice-service run build",
     "build:core": "npm --prefix core run build",
-    "test:all": "docker compose -f docker-compose.yml -f docker-compose.smoke.yml down -v --remove-orphans || true && docker compose -f docker-compose.yml -f docker-compose.test.yml down -v --remove-orphans || true && npm run test:docs && npm run test:prisma:validate && npm run test:builds && npm run test:core && npm run test:dice && npm run test:backend && npm run test:frontend && npm run test:smoke && docker compose -f docker-compose.yml -f docker-compose.smoke.yml down -v --remove-orphans && npm run test:seed && npm run test:db:integration && npm run test:e2e && docker compose -f docker-compose.yml -f docker-compose.test.yml down -v --remove-orphans",
+    "test:all": "bash scripts/test_all.sh",
     "test:builds": "npm run build:backend && npm run build:frontend && npm run build:dice && npm run build:core",
+    "test:coverage": "npm --prefix backend run test:coverage && npm --prefix frontend run test:coverage && npm --prefix core run test:coverage && npm --prefix dice-service run test:coverage",
     "test:backend": "npm --prefix backend test",
     "test:core": "npm --prefix core test",
     "test:db:integration": "bash scripts/db_integration.sh",
@@ -22,6 +23,7 @@
     "test:docs": "bash scripts/doc_consistency.sh",
     "test:e2e": "docker compose -f docker-compose.yml -f docker-compose.test.yml run --build --rm codeception",
     "test:prisma:validate": "bash scripts/prisma_validate.sh",
+    "test:compose:prod": "docker compose -f docker-compose.prod.yml config >/dev/null",
     "test:seed": "bash scripts/seed_repeatability.sh",
     "test:smoke": "bash scripts/smoke.sh",
     "test:today": "npm run test:backend && npm run test:prisma:validate"

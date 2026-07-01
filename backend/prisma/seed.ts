@@ -43,15 +43,43 @@ async function main() {
     }
   })
 
+  const emma = await mainDb.player.upsert({  
+    where:  { nickname: 'emma' },
+    update: {},                               
+    create: {
+      id:       'e5e5e5e5-0000-0000-0000-000000000005',  
+      nickname: 'emma',
+    }
+  })
+
+  const felicity = await mainDb.player.upsert({  
+    where:  { nickname: 'felicity' },
+    update: {},                               
+    create: {
+      id:       'f6f6f6f6-0000-0000-0000-000000000006',  
+      nickname: 'felicity',
+    }
+  })
+
+  const grace = await mainDb.player.upsert({  
+    where:  { nickname: 'grace' },
+    update: {},                               
+    create: {
+      id:       'a7a7a7a7-0000-0000-0000-000000000007',  
+      nickname: 'grace',
+    }
+  })
+
+
   console.log('--- Players created:', alice.nickname, bob.nickname, carol.nickname, denny.nickname)  // FIX: was dp1/dp2/dp3/dp4
 
   // ── Lobby ─────────────────────────────────────────────────
   const lobby = await mainDb.lobby.upsert({
-    where:  { lobbyCode: 'deadbeef-0000-0000-0000-000000000001' },  
+    where:  { lobbyCode: 'ABCDE' },
     update: {},                                                     
     create: {
       id:        'eeeeeeee-0000-0000-0000-000000000001',
-      lobbyCode: 'deadbeef-0000-0000-0000-000000000001',
+      lobbyCode: 'ABCDE',
       lobbyMode: 'Online',
     }
   })
@@ -115,6 +143,9 @@ async function main() {
       { playerId: bob.id,   gameFormat: 'Individual', level: 1, mode: 'Online', wins: 3, losses: 4, score: 210, xp: 80  },
       { playerId: carol.id, gameFormat: 'Individual', level: 1, mode: 'Online', wins: 7, losses: 1, score: 490, xp: 200 },
       { playerId: denny.id, gameFormat: 'Individual', level: 1, mode: 'Online', wins: 2, losses: 2, score: 200, xp: 100 }, 
+      { playerId: emma.id, gameFormat: 'Individual', level: 1, mode: 'Online', wins: 3, losses: 1, score: 500, xp: 90 }, 
+      { playerId: felicity.id, gameFormat: 'Individual', level: 1, mode: 'Online', wins: 0, losses: 2, score: 100, xp: 50 },
+      { playerId: grace.id, gameFormat: 'Individual', level: 1, mode: 'Online', wins: 1, losses: 3, score: 50, xp: 10}, 
     ]
   })
 

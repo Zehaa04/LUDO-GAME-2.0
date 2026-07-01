@@ -2,7 +2,7 @@ import { IDiceService } from "@core/ports/IDiceService";
 
 /**
  * HTTP adapter for the dice microservice.
- * Implements IDiceService by calling POST /api/v1/dice/roll.
+ * Implements IDiceService by calling GET /api/v1/dice/roll.
  * Falls back to a local random value if the microservice is unreachable,
  * so the game can continue even when dice-service is down.
  *
@@ -23,6 +23,9 @@ export class HttpDiceService implements IDiceService {
         throw new Error(`Dice service responded ${response.status}`);
       }
       const data = (await response.json()) as { value: number };
+      if (!Number.isInteger(data.value) || data.value < 1 || data.value > 6) {
+        throw new Error(`Dice service returned invalid value ${data.value}`);
+      }
       return data.value;
     } catch (error) {
       console.warn("[HttpDiceService] Microservice unavailable, using local fallback:", error);

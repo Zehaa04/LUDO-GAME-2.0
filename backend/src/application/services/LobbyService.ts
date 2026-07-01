@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { IGameManagementRepository } from "../../ports/IGameManagementRepository";
-import { ILobbyRepository, IPlayerRepository } from "../../ports/ILobbyRepository";
+import { ILobbyRepository } from "../../ports/ILobbyRepository";
+import { IPlayerRepository } from "../../ports/IPlayerRepository";
 import { GameState } from "@core/game.types";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
 import { GameService } from "./GameService";
@@ -61,10 +62,7 @@ export class LobbyService {
 
       let player;
       if (playerId) {
-        player = await this.playerRepository.findById(playerId, tx);
-        if (!player) {
-          throw new Error("Player not found");
-        }
+        player = await this.playerRepository.findOrCreateByIdentity(playerId, playerName, tx);
       } else {
         player = await this.playerRepository.findOrCreateByNickname(playerName, tx);
       }

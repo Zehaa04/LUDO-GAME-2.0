@@ -26,12 +26,8 @@ export class Figure {
         return this.state;
     }
 
-    setPosition(tileId: string): void {
-        this.currentTileId = tileId;
-    }
-
     _setPosition(tileId: string): void {
-        this.setPosition(tileId);
+        this.currentTileId = tileId;
     }
 
     getCurrentTileId(): string {

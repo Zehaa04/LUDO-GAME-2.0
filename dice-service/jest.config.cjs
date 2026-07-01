@@ -7,4 +7,5 @@ module.exports = {
   },
   clearMocks: true,
   resetMocks: true,
+  collectCoverageFrom: ["src/**/*.ts", "!src/index.ts"],
 };

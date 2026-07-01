@@ -9,6 +9,7 @@ import { IGameRealtimePublisher } from "../src/ports/IGameRealtimePublisher";
 
 jest.mock("../src/middleware/auth", () => ({
   checkJwt: (_req: any, _res: any, next: any) => next(),
+  requireAuth: (_req: any, _res: any, next: any) => next(),
 }));
 
 import { createApp } from "../src/app";
@@ -86,6 +87,45 @@ describe("production app behavior", () => {
     expect(res.status).toBe(200);
     expect(res.headers["x-content-type-options"]).toBe("nosniff");
     expect(res.headers["referrer-policy"]).toBe("no-referrer");
+  });
+
+  it("serves the Swagger UI when swagger-ui-express is available", async () => {
+    const res = await request(buildApp()).get("/api-docs/");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/text\/html/);
+    expect(res.text).toContain("Swagger UI");
+  });
+
+  it("returns the OpenAPI JSON fallback when swagger-ui-express is unavailable", async () => {
+    let fallbackApp: ReturnType<typeof createApp> | undefined;
+    jest.doMock("swagger-ui-express", () => {
+      throw new Error("swagger UI unavailable");
+    });
+
+    try {
+      jest.isolateModules(() => {
+        const { createApp: createFallbackApp } = require("../src/app") as {
+          createApp: typeof createApp;
+        };
+        fallbackApp = createFallbackApp({ gameService: {} as GameService });
+      });
+    } finally {
+      jest.dontMock("swagger-ui-express");
+    }
+
+    expect(fallbackApp).toBeDefined();
+    const res = await request(fallbackApp!).get("/api-docs");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(res.body).toMatchObject({
+      openapi: "3.0.0",
+      info: { title: "Ludo Game API" },
+    });
+    expect(res.body.paths).toHaveProperty("/api/games");
+    expect(res.body.paths).toHaveProperty("/api/lobby");
+    expect(res.body.paths).toHaveProperty("/api/leaderboard/global");
   });
 
   it("publishes created games to the realtime publisher", async () => {
@@ -192,11 +232,9 @@ describe("production app behavior", () => {
 
   it("GET /ready returns JSON 500 when the readiness service throws", async () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
-    const readinessService = {
-      getReadiness: async () => {
-        throw new Error("readiness exploded");
-      },
-    } as unknown as ReadinessService;
+    const readinessService = new ReadinessService([
+      { name: "db-main", check: async () => Promise.reject(new Error("readiness exploded")) },
+    ]);
 
     const res = await request(buildApp(readinessService)).get("/ready");
 

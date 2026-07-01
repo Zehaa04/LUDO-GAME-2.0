@@ -7,27 +7,31 @@ import { GameService } from "../src/application/services/GameService";
 
 const mockGames = new Map<string, GameState>();
 
-jest.mock("../src/middleware/auth", () => ({
-  checkJwt: (req: any, res: any, next: any) => {
-    const authHeader = req.headers?.authorization;
-    const expectedIssuer = "http://localhost:8080/realms/isep-01";
+jest.mock("../src/middleware/auth", () => {
+  const keycloakUrl = process.env.KEYCLOAK_URL || "http://192.168.64.139:8080";
+  const realm = process.env.KEYCLOAK_REALM || "isep-01";
+  const expectedIssuer = process.env.KEYCLOAK_ISSUER || `${keycloakUrl}/realms/${realm}`;
 
-    const decodePayload = (token: string) => {
-      const parts = token.split(".");
-      if (parts.length !== 3) {
-        return null;
-      }
-      try {
-        const payload = JSON.parse(
-          Buffer.from(parts[1], "base64url").toString("utf8")
-        );
-        return payload;
-      } catch {
-        return null;
-      }
-    };
+  const decodePayload = (token: string) => {
+    const parts = token.split(".");
+    if (parts.length !== 3) {
+      return null;
+    }
+    try {
+      return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    } catch {
+      return null;
+    }
+  };
+
+  const authenticate = (req: any, res: any, next: any, requireToken: boolean) => {
+    const authHeader = req.headers?.authorization;
 
     if (!authHeader) {
+      if (!requireToken) {
+        req.auth = null;
+        return next();
+      }
       return res.status(401).json({ error: "Unauthorized" });
     }
 
@@ -56,16 +60,25 @@ jest.mock("../src/middleware/auth", () => ({
     }
 
     return res.status(401).json({ error: "Unauthorized" });
-  },
-}));
+  };
+
+  return {
+    checkJwt: (req: any, res: any, next: any) => authenticate(req, res, next, false),
+    requireAuth: (req: any, res: any, next: any) => authenticate(req, res, next, true),
+  };
+});
 
 import { createApp } from "../src/app";
 
+const currentTestIssuer = () => {
+  const keycloakUrl = process.env.KEYCLOAK_URL || "http://192.168.64.139:8080";
+  const realm = process.env.KEYCLOAK_REALM || "isep-01";
+  return process.env.KEYCLOAK_ISSUER || `${keycloakUrl}/realms/${realm}`;
+};
+
 const testRepository: IGameManagementRepository = {
   getAllGamesByStatus: async (status, level) => {
-    const games = Array.from(mockGames.values()).filter(game =>
-      status === "FINISHED" ? game.status === "FINISHED" : game.status !== "FINISHED"
-    );
+    const games = Array.from(mockGames.values()).filter(game => game.status === status);
     return level === undefined ? games : games.filter(game => game.level === level);
   },
   getGameById: async (id: string) => mockGames.get(id) || null,
@@ -143,6 +156,57 @@ describe("Backend smoke / contract tests", () => {
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
   });
+
+  it.each(["LOBBY", "ACTIVE", "FINISHED"] as const)(
+    "GET /api/games?status=%s returns only games with the requested status",
+    async (status) => {
+      const fixtures: GameState[] = [
+        {
+          id: "lobby-game",
+          status: "LOBBY",
+          players: [],
+          pawnPositions: {},
+          currentTurn: "",
+          level: 0,
+        },
+        {
+          id: "active-game",
+          status: "ACTIVE",
+          players: ["Alice", "Bob"],
+          pawnPositions: {},
+          currentTurn: "Alice",
+          level: 1,
+        },
+        {
+          id: "finished-game",
+          status: "FINISHED",
+          players: ["Carol", "Denny"],
+          pawnPositions: {},
+          currentTurn: "Carol",
+          level: 2,
+        },
+      ];
+      fixtures.forEach(game => mockGames.set(game.id, game));
+
+      const res = await request(app).get(`/api/games?status=${status}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
+      expect(res.body[0]).toMatchObject({ status });
+    },
+  );
+
+  it.each(["WAITING", "active", ""])(
+    "GET /api/games rejects invalid status value %p",
+    async (status) => {
+      const res = await request(app).get(`/api/games?status=${status}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        error: "Invalid status. Must be LOBBY, ACTIVE, or FINISHED",
+      });
+    },
+  );
 
   it("GET /api/games?level=<0..4> returns only matching levels", async () => {
     for (const level of [0, 1, 2, 3, 4]) {
@@ -238,7 +302,7 @@ describe("Backend smoke / contract tests", () => {
   it("GET /protected rejects token from wrong issuer/realm", async () => {
     const token = buildUnsignedJwt({
       sub: "test-user",
-      iss: "http://localhost:8080/realms/wrong-realm",
+      iss: currentTestIssuer().replace(/\/realms\/[^/]+$/, "/realms/wrong-realm"),
       exp: Math.floor(Date.now() / 1000) + 60,
     });
     const res = await request(app)
@@ -257,7 +321,7 @@ describe("Backend smoke / contract tests", () => {
   it("GET /protected rejects expired token", async () => {
     const token = buildUnsignedJwt({
       sub: "test-user",
-      iss: "http://localhost:8080/realms/isep-01",
+      iss: currentTestIssuer(),
       exp: Math.floor(Date.now() / 1000) - 60,
     });
     const res = await request(app)

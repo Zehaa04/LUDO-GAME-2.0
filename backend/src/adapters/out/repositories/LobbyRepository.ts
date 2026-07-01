@@ -1,6 +1,7 @@
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
 import { randomUUID } from "crypto";
-import { ILobbyRepository, IPlayerRepository, LobbyStatus } from "../../../ports/ILobbyRepository";
+import { ILobbyRepository, LobbyStatus } from "../../../ports/ILobbyRepository";
+import { IPlayerRepository } from "../../../ports/IPlayerRepository";
 import { LobbyState, LobbyPlayer } from "../../../application/services/LobbyService";
 import { generateLobbyCode } from "../../../core/utils/generateLobbyCode";
 
@@ -16,12 +17,8 @@ export class LobbyRepository implements ILobbyRepository {
     const dbClient = tx || this.prisma;
     
     const player = hostPlayerId
-      ? await this.playerRepository.findById(hostPlayerId, dbClient)
+      ? await this.playerRepository.findOrCreateByIdentity(hostPlayerId, hostName, dbClient)
       : await this.playerRepository.findOrCreateByNickname(hostName, dbClient);
-
-    if (!player) {
-      throw new Error("Player not found");
-    }
 
     const created = await (dbClient as any).lobby.create({
       data: {
@@ -167,7 +164,7 @@ export class LobbyRepository implements ILobbyRepository {
     return {
       id: lobby.id,
       code: lobby.lobbyCode,
-      hostId: host.name,
+      hostId: host.id,
       players,
       status: this._determineStatus(lobby),
       gameId: lobby.currentGameId ?? undefined,

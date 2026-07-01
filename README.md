@@ -2,7 +2,7 @@
 
 ## Project Overview
 This project is part of an interdisciplinary software engineering project at Hof University.
-The goal is to develop a multiplayer Ludo game platform that can be used via Web, Mobile App, and CLI.
+The goal is to develop a multiplayer Ludo game platform that can be used via Web and CLI. A mobile client is not currently active in this repository.
 The system will be implemented using Hexagonal Architecture and Microservices.
 
 ## Project Goals
@@ -13,7 +13,7 @@ The system will be implemented using Hexagonal Architecture and Microservices.
 - Different game levels
 - Notifications
 - Web interface
-- Mobile app
+- Mobile app (not currently active)
 - CLI interface
 - Automated tests
 - Documentation
@@ -134,7 +134,7 @@ ludo-game-isep01/
 │
 ├── docker-compose.yml                # Main Docker Compose configuration
 ├── docker-compose.test.yml           # Test-specific Docker configuration
-└── .gitlab-ci.yml                    # GitLab CI pipeline configuration
+└── package.json                       # Local validation script entrypoints
 ```
 
 ## Technology Stack
@@ -143,7 +143,7 @@ ludo-game-isep01/
 | Backend | Node.js (TypeScript) |
 | Core | TypeScript |
 | Frontend | React |
-| Mobile | React Native |
+| Mobile | Not currently active (the former React Native module was removed) |
 | CLI | Python |
 | Database | PostgreSQL |
 | Authentication | Keycloak |
@@ -167,7 +167,7 @@ docker compose up --build -d
 ### Access services
 - Frontend: http://localhost:5173
 - Backend health: http://localhost:3000/health
-- Keycloak: http://localhost:8080 (credentials - admin/admin)
+- Keycloak: http://192.168.64.139:8080 (course server, realm `isep-01`)
 - Postgres (main DB): `docker compose exec db-main psql -U ludo -d ludo_main`
 - Postgres (game DB): `docker compose exec db-game psql -U ludo -d ludo_game`
 
@@ -197,7 +197,7 @@ Run the E2E tests:
 ```
 docker compose -f docker-compose.yml -f docker-compose.test.yml run --build --rm codeception
 ```
-Current marker text used by E2E checks: `Ludo Login`.
+Current marker text used by E2E checks: `Welcome back`.
 
 Stop everything:
 ```
@@ -229,8 +229,8 @@ Run:
 npm run test:frontend
 ```
 
-## Documentation / CI Consistency Check
-Run the documentation consistency check (README vs compose/services/scripts/CI/E2E marker):
+## Documentation Consistency Check
+Run the documentation consistency check (README vs compose/services/scripts/E2E marker):
 ```
 npm run test:docs
 ```
@@ -254,36 +254,30 @@ Resets DB volumes, runs migrations + seed twice, and checks the expected counts:
 npm run test:seed
 ```
 
-## GitLab CI Pipeline
-A GitLab pipeline is included in `.gitlab-ci.yml` with these stages:
-- `validate`: Compose validation (`docker compose config`) + docs consistency (`npm run test:docs`) + Prisma schema validation for both schemas
-- `build`: Docker image build checks for backend and frontend
-- `smoke`: full Docker smoke + auth boundary (`scripts/smoke.sh`)
-- `seed`: migration + seed repeatability check
-- `backend`: Jest/Supertest backend contract tests
-- `frontend`: Vitest/RTL frontend behavior checks
-- `e2e`: Codeception browser tests (automatic + blocking)
+## Local Test Workflow
+The documented local workflow is the authoritative validation path for this project phase.
 
-The pipeline runs automatically on push and merge request updates.
+Run the complete automated test chain locally:
+```
+npm run test:all
+```
 
-### Run the same checks locally (same order)
+### Run individual checks locally
 ```
 docker compose config
 npm run test:docs
 npm run test:prisma:validate
-docker build -t ludo-backend ./backend
-docker build -t ludo-frontend ./frontend
+npm run test:compose:prod
+npm run test:builds
 npm run test:smoke
 npm run test:seed
+npm run test:db:integration
 npm run test:backend
 npm run test:frontend
+npm run test:core
+npm run test:dice
+npm run test:e2e
 ```
-
-### Manually trigger in GitLab
-1. Push your branch.
-2. Open the project in GitLab.
-3. Go to **CI/CD > Pipelines**.
-4. Click **Run pipeline** (optional; push/MR already triggers it).
 
 ## API Documentation (REST)
 The Backend provides a REST API for game and lobby management. Base URL: `http://localhost:3000`
@@ -292,8 +286,8 @@ The Backend provides a REST API for game and lobby management. Base URL: `http:/
 
 | Method | Endpoint | Description | Request Body | Response |
 |--------|----------|-------------|--------------|----------|
-| **GET** | `/health` | Service health check | None | `{ "status": "ok", "service": "ludo-backend" }` |
-| **GET** | `/ready` | Readiness check (DB connections) | None | `{ "status": "ready", checks: [...] }` |
+| **GET** | `/health` | Service health check | None | `{ "status": "ok" }` |
+| **GET** | `/ready` | Readiness check (DB connections, Keycloak, WebSocket) | None | `{"status":"ready","checks":[{"name":"db-main","status":"ok"},{"name":"db-game","status":"ok"},{"name":"keycloak","status":"ok","message":"Keycloak reachable"},{"name":"websocket","status":"ok","message":"Connected clients: 0"}]}` |
 | **GET** | `/protected` | Test protected route (requires JWT) | None | `{ "message": "Protected route accessed", ... }` |
 | **GET** | `/api-docs` | Swagger UI / JSON spec | None | Swagger documentation |
 
@@ -328,6 +322,14 @@ The isolated Dice utility is exposed independently as an internal microservice. 
 |--------|----------|-------------|--------------|----------|
 | **GET** | `/health` | Service health check | None | `{ "status": "ok", "service": "dice-microservice" }` |
 | **GET** | `/api/v1/dice/roll` | Roll a random 1-6 dice | None | `{ "value": number }` |
+
+### Leaderboard API (Port 3000)
+The Leaderboard data is fetched from ludo-main DB via Backend. Base URL: `http://localhost:3000`
+
+| Method | Endpoint | Description | Request Body | Response |
+|--------|----------|-------------|--------------|----------|
+| **GET** | `/api/leaderboard/global` | This URL is intended for players logged in as Guest, It returns only Top 5 Players | None | `{ "top5": [ { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 }, { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 }, { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 }, { "rank": 4, "nickname": "emma",  "xp": 90,  "score": 500 }, { "rank": 5, "nickname": "bob",   "xp": 80,  "score": 210 } ], "requestingPlayer": null }` |
+| **GET** | `/api/leaderboard/global?nickname=<nickname>` | This URL is intended for an authenticated player. It returns the Top 5 and, if `<nickname>` is outside the Top 5, also returns that player's rank separately. | None | `{ "top5": [ { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 }, { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 }, { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 }, { "rank": 4, "nickname": "emma", "xp": 90, "score": 500 }, { "rank": 5, "nickname": "bob", "xp": 80, "score": 210 } ], "requestingPlayer": { "rank": 7, "nickname": "grace", "xp": 10, "score": 50 } }` |
 
 ---
 
@@ -446,3 +448,12 @@ Rules translations are stored in `frontend/public/rules/`.
 To add a new language, copy `frontend/public/rules/template.json`, rename it to the language code, for example `fr.json`, and translate all rule text strings.
 
 The rules page loads the selected language from `/rules/{lang}.json` and saves the selected language in localStorage.
+
+## Docker Production
+
+For Launching the full setup using prod.yaml:
+
+1. In the root directory, run: `docker compose -f docker-compose.prod.yml up -d --build`
+
+2. To check if everything is working, `curl http://localhost:3000/ready | jq`  
+-> Response should be "ok" for all four services. For Keycloak to return "ok", the device needs to be in the HAWHof's Network (physically or through VPN)

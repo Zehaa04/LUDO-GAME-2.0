@@ -35,6 +35,17 @@ const makeBoard = (tiles: Record<string, Tile>, occupants: Record<string, Figure
   getTile:       (id)    => tiles[id],
   getOccupants:  (id)    => occupants[id] ?? [],
   stepsToFinish: ()      => 3,
+  getEntryTileId: ()      => "TRACK_0",
+  getAllActiveFigures: () => Object.values(occupants).flat(),
+  computeDestination: (fromTileId, steps) => {
+    const index = Number(fromTileId.replace("TRACK_", ""));
+    if (Number.isNaN(index)) return null;
+    return `TRACK_${index + steps}`;
+  },
+  getTrackIndex: (tileId) => {
+    const index = Number(tileId.replace("TRACK_", ""));
+    return Number.isNaN(index) ? null : index;
+  },
 });
 
 const makeContext = (board: IBoardReader, overrides = {}) => ({

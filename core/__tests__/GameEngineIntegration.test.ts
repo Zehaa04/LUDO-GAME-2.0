@@ -71,6 +71,27 @@ const getActualFigure = (engine: GameEngine, playerIndex: number, figureId: numb
   // @ts-ignore — accessing private for test setup
   return engine["players"][playerIndex].figures.find((f: any) => f.id === figureId);
 };
+
+const getPlayerColor = (engine: GameEngine, playerName: string): string =>
+  engine.getSnapshot().players.find(p => p.name === playerName)!.color;
+
+const columnTile = (color: string, index: number): string => `${color}_COLUMN_${index}`;
+const finishTile = (color: string): string => `${color}_FINISH`;
+
+const entryPoints: Record<PlayerColor, number> = {
+  [PlayerColor.Blue]: 0,
+  [PlayerColor.Red]: 13,
+  [PlayerColor.Green]: 26,
+  [PlayerColor.Yellow]: 39,
+  [PlayerColor.Alien]: 0,
+  [PlayerColor.Magician]: 0,
+  [PlayerColor.Robot]: 0,
+  [PlayerColor.Ghost]: 0,
+  [PlayerColor.Fox]: 0,
+  [PlayerColor.Hare]: 0,
+  [PlayerColor.Owl]: 0,
+  [PlayerColor.Tortoise]: 0,
+};
 // -----------------------------------------------------------------------
 // Tests
 // -----------------------------------------------------------------------
@@ -120,11 +141,10 @@ describe("GameEngine Integration — Piece Exit Rules", () => {
   test("piece at FINISH is rejected as invalid move", async () => {
     const engine  = makeEngine();
     const alice0 = getActualFigure(engine, 0, 0);
-    const snapshot = engine.getSnapshot();
-    const aliceColor = snapshot.players.find(p => p.name === "Alice")!.color;
+    const aliceColor = getPlayerColor(engine, "Alice");
 
     // @ts-ignore — accessing private for test setup
-    engine["board"].moveFigure(alice0, alice0.currentTileId, `${aliceColor}_FINISH`);
+    engine["board"].moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
 
     await engine.rollDice("Alice");
     const result = await engine.handleMoveRequest({
@@ -145,8 +165,7 @@ describe("GameEngine Integration — Home Column", () => {
     // @ts-ignore
     const board     = engine["board"];
     const alice0    = getActualFigure(engine, 0, 0);
-    const snapshot  = engine.getSnapshot();
-    const aliceColor = "red";
+    const aliceColor = getPlayerColor(engine, "Alice");
 
     // Place one step before branch point
     // Branch points: Blue=50, Red=11, Green=24, Yellow=37
@@ -164,23 +183,13 @@ describe("GameEngine Integration — Home Column", () => {
 
     expect(result.valid).toBe(true);
     expect(result.snapshot?.players[0].figures[0].currentTileId)
-      .toContain(`red_COLUMN_0`);
+      .toContain(columnTile(aliceColor, 0));
   });
 
   test("piece does not enter another player's home column", async () => {
   const engine     = new GameEngine("game-test", baseConfig, makeDice(4), makeRepo(), () => {});
   // @ts-ignore
   const board      = engine["board"];
-  const snapshot   = engine.getSnapshot();
-  const aliceColor = snapshot.players.find(p => p.name === "Alice")!.color;
-
-  // Get entry points map
-  const entryPoints: Record<string, number> = {
-    red: 13, blue: 0, green: 26, yellow: 39
-  };
-  const branchPoints: Record<string, number> = {
-    red: 11, blue: 50, green: 24, yellow: 37
-  };
 
   const startIndex     = 49;
   const startTile      = `TRACK_${startIndex}`;
@@ -205,16 +214,15 @@ describe("GameEngine Integration — Home Column", () => {
   const engine     = new GameEngine("game-test", baseConfig, makeDice(1), makeRepo(), () => {});
   // @ts-ignore
   const board      = engine["board"];
-  const snapshot   = engine.getSnapshot();
-  const aliceColor = snapshot.players.find(p => p.name === "Alice")!.color;
+  const aliceColor = getPlayerColor(engine, "Alice");
 
   const alice0 = getActualFigure(engine, 0, 0);
   const alice1 = getActualFigure(engine, 0, 1);
   const alice2 = getActualFigure(engine, 0, 2);
 
-  board.moveFigure(alice0, alice0.currentTileId, `${aliceColor}_FINISH`);
-  board.moveFigure(alice1, alice1.currentTileId, `${aliceColor}_FINISH`);
-  board.moveFigure(alice2, alice2.currentTileId, `${aliceColor}_COLUMN_4`);
+  board.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+  board.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+  board.moveFigure(alice2, alice2.currentTileId, columnTile(aliceColor, 4));
 
   await engine.rollDice("Alice");
   const result = await engine.handleMoveRequest({
@@ -239,12 +247,13 @@ describe("GameEngine Integration — Home Column", () => {
     const alice0  = getActualFigure(engine, 0, 0);
     const alice1  = getActualFigure(engine, 0, 1);
     const alice2  = getActualFigure(engine, 0, 2);
+    const aliceColor = getPlayerColor(engine, "Alice");
 
     // Two pieces at COLUMN_1 — barrier
-    board.moveFigure(alice0, alice0.currentTileId, "red_COLUMN_1");
-    board.moveFigure(alice1, alice1.currentTileId, "red_COLUMN_1");
+    board.moveFigure(alice0, alice0.currentTileId, columnTile(aliceColor, 1));
+    board.moveFigure(alice1, alice1.currentTileId, columnTile(aliceColor, 1));
     // Third piece behind barrier
-    board.moveFigure(alice2, alice2.currentTileId, "red_COLUMN_0");
+    board.moveFigure(alice2, alice2.currentTileId, columnTile(aliceColor, 0));
 
     await engine.rollDice("Alice");
     // Roll 2 would land on COLUMN_2 — but barrier at COLUMN_1 blocks path
@@ -665,8 +674,7 @@ describe("GameEngine Integration — Entry Point Blocking", () => {
         .flatMap(p => p.figures)
         .filter(f => f.currentTileId === "TRACK_13");
 
-    const aliceColor  = engine.getSnapshot().players.find(p => p.name === "Alice")!.color;
-    const entryPoints: Record<string, number> = { red: 13, blue: 0, green: 26, yellow: 39 };
+    const aliceColor  = getPlayerColor(engine, "Alice") as PlayerColor;
     const entryTile   = `TRACK_${entryPoints[aliceColor]}`;
 
     // Bob forms barrier on Red's entry point TRACK_13
@@ -774,14 +782,15 @@ describe("GameEngine Integration — Win Condition", () => {
     const alice1     = getActualFigure(engine, 0, 1);
     const alice2     = getActualFigure(engine, 0, 2);
     const alice3     = getActualFigure(engine, 0, 3);
+    const aliceColor  = getPlayerColor(engine, "Alice");
 
     // Place first three pieces directly at FINISH
-    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
-    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
-    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
+    board.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice2, alice2.currentTileId, finishTile(aliceColor));
 
     // Place fourth piece one step before FINISH
-    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+    board.moveFigure(alice3, alice3.currentTileId, columnTile(aliceColor, 4));
 
     // Roll 1 — alice3 moves to FINISH
     await engine.rollDice("Alice");
@@ -800,7 +809,7 @@ describe("GameEngine Integration — Win Condition", () => {
 
     // All four pieces should be at FINISH
     const aliceInSnapshot = result.snapshot?.players.find(p => p.name === "Alice")!;
-    const allAtFinish = aliceInSnapshot.figures.every(f => f.currentTileId === "red_FINISH");
+    const allAtFinish = aliceInSnapshot.figures.every(f => f.currentTileId === finishTile(aliceColor));
 
     expect(allAtFinish).toBe(true);
   });
@@ -819,12 +828,13 @@ describe("GameEngine Integration — Win Condition", () => {
     const alice1 = getActualFigure(engine, 0, 1);
     const alice2 = getActualFigure(engine, 0, 2);
     const alice3 = getActualFigure(engine, 0, 3);
+    const aliceColor = getPlayerColor(engine, "Alice");
 
     // Three pieces at FINISH, fourth on COLUMN_3
-    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
-    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
-    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
-    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_3");
+    board.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice2, alice2.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice3, alice3.currentTileId, columnTile(aliceColor, 3));
 
     // Roll 1 — alice3 moves to COLUMN_4, not FINISH yet
     await engine.rollDice("Alice");
@@ -856,11 +866,12 @@ test("onGameEnd callback fires when player wins", async () => {
     const alice1 = getActualFigure(engine, 0, 1);
     const alice2 = getActualFigure(engine, 0, 2);
     const alice3 = getActualFigure(engine, 0, 3);
+    const aliceColor = getPlayerColor(engine, "Alice");
 
-    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
-    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
-    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
-    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+    board.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice2, alice2.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice3, alice3.currentTileId, columnTile(aliceColor, 4));
 
     await engine.rollDice("Alice");
     await engine.handleMoveRequest({
@@ -886,11 +897,12 @@ test("onGameEnd callback fires when player wins", async () => {
     const alice1 = getActualFigure(engine, 0, 1);
     const alice2 = getActualFigure(engine, 0, 2);
     const alice3 = getActualFigure(engine, 0, 3);
+    const aliceColor = getPlayerColor(engine, "Alice");
 
-    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
-    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
-    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
-    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+    board.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice2, alice2.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice3, alice3.currentTileId, columnTile(aliceColor, 4));
 
     await engine.rollDice("Alice");
     await engine.handleMoveRequest({
@@ -923,12 +935,13 @@ describe("GameEngine Integration — Pacifist Challenge", () => {
     const alice1 = getActualFigure(engine, 0, 1);
     const alice2 = getActualFigure(engine, 0, 2);
     const alice3 = getActualFigure(engine, 0, 3);
+    const aliceColor = getPlayerColor(engine, "Alice");
 
     // Move all Alice's pieces to FINISH without capturing anyone
-    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
-    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
-    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
-    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+    board.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice2, alice2.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice3, alice3.currentTileId, columnTile(aliceColor, 4));
 
     await engine.rollDice("Alice");
     await engine.handleMoveRequest({
@@ -974,12 +987,13 @@ describe("GameEngine Integration — Pacifist Challenge", () => {
     const alice1 = getActualFigure(engine, 0, 1);
     const alice2 = getActualFigure(engine, 0, 2);
     const alice3 = getActualFigure(engine, 0, 3);
+    const aliceColor = getPlayerColor(engine, "Alice");
 
     // Manually place remaining pieces and alice0 at near-finish
-    board2.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
-    board2.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
-    board2.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
-    board2.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+    board2.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+    board2.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+    board2.moveFigure(alice2, alice2.currentTileId, finishTile(aliceColor));
+    board2.moveFigure(alice3, alice3.currentTileId, columnTile(aliceColor, 4));
 
     // Switch to dice value 1 for final move
     const engine2 = new GameEngine(
@@ -1053,12 +1067,13 @@ describe("GameEngine Integration — Pacifist Challenge", () => {
     const alice1 = getActualFigure(engine, 0, 1);
     const alice2 = getActualFigure(engine, 0, 2);
     const alice3 = getActualFigure(engine, 0, 3);
+    const aliceColor = getPlayerColor(engine, "Alice");
 
     // Alice wins without Bob capturing anyone
-    board.moveFigure(alice0, alice0.currentTileId, "red_FINISH");
-    board.moveFigure(alice1, alice1.currentTileId, "red_FINISH");
-    board.moveFigure(alice2, alice2.currentTileId, "red_FINISH");
-    board.moveFigure(alice3, alice3.currentTileId, "red_COLUMN_4");
+    board.moveFigure(alice0, alice0.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice1, alice1.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice2, alice2.currentTileId, finishTile(aliceColor));
+    board.moveFigure(alice3, alice3.currentTileId, columnTile(aliceColor, 4));
 
     await engine.rollDice("Alice");
     await engine.handleMoveRequest({

@@ -14,6 +14,18 @@ import { ReadinessService } from "./application/services/ReadinessService";
 import { PrismaReadinessCheck } from "./adapters/out/readiness/PrismaReadinessCheck";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
 import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
+import { KeycloakReadinessCheck } from "./adapters/out/readiness/KeycloakReadinessCheck";
+import { WebSocketReadinessCheck } from "./adapters/out/readiness/WebSocketReadinessCheck";
+import { LeaderboardRepository } from "./adapters/out/repositories/LeaderboardRepository";
+import { GetGlobalLeaderboardUseCase } from "./application/services/usecases/GetGlobalLeaderboardUseCase";
+import { LeaderboardController } from "./controllers/LeaderboardController";
+import { HttpDiceService } from "./adapters/out/dice/HttpDiceService";
+import { KeycloakSessionAdapter } from "./adapters/out/auth/KeycloakSessionAdapter";
+import { KeycloakIdentityAdminAdapter } from "./adapters/out/auth/KeycloakIdentityAdminAdapter";
+import { AuthSessionService } from "./application/services/AuthSessionService";
+import { DeleteAccountUseCase } from "./application/services/usecases/DeleteAccountUseCase";
+import { AuthController } from "./controllers/AuthController";
+import { AccountController } from "./controllers/AccountController";
 
 const config = loadConfig();
 
@@ -28,10 +40,40 @@ const eventPublisher = new ConsoleEventPublisher();
 const realtimePublisher = new SocketGameRealtimePublisher();
 const playerRepository = new PlayerRepository(mainDb);
 const lobbyRepository = new LobbyRepository(mainDb, playerRepository);
+const leaderboardRepository = new LeaderboardRepository(mainDb);
+const getGlobalLeaderboardUseCase = new GetGlobalLeaderboardUseCase(leaderboardRepository);
+const leaderboardController = new LeaderboardController(getGlobalLeaderboardUseCase);
+const diceService = new HttpDiceService(process.env.DICE_SERVICE_URL);
+const keycloakUrl = process.env.KEYCLOAK_URL ?? "http://192.168.64.139:8080";
+const keycloakRealm = process.env.KEYCLOAK_REALM ?? "isep-01";
+const frontendUrl = (process.env.FRONTEND_URL ?? config.corsOrigins?.[0] ?? "http://localhost:5173")
+  .replace(/\/$/, "");
+const secureCookies = process.env.AUTH_COOKIE_SECURE === "true";
+const sessionAdapter = new KeycloakSessionAdapter(
+  keycloakUrl,
+  keycloakRealm,
+  process.env.KEYCLOAK_FRONTEND_CLIENT_ID ?? "frontend",
+);
+const identityAdmin = new KeycloakIdentityAdminAdapter(
+  keycloakUrl,
+  keycloakRealm,
+  process.env.KEYCLOAK_ADMIN_CLIENT_ID,
+  process.env.KEYCLOAK_ADMIN_CLIENT_SECRET,
+);
+const authController = new AuthController(
+  new AuthSessionService(sessionAdapter),
+  frontendUrl,
+  secureCookies,
+);
+const accountController = new AccountController(
+  new DeleteAccountUseCase(playerRepository, identityAdmin),
+  secureCookies,
+);
 
 const readinessService = new ReadinessService([
   new PrismaReadinessCheck("db-main", mainDb),
   new PrismaReadinessCheck("db-game", gameDb),
+  new KeycloakReadinessCheck("keycloak", keycloakUrl),
 ]);
 
 // ── Application services ─────────────────────────────────────────────────────
@@ -41,6 +83,7 @@ const gameService = new GameService(
   eventPublisher,
   mainDb,
   gameDb,
+  diceService,
 );
 
 const lobbyService = new LobbyService(
@@ -57,6 +100,9 @@ const app = createApp({
   lobbyService,
   readinessService,
   realtimePublisher,
+  leaderboardController,
+  authController,
+  accountController,
   corsOrigins: config.corsOrigins,
   isProduction: config.isProduction,
 });
@@ -68,6 +114,9 @@ const realtimeServer = configureRealtimeServer(httpServer, {
   gameStateReader: gameService,
 });
 realtimePublisher.bind(realtimeServer);
+
+readinessService.addCheck(new WebSocketReadinessCheck("websocket", realtimeServer));
+
 
 const server = httpServer.listen(config.port, () => {
   console.log(`Backend listening on :${config.port}`);

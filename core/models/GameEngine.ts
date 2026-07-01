@@ -555,4 +555,12 @@ private isEnemyOneTileBehind(player: Player, currentTileId: string): boolean {
     .filter(p => p.name !== player.name)
     .some(p => p.figures.some(f => f.currentTileId === tileId));
   }
+
+  /**
+   * Expose the board for testing purposes.
+   * Allows reading board state without exposing write access.
+   */
+  public getBoard(): Board {
+    return this.board;
+  }
 }
