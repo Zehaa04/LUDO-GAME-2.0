@@ -134,7 +134,7 @@ ludo-game-isep01/
 │
 ├── docker-compose.yml                # Main Docker Compose configuration
 ├── docker-compose.test.yml           # Test-specific Docker configuration
-└── .gitlab-ci.yml                    # GitLab CI pipeline configuration
+└── package.json                       # Local validation script entrypoints
 ```
 
 ## Technology Stack
@@ -229,8 +229,8 @@ Run:
 npm run test:frontend
 ```
 
-## Documentation / CI Consistency Check
-Run the documentation consistency check (README vs compose/services/scripts/CI/E2E marker):
+## Documentation Consistency Check
+Run the documentation consistency check (README vs compose/services/scripts/E2E marker):
 ```
 npm run test:docs
 ```
@@ -254,36 +254,30 @@ Resets DB volumes, runs migrations + seed twice, and checks the expected counts:
 npm run test:seed
 ```
 
-## GitLab CI Pipeline
-A GitLab pipeline is included in `.gitlab-ci.yml` with these stages:
-- `validate`: Compose validation (`docker compose config`) + docs consistency (`npm run test:docs`) + Prisma schema validation for both schemas
-- `build`: Docker image build checks for backend and frontend
-- `smoke`: full Docker smoke + auth boundary (`scripts/smoke.sh`)
-- `seed`: migration + seed repeatability check
-- `backend`: Jest/Supertest backend contract tests
-- `frontend`: Vitest/RTL frontend behavior checks
-- `e2e`: Codeception browser tests (automatic + blocking)
+## Local Test Workflow
+The documented local workflow is the authoritative validation path for this project phase.
 
-The pipeline runs automatically on push and merge request updates.
+Run the complete automated test chain locally:
+```
+npm run test:all
+```
 
-### Run the same checks locally (same order)
+### Run individual checks locally
 ```
 docker compose config
 npm run test:docs
 npm run test:prisma:validate
-docker build -t ludo-backend ./backend
-docker build -t ludo-frontend ./frontend
+npm run test:compose:prod
+npm run test:builds
 npm run test:smoke
 npm run test:seed
+npm run test:db:integration
 npm run test:backend
 npm run test:frontend
+npm run test:core
+npm run test:dice
+npm run test:e2e
 ```
-
-### Manually trigger in GitLab
-1. Push your branch.
-2. Open the project in GitLab.
-3. Go to **CI/CD > Pipelines**.
-4. Click **Run pipeline** (optional; push/MR already triggers it).
 
 ## API Documentation (REST)
 The Backend provides a REST API for game and lobby management. Base URL: `http://localhost:3000`
@@ -292,8 +286,8 @@ The Backend provides a REST API for game and lobby management. Base URL: `http:/
 
 | Method | Endpoint | Description | Request Body | Response |
 |--------|----------|-------------|--------------|----------|
-| **GET** | `/health` | Service health check | None | `{"status":"not_ready","checks":[{"name":"db-main","status":"ok"},{"name":"db-game","status":"ok"},{"name":"keycloak","status":"ok","message":"Keycloak reachable"},{"name":"websocket","status":"ok","message":"Connected clients: 0"}]}` |
-| **GET** | `/ready` | Readiness check (DB connections) | None | `{ "status": "ready", checks: [...] }` |
+| **GET** | `/health` | Service health check | None | `{ "status": "ok" }` |
+| **GET** | `/ready` | Readiness check (DB connections, Keycloak, WebSocket) | None | `{"status":"ready","checks":[{"name":"db-main","status":"ok"},{"name":"db-game","status":"ok"},{"name":"keycloak","status":"ok","message":"Keycloak reachable"},{"name":"websocket","status":"ok","message":"Connected clients: 0"}]}` |
 | **GET** | `/protected` | Test protected route (requires JWT) | None | `{ "message": "Protected route accessed", ... }` |
 | **GET** | `/api-docs` | Swagger UI / JSON spec | None | Swagger documentation |
 
@@ -335,7 +329,7 @@ The Leaderboard data is fetched from ludo-main DB via Backend. Base URL: `http:/
 | Method | Endpoint | Description | Request Body | Response |
 |--------|----------|-------------|--------------|----------|
 | **GET** | `/api/leaderboard/global` | This URL is intended for players logged in as Guest, It returns only Top 5 Players | None | `{ "top5": [ { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 }, { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 }, { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 }, { "rank": 4, "nickname": "emma",  "xp": 90,  "score": 500 }, { "rank": 5, "nickname": "bob",   "xp": 80,  "score": 210 } ], "requestingPlayer": null }` |
-| **GET** | `/api/leaderboard/global?nickname=<nickname>` | This Url is intended for a authenticated Player, because this query returns Top 5 Player, and if `<nickname>` is not in Top 5 it returns their Information seperately | None | `{ "top5": [ { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 } { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 }, { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 }, { "rank": 4, "nickname": "emma",  "xp": 90,  "score": 500 }, { "rank": 5, "nickname": "bob",   "xp": 80,  "score": 210 } ], { "rank": 7, "nickname": "grace", "xp": 10, "score": 50 }` #Example for player nickname=grace |
+| **GET** | `/api/leaderboard/global?nickname=<nickname>` | This URL is intended for an authenticated player. It returns the Top 5 and, if `<nickname>` is outside the Top 5, also returns that player's rank separately. | None | `{ "top5": [ { "rank": 1, "nickname": "carol", "xp": 200, "score": 490 }, { "rank": 2, "nickname": "alice", "xp": 120, "score": 340 }, { "rank": 3, "nickname": "denny", "xp": 100, "score": 200 }, { "rank": 4, "nickname": "emma", "xp": 90, "score": 500 }, { "rank": 5, "nickname": "bob", "xp": 80, "score": 210 } ], "requestingPlayer": { "rank": 7, "nickname": "grace", "xp": 10, "score": 50 } }` |
 
 ---
 

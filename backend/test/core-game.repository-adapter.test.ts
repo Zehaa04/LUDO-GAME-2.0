@@ -22,9 +22,17 @@ const buildDbs = () => {
     game: {
       create: jest.fn().mockResolvedValue(undefined),
       update: jest.fn().mockResolvedValue(undefined),
+      findUnique: jest.fn().mockResolvedValue({ gameFormat: "Individual", level: 2, mode: "Online" }),
     },
     playerGame: {
       updateMany: jest.fn().mockResolvedValue(undefined),
+      findMany: jest.fn().mockResolvedValue([
+        { playerId: "alice-id", player: { nickname: "Alice" } },
+        { playerId: "bob-id", player: { nickname: "Bob" } },
+      ]),
+    },
+    statsPlayer: {
+      upsert: jest.fn().mockResolvedValue(undefined),
     },
   };
 
@@ -95,7 +103,7 @@ describe("DBA-021 CoreGameRepositoryAdapter", () => {
 
     await repository.markGameEnded("game-1", 12_345n, [
       { playerName: "Bob", score: 10, xp: 0 },
-      { playerName: "Alice", score: 30, xp: 0 },
+      { playerName: "Alice", score: 30, xp: 5 },
     ]);
 
     expect(mainDb.game.update).toHaveBeenCalledWith({
@@ -104,11 +112,62 @@ describe("DBA-021 CoreGameRepositoryAdapter", () => {
     });
     expect(mainDb.playerGame.updateMany).toHaveBeenNthCalledWith(1, {
       where: { gameId: "game-1", player: { nickname: "Alice" } },
-      data: { gameScore: 30, won: true },
+      data: { gameScore: 30, gameXp: 5, won: true },
     });
     expect(mainDb.playerGame.updateMany).toHaveBeenNthCalledWith(2, {
       where: { gameId: "game-1", player: { nickname: "Bob" } },
-      data: { gameScore: 10, won: false },
+      data: { gameScore: 10, gameXp: 0, won: false },
+    });
+    expect(mainDb.statsPlayer.upsert).toHaveBeenNthCalledWith(1, {
+      where: {
+        playerId_gameFormat_level_mode: {
+          playerId: "alice-id",
+          gameFormat: "Individual",
+          level: 2,
+          mode: "Online",
+        },
+      },
+      create: expect.objectContaining({
+        playerId: "alice-id",
+        gameFormat: "Individual",
+        level: 2,
+        mode: "Online",
+        wins: 1,
+        losses: 0,
+        score: 30,
+        xp: 5,
+        updatedAt: expect.any(Date),
+      }),
+      update: expect.objectContaining({
+        wins: { increment: 1 },
+        losses: { increment: 0 },
+        score: { increment: 30 },
+        xp: { increment: 5 },
+        updatedAt: expect.any(Date),
+      }),
+    });
+    expect(mainDb.statsPlayer.upsert).toHaveBeenNthCalledWith(2, {
+      where: {
+        playerId_gameFormat_level_mode: {
+          playerId: "bob-id",
+          gameFormat: "Individual",
+          level: 2,
+          mode: "Online",
+        },
+      },
+      create: expect.objectContaining({
+        playerId: "bob-id",
+        wins: 0,
+        losses: 1,
+        score: 10,
+        xp: 0,
+      }),
+      update: expect.objectContaining({
+        wins: { increment: 0 },
+        losses: { increment: 1 },
+        score: { increment: 10 },
+        xp: { increment: 0 },
+      }),
     });
   });
 

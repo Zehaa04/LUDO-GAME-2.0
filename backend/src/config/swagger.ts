@@ -53,6 +53,15 @@ export const swaggerSpec = {
           details: { type: "array", items: { type: "object" } },
         },
       },
+      LeaderboardEntry: {
+        type: "object",
+        properties: {
+          rank: { type: "integer" },
+          nickname: { type: "string" },
+          xp: { type: "integer" },
+          score: { type: "integer" },
+        },
+      },
     },
   },
   paths: {
@@ -253,6 +262,46 @@ export const swaggerSpec = {
           content: { "application/json": { schema: { type: "object", required: ["adminId"], properties: { adminId: { type: "string" } } } } },
         },
         responses: { "204": { description: "Deleted" }, "403": { description: "Forbidden" }, "404": { description: "Not found" } },
+      },
+    },
+    "/api/leaderboard/global": {
+      get: {
+        summary: "Get global leaderboard",
+        tags: ["Leaderboard"],
+        parameters: [
+          {
+            name: "nickname",
+            in: "query",
+            required: false,
+            schema: { type: "string" },
+            description: "Optional nickname for including the requesting player's rank outside the top five.",
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Top five leaderboard plus optional requesting player rank",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    top5: {
+                      type: "array",
+                      items: { $ref: "#/components/schemas/LeaderboardEntry" },
+                    },
+                    requestingPlayer: {
+                      oneOf: [
+                        { $ref: "#/components/schemas/LeaderboardEntry" },
+                        { type: "null" },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "500": { description: "Leaderboard query failed" },
+        },
       },
     },
   },

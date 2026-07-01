@@ -113,6 +113,16 @@ describe("CORE-020 Game wrapper", () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("endGame() called more than once"));
   });
 
+  it("surfaces repository failures when ending a game", async () => {
+    const repo = makeRepo();
+    repo.markGameEnded.mockRejectedValueOnce(new Error("final persistence failed"));
+    const game = new Game(baseConfig, makeDice(), repo);
+
+    await expect(game.endGame()).rejects.toThrow("final persistence failed");
+    expect(repo.markGameEnded).toHaveBeenCalledTimes(1);
+    expect(game.isEnded()).toBe(true);
+  });
+
   it("blocks gameplay actions after the game has ended", async () => {
     const game = new Game(baseConfig, makeDice(), makeRepo());
 
@@ -123,5 +133,44 @@ describe("CORE-020 Game wrapper", () => {
       game.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 }),
     ).rejects.toThrow("has already ended");
     expect(() => game.skipMove("Alice")).toThrow("has already ended");
+  });
+
+  it("ends the game through the repository when a move puts all figures in finish", async () => {
+    jest.spyOn(Math, "random").mockReturnValue(0.999);
+    const repo = makeRepo();
+    const game = new Game(baseConfig, makeDice(1), repo);
+    const engine = (game as any).gameEngine;
+    const board = engine.getBoard();
+
+    for (const figureId of [1, 2, 3]) {
+      const fromTileId = `Red_BASE_${figureId}`;
+      const figure = board.getTile(fromTileId)!.currentFigures[0];
+      board.moveFigure(figure, fromTileId, "Red_FINISH");
+    }
+
+    const winningFigure = board.getTile("Red_BASE_0")!.currentFigures[0];
+    board.moveFigure(winningFigure, "Red_BASE_0", "Red_COLUMN_4");
+
+    await game.rollDice("Alice");
+    const move = await game.handleMoveRequest({
+      currentPlayerTurn: "Alice",
+      diceValue: 1,
+      pieceId: 0,
+    });
+
+    expect(move.valid).toBe(true);
+    expect(move.snapshot).toMatchObject({
+      isGameOver: true,
+      winnerId: "Alice",
+    });
+    expect(game.isEnded()).toBe(true);
+    expect(repo.markGameEnded).toHaveBeenCalledTimes(1);
+    const [gameIdArg, durationArg, scoresArg] = repo.markGameEnded.mock.calls[0];
+    expect(gameIdArg).toBe(game.gameId);
+    expect(typeof durationArg).toBe("bigint");
+    expect(scoresArg).toEqual(expect.arrayContaining([
+      expect.objectContaining({ playerName: "Alice", score: expect.any(Number) }),
+      expect.objectContaining({ playerName: "Bob", score: expect.any(Number) }),
+    ]));
   });
 });

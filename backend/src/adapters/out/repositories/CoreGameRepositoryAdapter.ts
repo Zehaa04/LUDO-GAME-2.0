@@ -78,19 +78,77 @@ export class CoreGameRepositoryAdapter implements IGameRepository {
       },
     });
 
+    const game = await (this.mainDb as any).game.findUnique({
+      where: { id: gameId },
+      select: {
+        gameFormat: true,
+        level: true,
+        mode: true,
+      },
+    });
+    if (!game) {
+      throw new Error(`Game ${gameId} not found after completion update`);
+    }
+
     // Persist individual player scores into PlayerGame
     // Sort by score to determine ranking (highest score = rank 1)
     const sortedScores = [...finalScores].sort((a, b) => b.score - a.score);
+    const playerGames = await (this.mainDb as any).playerGame.findMany({
+      where: {
+        gameId,
+        player: { nickname: { in: sortedScores.map((score) => score.playerName) } },
+      },
+      include: { player: true },
+    });
+    const playerGameByNickname = new Map<string, any>(
+      playerGames.map((playerGame: any): [string, any] => [playerGame.player.nickname, playerGame]),
+    );
     
     for (let i = 0; i < sortedScores.length; i++) {
       const score = sortedScores[i];
       const rank = i + 1;
+      const won = rank === 1;
       
       await (this.mainDb as any).playerGame.updateMany({
         where: { gameId, player: { nickname: score.playerName } },
         data: {
           gameScore: score.score,
-          won: rank === 1,
+          gameXp: score.xp,
+          won,
+        },
+      });
+
+      const playerGame = playerGameByNickname.get(score.playerName);
+      if (!playerGame) {
+        continue;
+      }
+
+      await (this.mainDb as any).statsPlayer.upsert({
+        where: {
+          playerId_gameFormat_level_mode: {
+            playerId: playerGame.playerId,
+            gameFormat: game.gameFormat,
+            level: game.level,
+            mode: game.mode ?? "Online",
+          },
+        },
+        create: {
+          playerId: playerGame.playerId,
+          gameFormat: game.gameFormat,
+          level: game.level,
+          mode: game.mode ?? "Online",
+          wins: won ? 1 : 0,
+          losses: won ? 0 : 1,
+          score: score.score,
+          xp: score.xp,
+          updatedAt: new Date(),
+        },
+        update: {
+          wins: { increment: won ? 1 : 0 },
+          losses: { increment: won ? 0 : 1 },
+          score: { increment: score.score },
+          xp: { increment: score.xp },
+          updatedAt: new Date(),
         },
       });
     }

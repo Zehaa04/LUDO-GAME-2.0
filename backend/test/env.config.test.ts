@@ -59,6 +59,16 @@ describe("loadConfig", () => {
     }
   );
 
+  it("preserves database URL strings for Prisma instead of trying to parse them", () => {
+    const config = loadConfig({
+      DATABASE_URL: "not-a-url-but-prisma-will-validate-it",
+      GAME_DATABASE_URL: "also-not-a-url",
+    });
+
+    expect(config.databaseUrl).toBe("not-a-url-but-prisma-will-validate-it");
+    expect(config.gameDatabaseUrl).toBe("also-not-a-url");
+  });
+
   it.each(["0", "-1", "1.5", "not-a-number", ""])(
     "rejects invalid shutdown timeout value %p",
     (shutdownTimeout) => {

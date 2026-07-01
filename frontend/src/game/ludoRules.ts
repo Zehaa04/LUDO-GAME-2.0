@@ -34,6 +34,7 @@ export interface GameState {
   diceValue: number | null;
   winner: PlayerColor | null;
   settings: GameSettings;
+  movedPieceIdsThisTurn: Partial<Record<PlayerColor, number[]>>;
 }
 
 /* =========================================
@@ -87,6 +88,7 @@ export function createNewGame(
     currentPlayerIndex: 0,
     diceValue: null,
     winner: null,
+    movedPieceIdsThisTurn: {},
     settings: {
       noSafeSpaces: false,
       friendlyFire: false,
@@ -138,6 +140,9 @@ export function moveSelectedPiece(game: GameState, pieceId: number): GameState {
   }
 
   const targetPosition = piece.position + dice;
+  if (isRestrictedPieceAlreadyMoved(newGame, player.color, piece.id)) {
+    return newGame;
+  }
 
   if (targetPosition > BOARD_SIZE + HOME_COLUMN_SIZE) {
     if (dice !== 6) {
@@ -149,6 +154,7 @@ export function moveSelectedPiece(game: GameState, pieceId: number): GameState {
   }
 
   piece.position = targetPosition;
+  markRestrictedPieceMoved(newGame, player.color, piece.id);
 
   captureEnemy(newGame, player.color, piece);
 
@@ -210,6 +216,10 @@ export function playTurn(
   }
 
   // Normal move
+  if (isRestrictedPieceAlreadyMoved(game, player.color, piece.id)) {
+    return game;
+  }
+
   const targetPosition = piece.position + dice;
 
   // Exact home rule
@@ -219,6 +229,7 @@ export function playTurn(
   }
 
   piece.position = targetPosition;
+  markRestrictedPieceMoved(game, player.color, piece.id);
 
   // Piece reached final home
   if (piece.position === BOARD_SIZE + HOME_COLUMN_SIZE) {
@@ -303,8 +314,33 @@ function countPiecesOnTile(player: PlayerState, tile: number): number {
 ========================================= */
 
 function nextPlayer(game: GameState) {
+  const currentPlayer = game.players[game.currentPlayerIndex];
+  if (currentPlayer) {
+    game.movedPieceIdsThisTurn[currentPlayer.color] = [];
+  }
   game.currentPlayerIndex =
     (game.currentPlayerIndex + 1) % game.players.length;
+}
+
+function isRestrictedPieceAlreadyMoved(
+  game: GameState,
+  playerColor: PlayerColor,
+  pieceId: number
+): boolean {
+  if (!game.settings.restrictedMovement) return false;
+  return game.movedPieceIdsThisTurn[playerColor]?.includes(pieceId) ?? false;
+}
+
+function markRestrictedPieceMoved(
+  game: GameState,
+  playerColor: PlayerColor,
+  pieceId: number
+) {
+  if (!game.settings.restrictedMovement) return;
+  const movedPieces = game.movedPieceIdsThisTurn[playerColor] ?? [];
+  if (!movedPieces.includes(pieceId)) {
+    game.movedPieceIdsThisTurn[playerColor] = [...movedPieces, pieceId];
+  }
 }
 
 /* =========================================

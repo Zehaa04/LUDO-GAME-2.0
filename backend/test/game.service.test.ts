@@ -3,6 +3,7 @@ import { GameEventType } from "@core/domain/GameEventType";
 import type { IGameManagementRepository } from "../src/ports/IGameManagementRepository";
 import type { IGameEventRepository } from "../src/ports/IGameEventRepository";
 import type { IEventPublisher } from "../src/ports/IEventPublisher";
+import type { IDiceService } from "@core/ports/IDiceService";
 import { DiceAdapter } from "../src/adapters/out/dice/DiceAdapter";
 
 const buildGameRepository = (overrides: Partial<IGameManagementRepository> = {}): IGameManagementRepository => ({
@@ -54,7 +55,8 @@ const buildGameService = (
   eventPublisher: IEventPublisher,
   mainDb: any = buildMainDb(),
   gameDb: any = buildGameDb(),
-) => new GameService(gameRepository, eventRepository, eventPublisher, mainDb, gameDb);
+  diceService?: IDiceService,
+) => new GameService(gameRepository, eventRepository, eventPublisher, mainDb, gameDb, diceService);
 
 const buildLoadedGameService = async () => {
   const saveEvent = jest.fn().mockResolvedValue(undefined);
@@ -332,6 +334,56 @@ describe("GameService", () => {
     );
   });
 
+  it("rollDice rejects when saving the DICE_ROLLED event fails", async () => {
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(5);
+    const { service, game, saveEvent } = await buildLoadedGameService();
+    saveEvent.mockRejectedValueOnce(new Error("roll event save failed"));
+
+    await expect(service.rollDice(game.id, "Alice")).rejects.toThrow("roll event save failed");
+    expect(saveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gameId: game.id,
+        type: GameEventType.DICE_ROLLED,
+        payload: {
+          playerId: "Alice",
+          diceValue: 5,
+        },
+      }),
+    );
+  });
+
+  it("rollDice uses the injected dice service instead of the local fallback adapter", async () => {
+    const localRollSpy = jest.spyOn(DiceAdapter.prototype, "roll");
+    const injectedDice: jest.Mocked<IDiceService> = {
+      roll: jest.fn().mockResolvedValue(4),
+    };
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const mainDb = buildMainDb();
+    const gameDb = buildGameDb();
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository({ saveEvent }),
+      buildEventPublisher(),
+      mainDb,
+      gameDb,
+      injectedDice,
+    );
+    const game = await service.createGame(["Alice", "Bob"], 0);
+    saveEvent.mockClear();
+
+    const result = await service.rollDice(game.id, "Alice");
+
+    expect(result.diceValue).toBe(4);
+    expect(injectedDice.roll).toHaveBeenCalledTimes(1);
+    expect(localRollSpy).not.toHaveBeenCalled();
+    expect(saveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: GameEventType.DICE_ROLLED,
+        payload: { playerId: "Alice", diceValue: 4 },
+      }),
+    );
+  });
+
   it("movePiece saves a PIECE_MOVED event for a valid move", async () => {
     jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(6);
     const { service, game, saveEvent } = await buildLoadedGameService();
@@ -355,6 +407,33 @@ describe("GameService", () => {
           pieceId: 0,
           from: expect.any(String),
           to: expect.any(String),
+        }),
+      }),
+    );
+  });
+
+  it("movePiece rejects when saving the PIECE_MOVED event fails", async () => {
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(6);
+    const { service, game, saveEvent } = await buildLoadedGameService();
+    await service.rollDice(game.id, "Alice");
+    saveEvent.mockClear();
+    saveEvent.mockRejectedValueOnce(new Error("move event save failed"));
+
+    await expect(
+      service.movePiece(game.id, {
+        playerName: "Alice",
+        pieceId: 0,
+        diceValue: 6,
+      }),
+    ).rejects.toThrow("move event save failed");
+
+    expect(saveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gameId: game.id,
+        type: GameEventType.PIECE_MOVED,
+        payload: expect.objectContaining({
+          playerId: "Alice",
+          pieceId: 0,
         }),
       }),
     );
@@ -398,13 +477,15 @@ describe("GameService", () => {
 
   it("skipTurn advances the turn and persists the resulting snapshot", async () => {
     jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(1);
-    const { service, game, gameDb } = await buildLoadedGameService();
+    const { service, game, saveEvent, gameDb } = await buildLoadedGameService();
     await service.rollDice(game.id, "Alice");
+    saveEvent.mockClear();
     gameDb.gameState.create.mockClear();
 
     const result = await service.skipTurn(game.id, "Alice");
 
     expect(result.currentTurn).toBe("Bob");
+    expect(saveEvent).not.toHaveBeenCalled();
     expect(gameDb.gameState.create).toHaveBeenCalledTimes(1);
     expect(gameDb.gameState.create).toHaveBeenCalledWith({
       data: expect.objectContaining({

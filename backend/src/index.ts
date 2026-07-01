@@ -19,6 +19,7 @@ import { WebSocketReadinessCheck } from "./adapters/out/readiness/WebSocketReadi
 import { LeaderboardRepository } from "./adapters/out/repositories/LeaderboardRepository";
 import { GetGlobalLeaderboardUseCase } from "./application/services/usecases/GetGlobalLeaderboardUseCase";
 import { LeaderboardController } from "./controllers/LeaderboardController";
+import { HttpDiceService } from "./adapters/out/dice/HttpDiceService";
 
 const config = loadConfig();
 
@@ -36,6 +37,7 @@ const lobbyRepository = new LobbyRepository(mainDb, playerRepository);
 const leaderboardRepository = new LeaderboardRepository(mainDb);
 const getGlobalLeaderboardUseCase = new GetGlobalLeaderboardUseCase(leaderboardRepository);
 const leaderboardController = new LeaderboardController(getGlobalLeaderboardUseCase);
+const diceService = new HttpDiceService(process.env.DICE_SERVICE_URL);
 
 const readinessService = new ReadinessService([
   new PrismaReadinessCheck("db-main", mainDb),
@@ -50,6 +52,7 @@ const gameService = new GameService(
   eventPublisher,
   mainDb,
   gameDb,
+  diceService,
 );
 
 const lobbyService = new LobbyService(

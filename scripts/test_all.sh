@@ -33,6 +33,7 @@ down_test_stacks
 
 npm run test:docs
 npm run test:prisma:validate
+npm run test:compose:prod
 npm run test:builds
 npm run test:core
 npm run test:dice

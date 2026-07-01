@@ -2,7 +2,7 @@ import { IDiceService } from "@core/ports/IDiceService";
 
 /**
  * HTTP adapter for the dice microservice.
- * Implements IDiceService by calling POST /api/v1/dice/roll.
+ * Implements IDiceService by calling GET /api/v1/dice/roll.
  * Falls back to a local random value if the microservice is unreachable,
  * so the game can continue even when dice-service is down.
  *

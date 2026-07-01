@@ -108,6 +108,9 @@ describe("API-021 lobby routes", () => {
 
   it.each([
     ["create", () => request(buildApp().app).post("/api/lobby").send({ hostName: "", level: 2 })],
+    ["create level below range", () => request(buildApp().app).post("/api/lobby").send({ hostName: "Alice", level: -1 })],
+    ["create non-integer level", () => request(buildApp().app).post("/api/lobby").send({ hostName: "Alice", level: 2.5 })],
+    ["create wrong level type", () => request(buildApp().app).post("/api/lobby").send({ hostName: "Alice", level: "2" })],
     ["join", () => request(buildApp().app).post("/api/lobby/A7K9B/join").send({ playerName: "" })],
     ["kick", () => request(buildApp().app).delete("/api/lobby/lobby-1/player/bob-id").send({})],
     ["start", () => request(buildApp().app).post("/api/lobby/lobby-1/start").send({})],
@@ -116,6 +119,16 @@ describe("API-021 lobby routes", () => {
     const res = await requestFactory();
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("Validation error");
+  });
+
+  it("does not call lobby service methods when request validation fails", async () => {
+    const { app, lobbyService } = buildApp();
+
+    await request(app).post("/api/lobby").send({ hostName: "", level: 2 }).expect(400);
+    await request(app).post("/api/lobby/A7K9B/join").send({ playerName: "" }).expect(400);
+
+    expect(lobbyService.createLobby).not.toHaveBeenCalled();
+    expect(lobbyService.joinLobby).not.toHaveBeenCalled();
   });
 
   it("returns 404 when a lobby lookup or service action cannot find the lobby", async () => {

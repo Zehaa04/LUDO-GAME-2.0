@@ -125,6 +125,7 @@ describe("production app behavior", () => {
     });
     expect(res.body.paths).toHaveProperty("/api/games");
     expect(res.body.paths).toHaveProperty("/api/lobby");
+    expect(res.body.paths).toHaveProperty("/api/leaderboard/global");
   });
 
   it("publishes created games to the realtime publisher", async () => {

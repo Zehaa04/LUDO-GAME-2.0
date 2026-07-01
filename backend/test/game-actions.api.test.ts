@@ -138,11 +138,16 @@ describe("API-020 game action endpoints", () => {
 
   it.each([
     ["/api/games/game-1/roll", { playerName: "" }],
+    ["/api/games/game-1/roll", {}],
     ["/api/games/game-1/skip", { playerName: "" }],
+    ["/api/games/game-1/skip", {}],
     ["/api/games/game-1/move", { playerName: "Alice", pieceId: -1, diceValue: 6 }],
     ["/api/games/game-1/move", { playerName: "Alice", pieceId: 4, diceValue: 6 }],
+    ["/api/games/game-1/move", { playerName: "Alice", pieceId: 1.5, diceValue: 6 }],
     ["/api/games/game-1/move", { playerName: "Alice", pieceId: 0, diceValue: 0 }],
     ["/api/games/game-1/move", { playerName: "Alice", pieceId: 0, diceValue: 7 }],
+    ["/api/games/game-1/move", { playerName: "Alice", pieceId: 0, diceValue: 2.5 }],
+    ["/api/games/game-1/move", { playerName: "Alice", pieceId: 0 }],
   ])("rejects invalid action body for %s", async (path, body) => {
     const { app, gameService, realtimePublisher } = buildApp();
 

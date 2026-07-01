@@ -9,6 +9,7 @@ import { GameEventType } from "@core/domain/GameEventType";
 import { Game } from "@core/models/Game";
 import { GameSnapshot } from "@core/models/GameEngine";
 import { GameFormat, Mode } from "@core/models/types";
+import { IDiceService } from "@core/ports/IDiceService";
 import { DiceAdapter } from "../../adapters/out/dice/DiceAdapter";
 import { CoreGameRepositoryAdapter } from "../../adapters/out/repositories/CoreGameRepositoryAdapter";
 
@@ -42,7 +43,6 @@ export interface MoveHistoryEntry {
 export class GameService {
   private readonly games = new Map<string, Game>();
   private readonly gameMetadata = new Map<string, { level: GameLevel }>();
-  private readonly diceService = new DiceAdapter();
   private readonly coreGameRepo: CoreGameRepositoryAdapter;
 
   constructor(
@@ -51,6 +51,7 @@ export class GameService {
     private readonly eventPublisher: IEventPublisher,
     mainDb: MainPrismaClient,
     gameDb: GamePrismaClient,
+    private readonly diceService: IDiceService = new DiceAdapter(),
   ) {
     this.coreGameRepo = new CoreGameRepositoryAdapter(mainDb, gameDb);
   }
