@@ -91,7 +91,7 @@ export function createApp({
     res.setHeader("Referrer-Policy", "no-referrer");
     next();
   });
-  
+
   app.use(cors({
     origin: corsOrigins ?? true,
     credentials: true,
@@ -136,9 +136,9 @@ export function createApp({
   }
 
   app.get("/protected", requireAuth, (req: Request, res: Response) => {
-    res.json({ 
-      message: "Authenticated user", 
-      auth: (req as any).auth ?? null 
+    res.json({
+      message: "Authenticated user",
+      auth: (req as any).auth ?? null,
     });
   });
 
@@ -173,9 +173,10 @@ export function createApp({
       }
 
       const playerNames = parsePlayerNames(req.body);
-      const numOfAiPlayers = Number(req.body?.numOfAiPlayers ?? 0);
 
-      const game = await gameService.createGame(level, playerNames as any, numOfAiPlayers as any);
+      // GameService signature here is createGame(playerNames, level).
+      // Do not pass numOfAiPlayers as a third argument, otherwise TypeScript breaks.
+      const game = await gameService.createGame(playerNames, level);
 
       realtimePublisher?.gameCreated(game as any);
       return res.status(201).json(game);

@@ -7,6 +7,10 @@ export const gameSocket = io(SOCKET_URL, {
   transports: ["websocket", "polling"],
 });
 
+function unwrapGamePayload(data: any) {
+  return data?.gameState ?? data?.snapshot ?? data?.game ?? data?.data ?? data;
+}
+
 export function connectGameSocket() {
   if (!gameSocket.connected) {
     gameSocket.connect();
@@ -25,16 +29,25 @@ export function leaveGameRoom(gameId: string) {
 
 export function subscribeToGameUpdates(onUpdate: (game: any) => void) {
   const handleGameState = (data: any) => {
-    const game = data?.game ?? data?.gameState ?? data?.snapshot ?? data;
-    onUpdate(game);
+    const game = unwrapGamePayload(data);
+
+    if (game) {
+      onUpdate(game);
+    }
   };
 
   gameSocket.on("game:state", handleGameState);
   gameSocket.on("game:updated", handleGameState);
+  gameSocket.on("game:update", handleGameState);
+  gameSocket.on("gameUpdated", handleGameState);
+  gameSocket.on("gameCreated", handleGameState);
 
   return () => {
     gameSocket.off("game:state", handleGameState);
     gameSocket.off("game:updated", handleGameState);
+    gameSocket.off("game:update", handleGameState);
+    gameSocket.off("gameUpdated", handleGameState);
+    gameSocket.off("gameCreated", handleGameState);
   };
 }
 
@@ -78,6 +91,9 @@ export function subscribeToLobbyChat(onMessage: (message: any) => void) {
 export function removeGameSocketListeners() {
   gameSocket.off("game:state");
   gameSocket.off("game:updated");
+  gameSocket.off("game:update");
+  gameSocket.off("gameUpdated");
+  gameSocket.off("gameCreated");
   gameSocket.off("game:event");
   gameSocket.off("game:error");
   gameSocket.off("connect_error");

@@ -126,7 +126,31 @@ export class GameService {
       return this._toGameState(id, activeGame.getSnapshot(), this.gameMetadata.get(id)?.level ?? 0);
     }
 
-    return this.gameManagementRepository.getGameById(id);
+    /*
+      Important for the frontend:
+      After a backend restart, the browser may still have an old game-id in
+      localStorage. Persisted repository rows do not contain the full in-memory
+      core snapshot that the board needs for playing. Returning those old rows
+      makes the frontend show "undefined: move" and an empty board.
+
+      By returning null here, /api/games/:id becomes 404 for stale in-memory
+      games. The frontend then removes the old id and creates a fresh playable
+      game.
+    */
+    const persistedGame = await this.gameManagementRepository.getGameById(id);
+    const persistedPlayers = (persistedGame as any)?.players;
+
+    if (
+      !persistedGame ||
+      !Array.isArray(persistedPlayers) ||
+      persistedPlayers.length === 0 ||
+      typeof persistedPlayers[0] === "string" ||
+      !Array.isArray(persistedPlayers[0]?.figures)
+    ) {
+      return null;
+    }
+
+    return persistedGame;
   }
 
   async createGame(
@@ -188,7 +212,7 @@ export class GameService {
   }
 
   // Made playerName optional to support frontend API signature, falling back to current turn
-  async rollDice(gameId: string, playerName?: string): Promise<RollResult> {
+  async rollDice(gameId: string, playerName?: string): Promise<GameState> {
     const game = this._requireGame(gameId);
     const snapshotBeforeRoll = game.getSnapshot();
 
@@ -210,7 +234,9 @@ export class GameService {
       }),
     );
 
-    return { diceValue, gameState: this._toGameState(gameId, newSnapshot, game.level) };
+    await this.coreGameRepo.saveStateAfterMove(newSnapshot);
+
+    return this._toGameState(gameId, newSnapshot, game.level);
   }
 
   async movePiece(gameId: string, request: MoveRequest): Promise<MoveResult> {
@@ -225,14 +251,17 @@ export class GameService {
     const snapshot = game.getSnapshot();
 
     if (result.valid) {
-      await this.eventRepository.saveEvent(
-        createGameEvent(gameId, GameEventType.PIECE_MOVED, {
-          playerId: request.playerName,
-          pieceId: request.pieceId,
-          from: result.delta?.movedFigure.fromTileId ?? "",
-          to: result.delta?.movedFigure.toTileId ?? "",
-        }),
-      );
+      await Promise.all([
+        this.coreGameRepo.saveStateAfterMove(snapshot),
+        this.eventRepository.saveEvent(
+          createGameEvent(gameId, GameEventType.PIECE_MOVED, {
+            playerId: request.playerName,
+            pieceId: request.pieceId,
+            from: result.delta?.movedFigure.fromTileId ?? "",
+            to: result.delta?.movedFigure.toTileId ?? "",
+          }),
+        ),
+      ]);
     }
 
     return {
@@ -306,26 +335,108 @@ export class GameService {
   }
 
   private _toGameState(gameId: string, snapshot: GameSnapshot, level: GameLevel): GameState {
+    const rawPlayers = Array.isArray((snapshot as any)?.players)
+      ? (snapshot as any).players
+      : [];
+
+    const players = rawPlayers.map((player: any, index: number) => {
+      const fallbackName = DEFAULT_PLAYER_NAMES[index] ?? `Player ${index + 1}`;
+      const name = String(player?.name ?? player?.playerName ?? fallbackName);
+      const color = player?.color ?? this._defaultColorForPlayerName(name, index);
+      const rawFigures =
+        player?.figures ??
+        player?.pieces ??
+        player?.pawns ??
+        player?.tokens ??
+        [];
+
+      const figures = Array.isArray(rawFigures) ? rawFigures : [];
+
+      return {
+        ...player,
+        name,
+        color,
+        figures: figures.map((figure: any, figureIndex: number) => ({
+          ...figure,
+          id: Number.isInteger(Number(figure?.id))
+            ? Number(figure.id)
+            : figureIndex,
+          currentTileId: String(
+            figure?.currentTileId ??
+              figure?.tileId ??
+              figure?.positionTileId ??
+              figure?.fieldId ??
+              "",
+          ),
+          state: figure?.state,
+          isShielded: Boolean(figure?.isShielded),
+        })),
+      };
+    });
+
+    const currentPlayerName = String(
+      (snapshot as any).currentPlayerName ??
+        (snapshot as any).currentTurn ??
+        players[0]?.name ??
+        DEFAULT_PLAYER_NAMES[0],
+    );
+
+    const lastDiceValue =
+      (snapshot as any).lastDiceValue === undefined
+        ? null
+        : (snapshot as any).lastDiceValue;
+
+    const isGameOver = Boolean((snapshot as any).isGameOver);
+    const winnerId = (snapshot as any).winnerId ?? null;
+
     return {
+      ...snapshot,
+      gameId,
       id: gameId,
-      status: snapshot.isGameOver ? "FINISHED" : "ACTIVE",
-      players: snapshot.players.map((player) => player.name),
-      pawnPositions: this._snapshotToPawnPositions(snapshot),
-      currentTurn: snapshot.currentPlayerName,
+      status: isGameOver ? "FINISHED" : "ACTIVE",
+      players,
+      pawnPositions: this._snapshotToPawnPositions({
+        ...(snapshot as any),
+        players,
+      } as GameSnapshot),
+      currentPlayerName,
+      currentTurn: currentPlayerName,
+      lastDiceValue,
+      isGameOver,
+      winnerId,
       level,
-    };
+    } as unknown as GameState;
   }
 
   private _snapshotToPawnPositions(snapshot: GameSnapshot): Record<string, number> {
     const pawnPositions: Record<string, number> = {};
 
-    for (const player of snapshot.players) {
-      for (const figure of player.figures) {
-        const position = Number(figure.currentTileId.split("_").pop());
-        pawnPositions[`${player.name}-${figure.id}`] = Number.isFinite(position) ? position : 0;
+    for (const player of snapshot.players ?? []) {
+      for (const figure of (player as any).figures ?? []) {
+        const currentTileId = String((figure as any).currentTileId ?? "");
+        const position = Number(currentTileId.split("_").pop());
+        pawnPositions[`${(player as any).name}-${(figure as any).id}`] = Number.isFinite(position) ? position : 0;
       }
     }
 
     return pawnPositions;
+  }
+
+  private _defaultColorForPlayerName(name: string, index: number): PlayerColor {
+    const normalized = name.toLowerCase();
+
+    if (normalized.includes("fox")) return PlayerColor.Red;
+    if (normalized.includes("owl")) return PlayerColor.Blue;
+    if (normalized.includes("turtle")) return PlayerColor.Green;
+    if (normalized.includes("rabbit")) return PlayerColor.Yellow;
+
+    const colors = [
+      PlayerColor.Red,
+      PlayerColor.Blue,
+      PlayerColor.Green,
+      PlayerColor.Yellow,
+    ];
+
+    return colors[index] ?? PlayerColor.Red;
   }
 }

@@ -14,79 +14,15 @@ const startCells: Record<Color, string> = {
   yellow: "13-8",
 };
 
-/*
-  Frontend board route in visual order.
-  This route is used only for drawing the board.
-*/
 const visualRoute: string[] = [
-  "1-6",
-  "2-6",
-  "3-6",
-  "4-6",
-  "5-6",
-  "6-5",
-  "6-4",
-  "6-3",
-  "6-2",
-  "6-1",
-  "6-0",
-  "7-0",
-  "8-0",
-  "8-1",
-  "8-2",
-  "8-3",
-  "8-4",
-  "8-5",
-  "9-6",
-  "10-6",
-  "11-6",
-  "12-6",
-  "13-6",
-  "14-6",
-  "14-7",
-  "14-8",
-  "13-8",
-  "12-8",
-  "11-8",
-  "10-8",
-  "9-8",
-  "8-9",
-  "8-10",
-  "8-11",
-  "8-12",
-  "8-13",
-  "8-14",
-  "7-14",
-  "6-14",
-  "6-13",
-  "6-12",
-  "6-11",
-  "6-10",
-  "6-9",
-  "5-8",
-  "4-8",
-  "3-8",
-  "2-8",
-  "1-8",
-  "0-8",
-  "0-7",
-  "0-6",
+  "1-6", "2-6", "3-6", "4-6", "5-6", "6-5", "6-4", "6-3", "6-2",
+  "6-1", "6-0", "7-0", "8-0", "8-1", "8-2", "8-3", "8-4", "8-5",
+  "9-6", "10-6", "11-6", "12-6", "13-6", "14-6", "14-7", "14-8",
+  "13-8", "12-8", "11-8", "10-8", "9-8", "8-9", "8-10", "8-11", "8-12",
+  "8-13", "8-14", "7-14", "6-14", "6-13", "6-12", "6-11", "6-10", "6-9",
+  "5-8", "4-8", "3-8", "2-8", "1-8", "0-8", "0-7", "0-6",
 ];
 
-/*
-  IMPORTANT CORE FIX
-
-  Your Core uses TRACK numbers differently from the visual board.
-  In your current game, red starts on TRACK_13.
-  The old frontend mapped TRACK_13 to green start.
-  That is why Fox/red appeared at the green start field.
-
-  Correct mapping:
-  TRACK_13 -> red start
-  TRACK_0  -> blue start
-  TRACK_26 -> green start
-  TRACK_39 -> yellow start
-*/
 const CORE_TRACK_ZERO_VISUAL_INDEX = 39;
 
 const coreTrackToCell: string[] = Array.from({ length: 52 }, (_, coreIndex) => {
@@ -104,16 +40,10 @@ const homePathCells: Record<Color, string[]> = {
 function getColorFromTile(tileId: string): Color | null {
   const value = tileId.toLowerCase();
 
-  if (value.includes("red")) return "red";
-  if (value.includes("blue")) return "blue";
-  if (value.includes("green")) return "green";
-  if (value.includes("yellow")) return "yellow";
-
-  if (value.includes("rot")) return "red";
-  if (value.includes("blau")) return "blue";
-  if (value.includes("gruen")) return "green";
-  if (value.includes("grün")) return "green";
-  if (value.includes("gelb")) return "yellow";
+  if (value.includes("red") || value.includes("rot")) return "red";
+  if (value.includes("blue") || value.includes("blau")) return "blue";
+  if (value.includes("green") || value.includes("gruen") || value.includes("grün")) return "green";
+  if (value.includes("yellow") || value.includes("gelb")) return "yellow";
 
   if (/^r[_-]?\d+/i.test(tileId)) return "red";
   if (/^b[_-]?\d+/i.test(tileId)) return "blue";
@@ -126,7 +56,6 @@ function getColorFromTile(tileId: string): Color | null {
 function getLastNumber(tileId: string) {
   const matches = tileId.match(/\d+/g);
   if (!matches || matches.length === 0) return null;
-
   return Number(matches[matches.length - 1]);
 }
 
@@ -169,18 +98,11 @@ export function backendTileToCell(tileId?: string | null) {
   const cleanTileId = String(tileId).trim();
   const normalized = cleanTileId.toUpperCase();
 
-  /*
-    Already a frontend cell like "1-6"
-  */
   if (/^\d{1,2}-\d{1,2}$/.test(cleanTileId)) {
     return cleanTileId;
   }
 
-  /*
-    Already a frontend cell like "CELL_1_6" or "ROW_1_COL_6"
-  */
   const rowColMatch = cleanTileId.match(/(\d{1,2})[_-](\d{1,2})$/);
-
   if (rowColMatch && !normalized.includes("TRACK")) {
     const row = Number(rowColMatch[1]);
     const col = Number(rowColMatch[2]);
@@ -193,59 +115,32 @@ export function backendTileToCell(tileId?: string | null) {
   const color = getColorFromTile(cleanTileId);
   const number = getLastNumber(cleanTileId);
 
-  /*
-    Base / house positions:
-    RED_BASE_0, BLUE_BASE_1, GREEN_BASE_2, YELLOW_BASE_3
-  */
   if (isBaseTile(normalized)) {
     if (color) {
       const index = number === null ? 0 : Math.max(0, Math.min(3, number));
       return homeCells[color][index];
     }
-
     return "7-7";
   }
 
-  /*
-    Finish:
-    RED_FINISH, BLUE_FINISH, etc.
-  */
   if (isFinishTile(normalized)) {
     return "7-7";
   }
 
-  /*
-    Start fields:
-    RED_START, BLUE_START, etc.
-  */
   if (normalized.includes("START") && color) {
     return startCells[color];
   }
 
-  /*
-    Home columns / final path, if Core returns names with color.
-  */
   if (isHomeColumnTile(normalized) && color && number !== null) {
     const index = Math.max(0, Math.min(homePathCells[color].length - 1, number));
     return homePathCells[color][index];
   }
 
-  /*
-    Core track:
-    TRACK_13, TRACK-13, RED_TRACK_13, etc.
-
-    This is the important part:
-    TRACK_13 must become red start, not green start.
-  */
   if (normalized.includes("TRACK") && number !== null) {
     const index = normalizeTrackIndex(number);
     return coreTrackToCell[index];
   }
 
-  /*
-    Fallback for tile IDs like "13".
-    Treat it as Core track number, not visual route number.
-  */
   if (number !== null) {
     const index = normalizeTrackIndex(number);
     return coreTrackToCell[index];

@@ -46,7 +46,7 @@ export type MoveResponse = {
   valid: boolean;
   reason?: string;
   delta?: {
-    movedFigure: {
+    movedFigure?: {
       playerName: string;
       figureId: number;
       fromTileId: string;
@@ -57,9 +57,9 @@ export type MoveResponse = {
       figureId: number;
       sentToTileId: string;
     };
-    nextPlayerName: string;
-    grantsExtraRoll: boolean;
-    formsBarricade: boolean;
+    nextPlayerName?: string;
+    grantsExtraRoll?: boolean;
+    formsBarricade?: boolean;
   };
   snapshot?: GameSnapshot;
 };
