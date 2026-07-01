@@ -1,5 +1,6 @@
 import { LobbyService, LobbyState } from "../src/application/services/LobbyService";
-import { ILobbyRepository, IPlayerRepository } from "../src/ports/ILobbyRepository";
+import { ILobbyRepository } from "../src/ports/ILobbyRepository";
+import { IPlayerRepository } from "../src/ports/IPlayerRepository";
 import { IGameManagementRepository } from "../src/ports/IGameManagementRepository";
 import { GameService } from "../src/application/services/GameService";
 
@@ -30,6 +31,7 @@ const buildService = (initialLobby = lobby()) => {
 
   const playerRepository: jest.Mocked<IPlayerRepository> = {
     findOrCreateByNickname: jest.fn().mockResolvedValue({ id: "charlie-id", nickname: "Charlie" }),
+    findOrCreateByIdentity: jest.fn().mockResolvedValue({ id: "charlie-id", nickname: "Charlie" }),
     findById: jest.fn().mockResolvedValue({ id: "charlie-id", nickname: "Charlie" }),
   };
 
@@ -87,14 +89,15 @@ describe("SVC-021 LobbyService", () => {
     expect(result.players.map((player) => player.name)).toEqual(["Alice", "Charlie"]);
   });
 
-  it("joins with an existing player id and rejects an unknown player id", async () => {
+  it("joins with an authenticated player identity", async () => {
     const { service, playerRepository } = buildService();
 
     await service.joinLobby("A7K9B", "Charlie", "charlie-id");
-    expect(playerRepository.findById).toHaveBeenCalledWith("charlie-id", { tx: true });
-
-    playerRepository.findById.mockResolvedValueOnce(null);
-    await expect(service.joinLobby("A7K9B", "Missing", "missing-id")).rejects.toThrow("Player not found");
+    expect(playerRepository.findOrCreateByIdentity).toHaveBeenCalledWith(
+      "charlie-id",
+      "Charlie",
+      { tx: true },
+    );
   });
 
   it.each([

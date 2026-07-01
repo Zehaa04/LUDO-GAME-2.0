@@ -113,6 +113,16 @@ describe("HARD-013 real authentication middleware", () => {
     expect(response.body.auth).toEqual(expect.objectContaining({ sub: "test-user" }));
   });
 
+  it("authenticates a valid token from the httpOnly cookie", async () => {
+    const token = signHs256({ sub: "cookie-user", exp: now() + 60 }, testSecret);
+    const response = await request(buildTestApp())
+      .get("/required")
+      .set("Cookie", `ludo_access_token=${token}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.auth).toEqual(expect.objectContaining({ sub: "cookie-user" }));
+  });
+
   it("rejects a malformed bearer token", async () => {
     const response = await request(buildTestApp())
       .get("/required")

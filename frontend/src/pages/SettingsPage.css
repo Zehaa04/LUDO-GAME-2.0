@@ -1,0 +1,127 @@
+.settings-page {
+  min-height: 100vh;
+  padding: 32px 20px;
+  background: #111827;
+  color: #f8fafc;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+.settings-panel {
+  width: min(720px, 100%);
+  margin: 0 auto;
+}
+
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #334155;
+}
+
+.settings-heading p {
+  margin: 0 0 4px;
+  color: #60a5fa;
+  font-weight: 700;
+}
+
+.settings-heading h1 {
+  margin: 0;
+  font-size: 32px;
+  letter-spacing: 0;
+}
+
+.settings-back,
+.settings-cancel {
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  padding: 10px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.settings-section,
+.settings-danger {
+  padding: 28px 0;
+}
+
+.settings-section h2,
+.settings-danger h2 {
+  margin: 0 0 10px;
+  font-size: 21px;
+}
+
+.settings-section p,
+.settings-danger p {
+  color: #cbd5e1;
+  line-height: 1.6;
+}
+
+.settings-danger {
+  border-bottom: 1px solid #334155;
+}
+
+.delete-account-button {
+  border: 0;
+  background: #dc2626;
+  color: white;
+  padding: 11px 16px;
+  border-radius: 6px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.delete-account-button:disabled,
+.settings-cancel:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.delete-confirmation {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  margin-top: 20px;
+}
+
+.delete-confirmation label {
+  font-weight: 700;
+}
+
+.delete-confirmation input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 16px;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.settings-error {
+  margin: 0;
+  color: #fca5a5 !important;
+}
+
+@media (max-width: 520px) {
+  .settings-page {
+    padding: 24px 16px;
+  }
+
+  .settings-heading h1 {
+    font-size: 27px;
+  }
+
+  .settings-actions > button {
+    width: 100%;
+  }
+}

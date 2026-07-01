@@ -140,7 +140,9 @@
 }
 
 .login-primary-btn,
-.login-ghost-btn {
+.login-secondary-btn,
+.login-ghost-btn,
+.login-link-btn {
   width: 100%;
   padding: 15px;
   border-radius: 16px;
@@ -148,6 +150,19 @@
   font-weight: 800;
   cursor: pointer;
   transition: 0.2s ease;
+}
+
+.login-link-btn {
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: #93c5fd;
+  box-shadow: none;
+}
+
+.login-link-btn:hover {
+  color: #dbeafe;
+  text-decoration: underline;
 }
 
 .login-primary-btn {
@@ -163,6 +178,19 @@
   transform: translateY(-2px);
 }
 
+.login-secondary-btn {
+  margin-top: 10px;
+  border: none;
+  background: #22c55e;
+  color: white;
+  box-shadow: 0 14px 30px rgba(34,197,94,0.28);
+}
+
+.login-secondary-btn:hover {
+  background: #16a34a;
+  transform: translateY(-2px);
+}
+
 .login-ghost-btn {
   margin-top: 10px;
   border: 1px solid rgba(255,255,255,0.14);
@@ -173,6 +201,15 @@
 .login-ghost-btn:hover {
   background: rgba(255,255,255,0.12);
   transform: translateY(-2px);
+}
+
+.login-primary-btn:disabled,
+.login-secondary-btn:disabled,
+.login-ghost-btn:disabled,
+.login-link-btn:disabled {
+  cursor: wait;
+  opacity: 0.7;
+  transform: none;
 }
 
 .login-switch {

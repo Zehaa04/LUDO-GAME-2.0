@@ -14,3 +14,7 @@ services:
   frontend:
     ports: !reset []
     volumes: !reset []
+    environment:
+      VITE_KEYCLOAK_URL: http://192.168.64.139:8080
+      VITE_KEYCLOAK_REALM: isep-01
+      VITE_KEYCLOAK_CLIENT_ID: frontend
