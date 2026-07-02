@@ -154,7 +154,7 @@ export class Board implements IBoardReader{
 
         // Check branch AFTER last step too — piece may land exactly on branch point
         if (remaining === 0 && cursor === branchIndex) {
-            return homePath[0]; // lands exactly on branch = enters COLUMN_0
+            return this.trackPath[cursor]; // lands exactly on branch = stay on track
         }
     }
 
@@ -229,25 +229,21 @@ export class Board implements IBoardReader{
     if (steps <= 1) return []; // no intermediate tiles for 1 step
 
     const path: string[] = [];
-
-    const fromIndex = this.trackPath.indexOf(fromTileId);
     const branchIndex = this.branchPoints.get(color)!;
+    const homePath = this.homePaths.get(color)!;
 
-    let cursor   = fromTileId;
-    let remaining = steps - 1; // exclude destination itself
+    let cursor = fromTileId;
 
-    for (let i = 0; i < remaining; i++) {
+    for (let i = 0; i < steps; i++) {
         const currentIndex = this.trackPath.indexOf(cursor);
 
         if (currentIndex === -1) {
         // Already in home column — walk home path
-        const homePath   = this.homePaths.get(color)!;
-        const homeIndex  = homePath.indexOf(cursor);
+        const homeIndex = homePath.indexOf(cursor);
         if (homeIndex === -1 || homeIndex + 1 >= homePath.length) break;
         cursor = homePath[homeIndex + 1];
         } else if (currentIndex === branchIndex) {
-        // Entering home column
-        const homePath = this.homePaths.get(color)!;
+        // Move from branch point into the home column
         cursor = homePath[0];
         } else {
         // Still on main track
@@ -257,8 +253,10 @@ export class Board implements IBoardReader{
         path.push(cursor);
     }
 
-    // Remove the destination tile itself (last element)
-    path.pop();
+    // Exclude the destination tile itself from the intermediate path
+    if (path.length > 0) {
+        path.pop();
+    }
 
     return path;
     }

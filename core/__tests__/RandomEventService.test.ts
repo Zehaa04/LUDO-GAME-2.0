@@ -117,6 +117,30 @@ describe("RandomEventService — Fire Rescue", () => {
     expect(service.hasFiguresOnFire()).toBe(false);
   });
 
+  test("does not confuse identical figureIds across different players", () => {
+    const service = new RandomEventService();
+    const players = makePlayers();
+    const board   = makeBoard();
+
+    players.forEach(p => {
+      p.figures.forEach((f, i) => board.placeFigure(f, `TRACK_${i + 1}`));
+    });
+
+    // Two players both have figureId 0 on fire.
+    const fireMap = service["figuresOnFire"] as Map<string, any>;
+    fireMap.set(service["buildFireKey"]("Alice", 0), { playerName: "Alice", figureId: 0, saveRoll: 2 });
+    fireMap.set(service["buildFireKey"]("Bob", 0),   { playerName: "Bob",   figureId: 0, saveRoll: 4 });
+
+    const aliceRescue = service.resolveFireRescue(0, "Alice", 2, players, board);
+    expect(aliceRescue?.saved).toBe(true);
+    expect(service.hasFiguresOnFire()).toBe(true);
+
+    const bobRescue = service.resolveFireRescue(0, "Bob", 3, players, board);
+    expect(bobRescue?.saved).toBe(false);
+    expect(bobRescue?.homeSlot).toContain("BASE");
+    expect(service.hasFiguresOnFire()).toBe(false);
+  });
+
   test("returns null for unknown figureId", () => {
     const service = new RandomEventService();
     const players = makePlayers();

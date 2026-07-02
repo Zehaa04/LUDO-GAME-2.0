@@ -457,3 +457,6 @@ For Launching the full setup using prod.yaml:
 
 2. To check if everything is working, `curl http://localhost:3000/ready | jq`  
 -> Response should be "ok" for all four services. For Keycloak to return "ok", the device needs to be in the HAWHof's Network (physically or through VPN)
+
+3. You can shut it down with: `docker compose -f docker-compose.prod.yml down
+(PS: Dice Service is also now served in a Docker Container)

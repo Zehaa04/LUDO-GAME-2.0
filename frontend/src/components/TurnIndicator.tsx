@@ -6,6 +6,8 @@ type TurnIndicatorProps = {
   isYourTurn?: boolean;
 };
 
+import { getDisplayNameForColor } from "../utils/displayName";
+
 const COLOR_LABEL: Record<Color, string> = {
   red: "Red",
   green: "Green",
@@ -28,7 +30,7 @@ function TurnIndicator({
 
         <div>
           <span className="turn-label">Current Turn</span>
-          <strong>{currentPlayerName}</strong>
+          <strong>{getDisplayNameForColor(currentPlayerName, currentPlayerColor)}</strong>
         </div>
       </div>
 

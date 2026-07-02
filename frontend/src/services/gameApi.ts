@@ -7,8 +7,15 @@ import type {
 } from "../types/gameSnapshot";
 import { API_BASE_URL } from "../config";
 
-const DEFAULT_PLAYER_NAMES = ["Fox", "Owl", "Turtle", "Rabbit"];
-const DEFAULT_PLAYER_COLORS: Color[] = ["red", "blue", "green", "yellow"];
+const DEFAULT_PLAYER_NAMES = ["Fox", "Turtle", "Rabbit", "Owl"];
+const DEFAULT_PLAYER_COLORS: Color[] = ["red", "green", "yellow", "blue"];
+
+const DEFAULT_PLAYER_NAMES_BY_COLOR: Record<Color, string> = {
+  red: "Fox",
+  blue: "Owl",
+  green: "Turtle",
+  yellow: "Rabbit",
+};
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -51,23 +58,40 @@ function normalizeFigure(rawFigure: any, index: number): BackendFigure {
 }
 
 function normalizePlayer(rawPlayer: any, index: number): BackendPlayer {
-  const fallbackName = DEFAULT_PLAYER_NAMES[index] ?? `Player ${index + 1}`;
   const fallbackColor = DEFAULT_PLAYER_COLORS[index] ?? "red";
 
+  // Get color first (from backend or fallback)
+  let color: Color;
   if (typeof rawPlayer === "string") {
-    return {
-      name: rawPlayer || fallbackName,
-      color: normalizeColor(rawPlayer, fallbackColor),
-      isAI: false,
-      figures: [],
-    };
+    color = normalizeColor(rawPlayer, fallbackColor);
+  } else {
+    color = normalizeColor(rawPlayer?.color ?? rawPlayer?.playerColor, fallbackColor);
   }
 
-  const name = String(
-    rawPlayer?.name ?? rawPlayer?.playerName ?? rawPlayer?.username ?? fallbackName
-  );
+  // Preserve backend player names, only use color-based names for the first player if they don't have a custom name
+  let name: string;
+  if (typeof rawPlayer === "string") {
+    const rawName = rawPlayer.trim();
+    // Allow custom name for first player if it's not one of the default animal names
+    if (index === 0 && rawName && !rawName.toLowerCase().match(/^(fox|owl|turtle|rabbit)$/i)) {
+      name = rawName;
+    } else {
+      name = rawName || DEFAULT_PLAYER_NAMES_BY_COLOR[color];
+    }
+  } else {
+    const rawName = String(rawPlayer?.name ?? rawPlayer?.playerName ?? rawPlayer?.username ?? "").trim();
+    // Allow custom name for first player if it's not one of the default animal names
+    if (index === 0 && rawName && !rawName.toLowerCase().match(/^(fox|owl|turtle|rabbit)$/i)) {
+      name = rawName;
+    } else if (rawName) {
+      // Keep backend name for other players
+      name = rawName;
+    } else {
+      // Only use color-based name if no backend name provided
+      name = DEFAULT_PLAYER_NAMES_BY_COLOR[color];
+    }
+  }
 
-  const color = normalizeColor(rawPlayer?.color ?? rawPlayer?.playerColor ?? name, fallbackColor);
   const rawFigures =
     rawPlayer?.figures ?? rawPlayer?.pieces ?? rawPlayer?.tokens ?? rawPlayer?.figureStates ?? [];
 

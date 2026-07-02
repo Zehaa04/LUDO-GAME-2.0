@@ -116,7 +116,7 @@ export class GameService {
       noSafeSpace: gameLevel >= 2,
       friendlyFire: gameLevel >= 3,
       restrictedMovements: gameLevel >= 4,
-      randomEvents: gameLevel >= 1,
+      randomEvents: false,
       playerNames,
       numOfAiPlayers: 0,
       gameFormat: GameFormat.Individual,

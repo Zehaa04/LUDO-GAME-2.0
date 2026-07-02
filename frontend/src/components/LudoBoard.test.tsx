@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import LudoBoard from "./LudoBoard";
+import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 
 const gameApi = vi.hoisted(() => ({
   createGame: vi.fn(),
@@ -40,7 +40,7 @@ const createSnapshot = (overrides: Record<string, unknown> = {}) => ({
   winnerId: null,
   players: [
     { name: "Guest", color: "red", isAI: false, figures: figures("red") },
-    { name: "Owl", color: "blue", isAI: false, figures: figures("blue") },
+    { name: "Turtle", color: "green", isAI: false, figures: figures("green") },
   ],
   scores: [],
   ...overrides,
@@ -56,14 +56,14 @@ describe("LudoBoard", () => {
     gameApi.createGame.mockResolvedValue(createSnapshot());
     gameApi.getGame.mockResolvedValue(createSnapshot());
     gameApi.rollDice.mockResolvedValue(createSnapshot({ lastDiceValue: 4 }));
-    gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Owl" }));
+    gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
   });
 
   it("creates a game with the selected players and joins its socket room", async () => {
     render(<LudoBoard />);
 
     await waitFor(() => {
-      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest", "Owl"], 0);
+      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest", "Turtle"], 0);
       expect(gameSocket.joinGameRoom).toHaveBeenCalledWith("game-1", "Guest");
     });
 
@@ -93,6 +93,89 @@ describe("LudoBoard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     await waitFor(() => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"));
-    expect(screen.getByLabelText("Owl is playing")).toBeInTheDocument();
+    expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
+  });
+
+  it("unwraps nested game state payloads from realtime updates", () => {
+    const wrapped = {
+      id: "game-1",
+      status: "ACTIVE",
+      players: ["Guest", "Owl"],
+      pawnPositions: { "Guest-0": 0 },
+      currentTurn: "Guest",
+      level: 0,
+      snapshot: {
+        gameId: "game-1",
+        currentPlayerName: "Guest",
+        lastDiceValue: null,
+        consecutiveSixes: 0,
+        isGameOver: false,
+        winnerId: null,
+        players: [
+          {
+            name: "Guest",
+            color: "green",
+            isAI: false,
+            figures: [
+              { id: 0, currentTileId: "green_BASE_0", state: "BASE", isShielded: false },
+            ],
+          },
+          {
+            name: "Owl",
+            color: "yellow",
+            isAI: false,
+            figures: [
+              { id: 0, currentTileId: "yellow_BASE_0", state: "BASE", isShielded: false },
+            ],
+          },
+        ],
+      },
+    };
+
+    const normalized = normalizeGameSnapshot(wrapped, "game-1");
+
+    expect(normalized.currentPlayerName).toBe("Guest");
+    expect(normalized.players[0].color).toBe("green");
+    expect(normalized.players[0].figures[0].currentTileId).toBe("green_BASE_0");
+    expect(normalized.players[1].color).toBe("yellow");
+  });
+
+  it("remaps demo track IDs when demo players are reassigned to fixed demo colors", () => {
+    const wrapped = {
+      id: "game-1",
+      status: "ACTIVE",
+      players: ["Guest", "Player 2"],
+      currentTurn: "Guest",
+      level: 0,
+      snapshot: {
+        gameId: "game-1",
+        currentPlayerName: "Guest",
+        lastDiceValue: null,
+        consecutiveSixes: 0,
+        isGameOver: false,
+        winnerId: null,
+        players: [
+          {
+            name: "Guest",
+            color: "blue",
+            isAI: false,
+            figures: [{ id: 0, currentTileId: "TRACK_0", state: "BASE", isShielded: false }],
+          },
+          {
+            name: "Player 2",
+            color: "yellow",
+            isAI: false,
+            figures: [{ id: 0, currentTileId: "TRACK_39", state: "BASE", isShielded: false }],
+          },
+        ],
+      },
+    };
+
+    const normalized = normalizeGameSnapshot(wrapped, "game-1");
+
+    expect(normalized.players[0].color).toBe("red");
+    expect(normalized.players[0].figures[0].currentTileId).toBe("TRACK_13");
+    expect(normalized.players[1].color).toBe("green");
+    expect(normalized.players[1].figures[0].currentTileId).toBe("TRACK_26");
   });
 });

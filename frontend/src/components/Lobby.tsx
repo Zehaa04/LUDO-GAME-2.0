@@ -330,6 +330,11 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     localStorage.setItem("player-count", String(updatedLobby.players.length));
     localStorage.setItem("ludo-level", String(updatedLobby.level));
     localStorage.setItem("game-mode", "private-room");
+    // Store lobby player names so LudoBoard can use them
+    localStorage.setItem(
+      "lobby-player-names",
+      JSON.stringify(updatedLobby.players.map((p) => p.name))
+    );
 
     onJoinGame(updatedLobby.code, updatedLobby.level, updatedLobby.players.length);
   };

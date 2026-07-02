@@ -25,6 +25,7 @@ import {
 
 import { playGameSound } from "../services/soundEffects";
 import type { Color, GameSnapshot } from "../types/gameSnapshot";
+import { getDisplayNameForColor } from "../utils/displayName";
 import { backendTileToCell } from "../utils/backendTileToCell";
 
 type PieceOnBoard = {
@@ -36,13 +37,20 @@ type PieceOnBoard = {
   isShielded?: boolean;
 };
 
-const DEFAULT_PLAYER_NAMES = ["Fox", "Owl", "Turtle", "Rabbit"];
+const DEFAULT_PLAYER_NAMES = ["Fox", "Turtle", "Rabbit", "Owl"];
 
 const defaultPlayerNamesByColor: Record<Color, string> = {
   red: "Fox",
   blue: "Owl",
   green: "Turtle",
   yellow: "Rabbit",
+};
+
+const colorByPlayerName: Record<string, Color> = {
+  fox: "red",
+  owl: "blue",
+  turtle: "green",
+  rabbit: "yellow",
 };
 
 const playerAvatarsByColor: Record<Color, string> = {
@@ -152,7 +160,9 @@ const safeSpaces = new Set<string>([
 ]);
 
 
-const playerColorsByIndex: Color[] = ["red", "blue", "green", "yellow"];
+const playerColorsByIndex: Color[] = ["red", "green", "yellow", "blue"];
+
+
 
 function getGameIdFromSnapshot(snapshot: any, fallbackGameId = "") {
   return String(snapshot?.gameId ?? snapshot?.id ?? fallbackGameId ?? "");
@@ -166,31 +176,125 @@ function getFallbackColor(index: number): Color {
   return playerColorsByIndex[index] ?? "red";
 }
 
-function getPlayerName(player: any, index: number) {
-  if (typeof player === "string") {
-    return player.trim() || getFallbackPlayerName(index);
+function normalizeTrackIndex(index: number) {
+  return ((index % 52) + 52) % 52;
+}
+
+function remapDemoTrackId(tileId: string, sourceColor: Color, targetColor: Color) {
+  const trackMatch = tileId.match(/TRACK[_-]?(\d+)/i);
+  if (!trackMatch) {
+    return tileId;
   }
 
+  const sourceEntry = demoColorEntryPoints[sourceColor];
+  const targetEntry = demoColorEntryPoints[targetColor];
+  const coreIndex = Number(trackMatch[1]);
+  const remappedIndex = normalizeTrackIndex(coreIndex + (targetEntry - sourceEntry));
+
+  return tileId.replace(/TRACK[_-]?\d+/i, `TRACK_${remappedIndex}`);
+}
+
+function remapDemoTileIdColor(tileId: unknown, sourceColor: Color, targetColor: Color) {
+  if (typeof tileId !== "string" || !tileId) return tileId;
+  if (sourceColor === targetColor) return tileId;
+
+  const normalized = tileId.toUpperCase();
+  if (normalized.includes("TRACK")) {
+    return remapDemoTrackId(tileId, sourceColor, targetColor);
+  }
+
+  const tokenRegex = /red|blue|green|yellow/gi;
+  if (!tokenRegex.test(tileId)) {
+    return tileId;
+  }
+
+  return tileId.replace(tokenRegex, targetColor);
+}
+
+function remapDemoPlayersByName(players: any[]) {
+  const nameToColor: Record<string, Color> = {
+    Guest: "red",
+    "Player 2": "green",
+    "Player 3": "yellow",
+    "Player 4": "blue",
+  };
+
+  const isDemoGame = players.every((player: any) => {
+    const name = String(player?.name ?? player?.playerName ?? "").trim();
+    return name === "Guest" || /^Player \d+$/.test(name);
+  });
+
+  if (!isDemoGame) {
+    return players;
+  }
+
+  return players.map((player: any) => {
+    const name = String(player?.name ?? player?.playerName ?? "").trim();
+    const targetColor = nameToColor[name];
+    if (!targetColor) {
+      return player;
+    }
+
+    const sourceColor = normalizeColor(player?.color);
+    const remappedPlayer = {
+      ...player,
+      color: targetColor,
+    };
+
+    if (Array.isArray(player?.figures)) {
+      remappedPlayer.figures = player.figures.map((figure: any) => ({
+        ...figure,
+        currentTileId: remapDemoTileIdColor(figure.currentTileId, sourceColor, targetColor),
+        tileId: remapDemoTileIdColor(figure.tileId, sourceColor, targetColor),
+        positionTileId: remapDemoTileIdColor(figure.positionTileId, sourceColor, targetColor),
+      }));
+    }
+
+    return remappedPlayer;
+  });
+}
+
+function getPlayerNameFromBackend(player: any, index: number) {
+  // Extract the original name from backend data
+  if (typeof player === "string") {
+    return player.trim() || `Player ${index + 1}`;
+  }
+  
   return String(
     player?.name ??
       player?.playerName ??
       player?.id ??
-      getFallbackPlayerName(index)
+      `Player ${index + 1}`
   );
 }
 
+function getPlayerName(player: any, index: number, color: Color) {
+  // Custom name only allowed for first player (index 0)
+  if (index === 0 && typeof player === "string") {
+    const customName = player.trim();
+    if (customName && !customName.toLowerCase().match(/^(fox|owl|turtle|rabbit)$/i)) {
+      return customName; // Allow custom name for first player
+    }
+  }
+
+  if (index === 0 && player?.name) {
+    const customName = String(player.name).trim();
+    if (customName && !customName.toLowerCase().match(/^(fox|owl|turtle|rabbit)$/i)) {
+      return customName; // Allow custom name for first player
+    }
+  }
+
+  // For all other players, use the default name that matches their color
+  return defaultPlayerNamesByColor[color] || `Player ${index + 1}`;
+}
+
 function getPlayerColor(player: any, index: number): Color {
+  // If backend provides explicit color, always use it
   if (player?.color !== undefined) {
     return normalizeColor(player.color);
   }
 
-  const name = getPlayerName(player, index).toLowerCase();
-
-  if (name.includes("fox")) return "red";
-  if (name.includes("owl")) return "blue";
-  if (name.includes("turtle")) return "green";
-  if (name.includes("rabbit")) return "yellow";
-
+  // Fallback to index-based default colors
   return getFallbackColor(index);
 }
 
@@ -224,18 +328,43 @@ function createFallbackFigures(color: Color) {
   }));
 }
 
-function normalizeGameSnapshot(
+function unwrapSnapshotPayload(snapshot: GameSnapshot | any) {
+  if (!snapshot || typeof snapshot !== "object") {
+    return {};
+  }
+
+  const direct = snapshot.snapshot ?? snapshot.gameState ?? snapshot.game ?? snapshot.data ?? snapshot;
+  if (!direct || typeof direct !== "object") {
+    return snapshot;
+  }
+
+  return direct.snapshot ?? direct.gameState ?? direct.game ?? direct.data ?? direct;
+}
+
+export function normalizeGameSnapshot(
   snapshot: GameSnapshot | any,
   fallbackGameId = ""
 ): GameSnapshot {
-  const rawSnapshot = snapshot ?? {};
+  const payload = snapshot ?? {};
+  const rawSnapshot = unwrapSnapshotPayload(payload);
   const rawPlayers = Array.isArray(rawSnapshot.players)
     ? rawSnapshot.players
-    : DEFAULT_PLAYER_NAMES;
+    : Array.isArray(payload.players)
+      ? payload.players
+      : DEFAULT_PLAYER_NAMES;
 
-  const players = rawPlayers.slice(0, 4).map((player: any, index: number) => {
-    const name = getPlayerName(player, index);
+  // Only include players that are in the actual game — do NOT pad with placeholders
+  // Real game data takes precedence over defaults
+  const hasRealPlayerData = Array.isArray(rawSnapshot.players) && rawSnapshot.players.length > 0;
+
+  let players = rawPlayers.slice(0, hasRealPlayerData ? rawPlayers.length : 4).map((player: any, index: number) => {
+    // Get color first (from backend or fallback to index)
     const color = getPlayerColor(player, index);
+    // For real players from backend, keep their actual names. Only use color-based names for fallback players.
+    const isRealPlayerFromBackend = hasRealPlayerData && index < (Array.isArray(rawSnapshot.players) ? rawSnapshot.players.length : 0);
+    const name = isRealPlayerFromBackend 
+      ? getPlayerNameFromBackend(player, index)  // Keep backend name for real players
+      : getPlayerName(player, index, color);     // Use color-based name for fallback players
     const rawFigures =
       player?.figures ??
       player?.pieces ??
@@ -244,9 +373,13 @@ function normalizeGameSnapshot(
       player?.figuren ??
       [];
 
+    // Only create fallback figures if there's no real player data AND no figures provided
+    const shouldCreateFallback = !hasRealPlayerData && (!Array.isArray(rawFigures) || rawFigures.length === 0);
     const sourceFigures = Array.isArray(rawFigures) && rawFigures.length > 0
       ? rawFigures
-      : createFallbackFigures(color);
+      : shouldCreateFallback
+        ? createFallbackFigures(color)
+        : [];
 
     const figures = sourceFigures.slice(0, 4).map((figure: any, figureIndex: number) => ({
       ...figure,
@@ -265,26 +398,53 @@ function normalizeGameSnapshot(
     };
   });
 
-  while (players.length < 4) {
-    const index = players.length;
-    const color = getFallbackColor(index);
-    players.push({
-      name: getFallbackPlayerName(index),
-      color,
-      isAI: false,
-      figures: createFallbackFigures(color),
-    });
+  // Do NOT pad to 4 players if we have real game data
+  // Inactive player slots will be rendered as grayed-out in the UI
+  if (!hasRealPlayerData) {
+    while (players.length < 4) {
+      const index = players.length;
+      const color = getFallbackColor(index);
+      players.push({
+        name: defaultPlayerNamesByColor[color],
+        color,
+        isAI: false,
+        figures: createFallbackFigures(color),
+      });
+    }
+  }
+
+  // For demo games (Guest + Player N names), enforce deterministic color mapping
+  // by player NAME, not by backend color assignment. This ensures:
+  // - Guest always gets red
+  // - Player 2 always gets green
+  // - Player 3 always gets yellow
+  // - Player 4 always gets blue
+  try {
+    const currentUser = localStorage.getItem("ludo-user") || "";
+    if (currentUser === "Guest") {
+      players = remapDemoPlayersByName(players);
+    }
+  } catch (e) {
+    // ignore localStorage errors in non-browser contexts (tests)
   }
 
   const currentPlayerName = String(
     rawSnapshot.currentPlayerName ??
       rawSnapshot.currentTurn ??
       rawSnapshot.currentPlayer?.name ??
+      payload.currentPlayerName ??
+      payload.currentTurn ??
+      payload.currentPlayer?.name ??
       players[0]?.name ??
       DEFAULT_PLAYER_NAMES[0]
   );
 
-  const rawDiceValue = rawSnapshot.lastDiceValue ?? rawSnapshot.diceValue ?? null;
+  const rawDiceValue =
+    rawSnapshot.lastDiceValue ??
+    rawSnapshot.diceValue ??
+    payload.lastDiceValue ??
+    payload.diceValue ??
+    null;
   const lastDiceValue =
     rawDiceValue === null || rawDiceValue === undefined || rawDiceValue === ""
       ? null
@@ -295,18 +455,25 @@ function normalizeGameSnapshot(
       ? lastDiceValue
       : null;
 
-  const gameId = getGameIdFromSnapshot(rawSnapshot, fallbackGameId);
+  const gameId = getGameIdFromSnapshot(rawSnapshot, fallbackGameId || getGameIdFromSnapshot(payload, ""));
 
   return {
     ...rawSnapshot,
+    ...payload,
     gameId,
     id: gameId,
     players,
     currentPlayerName,
     currentTurn: currentPlayerName,
     lastDiceValue: normalizedDiceValue,
-    isGameOver: Boolean(rawSnapshot.isGameOver),
-    winnerId: rawSnapshot.winnerId ?? null,
+    isGameOver: Boolean(
+      rawSnapshot.isGameOver ??
+        rawSnapshot.gameOver ??
+        payload.isGameOver ??
+        payload.gameOver ??
+        (payload.status === "FINISHED" || rawSnapshot.status === "FINISHED")
+    ),
+    winnerId: rawSnapshot.winnerId ?? payload.winnerId ?? null,
     scores: Array.isArray(rawSnapshot.scores) ? rawSnapshot.scores : [],
   } as GameSnapshot;
 }
@@ -332,6 +499,20 @@ function getSelectedLevelNumber() {
 }
 
 function getPlayerNames() {
+  // First try to get names from lobby settings (when started from lobby)
+  try {
+    const lobbyNames = localStorage.getItem("lobby-player-names");
+    if (lobbyNames) {
+      const parsed = JSON.parse(lobbyNames);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // fall through to default
+  }
+
+  // Fallback to default names
   const storedCount = Number(localStorage.getItem("player-count"));
   const playerCount = [2, 3, 4].includes(storedCount) ? storedCount : 4;
   const names = DEFAULT_PLAYER_NAMES.slice(0, playerCount);
@@ -522,21 +703,45 @@ function LudoBoard() {
     };
 
     if (!backendSnapshot || !Array.isArray(backendSnapshot.players)) {
+      // Provide display names for default players (respect Guest if present)
+      const currentUser = localStorage.getItem("ludo-user") || "";
+      Object.keys(result).forEach((k) => {
+        const c = k as Color;
+        // keep backing name as default animal, but expose displayName
+        result[c] = {
+          ...result[c],
+          name: defaultPlayerNamesByColor[c],
+          displayName: currentUser === "Guest" && c === "red" ? "Guest" : defaultPlayerNamesByColor[c],
+        } as any;
+      });
+
       return result;
     }
 
-    backendSnapshot.players.forEach((player) => {
+    backendSnapshot.players.forEach((player, idx) => {
       const color = normalizeColor(player.color);
 
+      const backingName = player.name || defaultPlayerNamesByColor[color];
+
       result[color] = {
-        name: player.name || defaultPlayerNamesByColor[color],
+        name: backingName,
+        displayName: getDisplayNameForColor(backingName, color),
         avatar: playerAvatarsByColor[color],
         color,
         isAI: Boolean(player.isAI),
-      };
+      } as any;
     });
 
     return result;
+  }, [backendSnapshot]);
+
+  const activePlayerColors = useMemo<Set<Color>>(() => {
+    if (!backendSnapshot || !Array.isArray(backendSnapshot.players)) {
+      return new Set();
+    }
+    return new Set(
+      backendSnapshot.players.map((p) => normalizeColor(p.color))
+    );
   }, [backendSnapshot]);
 
   const allPieces = useMemo<PieceOnBoard[]>(() => {
@@ -589,9 +794,23 @@ function LudoBoard() {
       ? backendSnapshot.players
       : [];
 
-    const player = players.find(
+    if (players.length === 0) return null;
+
+    // First, try to find by exact name match
+    let player = players.find(
       (entry) => entry.name === backendSnapshot.currentPlayerName
     );
+
+    // If not found by name, find by color (when backend might have updated color assignment)
+    if (!player && backendSnapshot.currentPlayerName) {
+      const currentColorHint = normalizeColor(backendSnapshot.currentPlayerName);
+      player = players.find((entry) => normalizeColor(entry.color) === currentColorHint);
+    }
+
+    // Final fallback: use first player if we still haven't found anyone
+    if (!player) {
+      player = players[0];
+    }
 
     if (!player) return null;
 
@@ -747,17 +966,16 @@ function LudoBoard() {
 
   useEffect(() => {
     if (!backendGameId) return;
-
-    joinGameRoom(
-      backendGameId,
-      localStorage.getItem("ludo-user") || "Player"
-    );
-
     const unsubscribeUpdates = subscribeToGameUpdates((game) => {
       if (game?.gameId || game?.id) {
         setBackendSnapshot(normalizeGameSnapshot(game, backendGameId));
       }
     });
+
+    joinGameRoom(
+      backendGameId,
+      localStorage.getItem("ludo-user") || "Player"
+    );
 
     const unsubscribeEvents = subscribeToGameEvents((event) => {
       if (event?.message) {
@@ -967,12 +1185,16 @@ function LudoBoard() {
 
     if (topLeftHome) {
       className += " base red-base";
+      if (!activePlayerColors.has("red")) className += " inactive-base";
     } else if (topRightHome) {
       className += " base blue-base";
+      if (!activePlayerColors.has("blue")) className += " inactive-base";
     } else if (bottomLeftHome) {
       className += " base green-base";
+      if (!activePlayerColors.has("green")) className += " inactive-base";
     } else if (bottomRightHome) {
       className += " base yellow-base";
+      if (!activePlayerColors.has("yellow")) className += " inactive-base";
     } else if (
       topLeftBaseArea ||
       topRightBaseArea ||
@@ -1092,8 +1314,10 @@ function LudoBoard() {
   });
 
   const renderPlayerCard = (color: Color) => {
-    const playerMeta = displayPlayers[color];
+    const playerMeta = displayPlayers[color] as any;
     const playerName = playerMeta.name;
+    const displayName = playerMeta.displayName ?? playerName;
+    const isActive = activePlayerColors.has(color);
     const score = getScore(backendSnapshot, playerName);
     const isCurrent = backendSnapshot?.currentPlayerName === playerName;
     const isWinner = backendSnapshot?.winnerId === playerName;
@@ -1102,24 +1326,34 @@ function LudoBoard() {
       <div
         className={`player-card ${color} ${
           isCurrent ? "active-player-card" : ""
-        } ${isWinner ? "winner-player-card" : ""}`}
+        } ${isWinner ? "winner-player-card" : ""} ${
+          !isActive ? "inactive-player-card" : ""
+        }`}
       >
         <div className="player-avatar-wrap">
           <img src={playerMeta.avatar} alt={playerName} />
         </div>
 
-        <div className="player-card-info">
-          <div className="player-card-topline">
-            <strong>{playerName}</strong>
-            {isCurrent && <span>TURN</span>}
-            {isWinner && <span>WINNER</span>}
-          </div>
+        {isActive ? (
+          <div className="player-card-info">
+            <div className="player-card-topline">
+              <strong>{displayName}</strong>
+              {isCurrent && <span>TURN</span>}
+              {isWinner && <span>WINNER</span>}
+            </div>
 
-          <div className="player-card-stats">
-            <small>Score: {score.score}</small>
-            <small>XP: {score.xp}</small>
+            <div className="player-card-stats">
+              <small>Score: {score.score}</small>
+              <small>XP: {score.xp}</small>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="player-card-info" style={{ opacity: 0.5 }}>
+            <div className="player-card-topline">
+              <em style={{ color: "#999" }}>Inactive</em>
+            </div>
+          </div>
+        )}
       </div>
     );
   };

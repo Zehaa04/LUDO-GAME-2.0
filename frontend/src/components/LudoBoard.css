@@ -292,6 +292,18 @@
   border-color: rgba(250, 204, 21, 0.98) !important;
 }
 
+.inactive-player-card {
+  opacity: 0.5;
+  background: linear-gradient(145deg, rgba(100, 116, 139, 0.3), rgba(100, 116, 139, 0.15)) !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+  box-shadow: none !important;
+}
+
+.inactive-player-card .player-avatar-wrap {
+  filter: grayscale(100%);
+  opacity: 0.6;
+}
+
 /* =========================
    BOARD FRAME
 ========================= */
@@ -409,6 +421,14 @@
   background:
     radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.16), transparent 28%),
     linear-gradient(145deg, #facc15, #b77905);
+}
+
+.inactive-base {
+  background:
+    radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.08), transparent 28%),
+    linear-gradient(145deg, #6b7280, #4b5563) !important;
+  opacity: 0.4;
+  filter: grayscale(80%);
 }
 
 .base::before {
