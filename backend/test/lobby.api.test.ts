@@ -42,6 +42,7 @@ const buildApp = (overrides: Partial<Record<keyof LobbyService, jest.Mock>> = {}
     getLobbyByCode: jest.fn().mockResolvedValue(lobby),
     joinLobby: jest.fn().mockResolvedValue(lobby),
     kickPlayer: jest.fn().mockResolvedValue(lobby),
+    addBotToLobby: jest.fn().mockResolvedValue(lobby),
     startLobby: jest.fn().mockResolvedValue(game),
     deleteLobby: jest.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -117,9 +118,25 @@ describe("API-021 lobby routes", () => {
       .post("/api/lobby/lobby-1/start")
       .set("Authorization", "Bearer token")
       .send({});
+    await request(app)
+      .post("/api/lobby/lobby-1/add-bot")
+      .set("Authorization", "Bearer token")
+      .send({ adminId: "body-player" });
 
     expect(lobbyService.kickPlayer).toHaveBeenCalledWith("lobby-1", "bob-id", "auth-player");
     expect(lobbyService.startLobby).toHaveBeenCalledWith("lobby-1", "auth-player");
+    expect(lobbyService.addBotToLobby).toHaveBeenCalledWith("lobby-1", "auth-player");
+  });
+
+  it("allows a guest host to add a bot with the lobby host id", async () => {
+    const { app, lobbyService } = buildApp();
+
+    const res = await request(app)
+      .post("/api/lobby/lobby-1/add-bot")
+      .send({ adminId: "host-id" });
+
+    expect(res.status).toBe(200);
+    expect(lobbyService.addBotToLobby).toHaveBeenCalledWith("lobby-1", "host-id");
   });
 
   it.each([
@@ -131,6 +148,7 @@ describe("API-021 lobby routes", () => {
     ["kick", () => request(buildApp().app).delete("/api/lobby/lobby-1/player/bob-id").send({})],
     ["start", () => request(buildApp().app).post("/api/lobby/lobby-1/start").send({})],
     ["delete", () => request(buildApp().app).delete("/api/lobby/lobby-1").send({})],
+    ["add bot", () => request(buildApp().app).post("/api/lobby/lobby-1/add-bot").send({})],
   ])("returns 400 for invalid %s payloads", async (_name, requestFactory) => {
     const res = await requestFactory();
     expect(res.status).toBe(400);

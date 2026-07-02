@@ -69,52 +69,53 @@ export class SimpleBot {
 
     // Priority 1: Capture enemy
     figureId = this.findCaptureOpportunity(diceValue);
-    if (figureId !== null) {
-      await this.makeMove(playerName, diceValue, figureId);
+    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 2: Escape vulnerable figure
     figureId = this.findVulnerableEscape(diceValue);
-    if (figureId !== null) {
-      await this.makeMove(playerName, diceValue, figureId);
+    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 3: Land on safe space
     figureId = this.findSafeSpaceMove(diceValue);
-    if (figureId !== null) {
-      await this.makeMove(playerName, diceValue, figureId);
+    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 4: Exit BASE (only when dice=6)
     if (diceValue === 6) {
       figureId = this.exitFromBase();
-      if (figureId !== null) {
-        const result = await this.makeMove(playerName, diceValue, figureId);
-        if (result.valid) {
-          return { figureId, diceValue };
-        }
+      if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
+        return { figureId, diceValue };
       }
     }
 
     // Priority 5: Create blockage
     figureId = this.createBlockage(diceValue);
-    if (figureId !== null) {
-      await this.makeMove(playerName, diceValue, figureId);
+    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 6: Random fallback
     figureId = this.chooseRandomFigure(diceValue);
-    if (figureId !== null) {
-      await this.makeMove(playerName, diceValue, figureId);
+    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // No valid move available - turn is skipped
     return null;
+  }
+
+  private async tryMove(
+    playerName: string,
+    diceValue: number,
+    figureId: number,
+  ): Promise<boolean> {
+    const result = await this.makeMove(playerName, diceValue, figureId);
+    return result.valid;
   }
 
   // ==================== STRATEGY METHODS ====================

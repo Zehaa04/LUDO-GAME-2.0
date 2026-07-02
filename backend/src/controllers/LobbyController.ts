@@ -26,6 +26,10 @@ const deleteLobbySchema = z.object({
   adminId: z.string().min(1).optional(),
 });
 
+const addBotSchema = z.object({
+  adminId: z.string().min(1).optional(),
+});
+
 const getAuthenticatedIdentity = (req: Request) => {
   const auth = (req as any).auth;
   if (!auth?.sub) return null;
@@ -230,15 +234,20 @@ export class LobbyController {
     }
   }
 
-  /**
-   * POST /api/lobby/:id/add-bot
-   * Adds an AI bot to the lobby (host only). No authentication required - guests can add bots.
-   */
   async addBot(req: Request, res: Response): Promise<void> {
-    try {
-      const identity = getAuthenticatedIdentity(req);
-      const playerId = identity?.id;
+    const parsed = addBotSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Validation error", details: parsed.error.issues });
+      return;
+    }
 
+    const playerId = getActorId(req, parsed.data.adminId);
+    if (!playerId) {
+      res.status(400).json({ error: "Validation error" });
+      return;
+    }
+
+    try {
       const lobby = await this.lobbyService.addBotToLobby(req.params.id, playerId);
       res.json(lobby);
     } catch (err: any) {

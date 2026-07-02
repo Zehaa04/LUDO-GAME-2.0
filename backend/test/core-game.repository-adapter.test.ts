@@ -72,6 +72,16 @@ describe("DBA-021 CoreGameRepositoryAdapter", () => {
     });
   });
 
+  it("maps core AI game formats to Prisma enum values", async () => {
+    const { mainDb, repository } = buildDbs();
+
+    await repository.saveInitialState(snapshot, "1vAI", 2, "Online");
+
+    expect(mainDb.game.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ gameFormat: "OneVAI" }),
+    });
+  });
+
   it("appends roll and move snapshots with incremented serial numbers", async () => {
     const { gameDb, repository } = buildDbs();
 

@@ -78,7 +78,7 @@ const readinessService = new ReadinessService([
 ]);
 
 // ── Application services ─────────────────────────────────────────────────────
-const botService = new BotService();
+const botService = new BotService(diceService);
 
 const gameService = new GameService(
   gameRepository,
@@ -88,6 +88,7 @@ const gameService = new GameService(
   gameDb,
   diceService,
   botService,
+  realtimePublisher,
 );
 
 const lobbyService = new LobbyService(
@@ -96,13 +97,11 @@ const lobbyService = new LobbyService(
   gameRepository,
   mainDb,
   gameService,
-  botService,
 );
 
 // ── Express app ───────────────────────────────────────────────────────────────
 const app = createApp({
   gameService,
-  botService,
   lobbyService,
   readinessService,
   realtimePublisher,
