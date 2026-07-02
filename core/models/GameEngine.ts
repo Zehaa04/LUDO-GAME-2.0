@@ -106,15 +106,29 @@ export class GameEngine {
       ? config.playerColors  // use fixed colors if provided
       : GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
 
-    // --- Initialize Players — humans first, then AI ---
+    // --- Initialize Players — humans first, then AI, then inactive slots ---
+    // Pre-create all 4 player slots to support dynamic bot activation
     this.players = [];
+    const maxPlayers = 4;
+    
+    // Create human players
     config.playerNames.forEach((name, index) => {
       this.players.push(new Player(false, name, shuffledColors[index]));
     });
+    
+    // Create AI players
     for (let i = 0; i < config.numOfAiPlayers; i++) {
       const colorIndex = config.playerNames.length + i;
       this.players.push(
-        new Player(true, `AI_${i + 1}`, shuffledColors[colorIndex])
+        new Player(true, `AI_${shuffledColors[colorIndex]}`, shuffledColors[colorIndex])
+      );
+    }
+    
+    // Fill remaining slots as INACTIVE (not in turn rotation until activated)
+    while (this.players.length < maxPlayers) {
+      const colorIndex = this.players.length;
+      this.players.push(
+        new Player(false, `_INACTIVE_${shuffledColors[colorIndex]}`, shuffledColors[colorIndex])
       );
     }
 
@@ -350,8 +364,8 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   public getSnapshot(): GameSnapshot {
     return this.buildSnapshot();
   }
-  // GameEngine.ts — new public method
-public skipMove(playerName: string): GameSnapshot {
+  
+  public skipMove(playerName: string): GameSnapshot {
   this.assertCurrentPlayer(playerName);
 
   // Can only skip after dice has been rolled
@@ -404,7 +418,11 @@ public skipMove(playerName: string): GameSnapshot {
   // Move this turn's shields to "previous" for next expiry check
   this.shieldedThisTurn.clear();
 
-  this.currentPlayerIndex     = (this.currentPlayerIndex + 1) % this.players.length;
+  // Advance to next player, skipping inactive slots
+  do {
+    this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
+  } while (this.players[this.currentPlayerIndex].name.startsWith('_INACTIVE_'));
+  
   this.lastDiceValue          = null;
   this.consecutiveSixes       = 0;
   this.lastMovedFigureId      = null;

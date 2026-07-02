@@ -8,10 +8,11 @@ import { createGameEvent } from "@core/domain/createGameEvent";
 import { GameEventType } from "@core/domain/GameEventType";
 import { Game } from "@core/models/Game";
 import { GameSnapshot } from "@core/models/GameEngine";
-import { GameFormat, Mode } from "@core/models/types";
+import { GameFormat, Mode, PlayerColor } from "@core/models/types";
 import { IDiceService } from "@core/ports/IDiceService";
 import { DiceAdapter } from "../../adapters/out/dice/DiceAdapter";
 import { CoreGameRepositoryAdapter } from "../../adapters/out/repositories/CoreGameRepositoryAdapter";
+import { BotService } from "./BotService";
 
 type GameLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -52,6 +53,7 @@ export class GameService {
     mainDb: MainPrismaClient,
     gameDb: GamePrismaClient,
     private readonly diceService: IDiceService = new DiceAdapter(),
+    private readonly botService?: BotService,
   ) {
     this.coreGameRepo = new CoreGameRepositoryAdapter(mainDb, gameDb);
   }
@@ -89,6 +91,7 @@ export class GameService {
   async createGame(
     playerNamesOrLevel?: string[] | GameLevel,
     level: GameLevel = 0,
+    numOfAiPlayers: number = 0,
   ): Promise<GameState> {
     const explicitPlayers = Array.isArray(playerNamesOrLevel);
     const playerNames = explicitPlayers ? playerNamesOrLevel : ["Player 1", "Player 2"];
@@ -100,7 +103,7 @@ export class GameService {
       restrictedMovements: gameLevel >= 4,
       randomEvents: gameLevel >= 1,
       playerNames,
-      numOfAiPlayers: 0,
+      numOfAiPlayers,
       gameFormat: GameFormat.Individual,
       mode: Mode.Online,
       level: gameLevel,
@@ -168,6 +171,11 @@ export class GameService {
           to: result.delta?.movedFigure.toTileId ?? "",
         }),
       );
+      
+      // Notify bot service of turn change
+      if (this.botService) {
+        this.botService.handleTurnChange(gameId, snapshot.currentPlayerName).catch(console.error);
+      }
     }
 
     return {
@@ -181,6 +189,12 @@ export class GameService {
     const game = this._requireGame(gameId);
     const snapshot = game.skipMove(playerName);
     await this.coreGameRepo.saveStateAfterMove(snapshot);
+    
+    // Notify bot service of turn change
+    if (this.botService) {
+      this.botService.handleTurnChange(gameId, snapshot.currentPlayerName).catch(console.error);
+    }
+    
     return this._toGameState(gameId, snapshot, game.level);
   }
 

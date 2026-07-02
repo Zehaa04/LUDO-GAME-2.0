@@ -229,4 +229,35 @@ export class LobbyController {
       throw err;
     }
   }
+
+  /**
+   * POST /api/lobby/:id/add-bot
+   * Adds an AI bot to the lobby (host only)
+   */
+  async addBot(req: Request, res: Response): Promise<void> {
+    try {
+      const identity = getAuthenticatedIdentity(req);
+      if (!identity) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+
+      const lobby = await this.lobbyService.addBotToLobby(req.params.id, identity.id);
+      res.json(lobby);
+    } catch (err: any) {
+      if (err.message === "Lobby not found") {
+        res.status(404).json({ error: err.message });
+        return;
+      }
+      if (err.message.includes("Only host")) {
+        res.status(403).json({ error: err.message });
+        return;
+      }
+      if (err.message.includes("full") || err.message.includes("accepting")) {
+        res.status(409).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  }
 }

@@ -7,6 +7,7 @@ try {
 import { checkJwt, requireAuth } from "./middleware/auth";
 import { createErrorHandler } from "./middleware/errorHandler";
 import { GameService } from "./application/services/GameService";
+import { BotService } from "./application/services/BotService";
 import { LobbyService } from "./application/services/LobbyService";
 import { GamesController } from "./controllers/GamesController";
 import { LobbyController } from "./controllers/LobbyController";
@@ -21,6 +22,7 @@ import { AccountController } from "./controllers/AccountController";
 
 interface AppDependencies {
   gameService: GameService;
+  botService?: BotService;
   lobbyService?: LobbyService;
   readinessService?: ReadinessService;
   realtimePublisher?: IGameRealtimePublisher;
@@ -41,6 +43,7 @@ const asyncHandler = (handler: AsyncRouteHandler) => {
 
 export function createApp({
   gameService,
+  botService,
   lobbyService,
   readinessService,
   realtimePublisher,
@@ -126,6 +129,7 @@ export function createApp({
     app.delete("/api/lobby/:id/player/:playerId", asyncHandler(lobbyCtrl.kickPlayer.bind(lobbyCtrl)));
     app.post("/api/lobby/:id/start", asyncHandler(lobbyCtrl.startLobby.bind(lobbyCtrl)));
     app.delete("/api/lobby/:id", asyncHandler(lobbyCtrl.deleteLobby.bind(lobbyCtrl)));
+    app.post("/api/lobby/:id/add-bot", asyncHandler(lobbyCtrl.addBot.bind(lobbyCtrl)));
   }
 
   if (accountController) {

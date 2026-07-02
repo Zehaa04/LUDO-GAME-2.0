@@ -114,6 +114,14 @@ export class Game {
     return this.gameEngine.getFinalScores();
   }
 
+  /**
+   * Access internal GameEngine for bot service integration.
+   * Package-private - used by BotService to create bot instances.
+   */
+  public getGameEngine() {
+    return this.gameEngine;
+  }
+
   // Called when game is over — stops clock, writes final state to DB
   public async endGame(): Promise<void> {
     if (this.ended) {
@@ -183,8 +191,8 @@ export class Game {
 
     switch (config.gameFormat) {
       case GameFormat.Individual:
-        check(bots === 0,  "INDIVIDUAL does not allow AI players.");
-        check(humans >= 2, "INDIVIDUAL requires at least 2 human players.");
+        check(humans >= 1, "At least 1 human player required.");
+        check(humans + bots >= 2, "At least 2 total players required.");
         break;
 
       case GameFormat.OneVOne:

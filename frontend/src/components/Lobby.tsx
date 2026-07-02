@@ -5,6 +5,7 @@ import {
   hasKeycloakSessionHint,
   logoutFromKeycloak,
 } from "../auth/keycloak";
+import { API_BASE_URL } from "../config";
 
 type LobbyProps = {
   onJoinGame: (gameId: string, level: number, playerCount: number) => void;
@@ -19,6 +20,7 @@ type LobbyPlayer = {
   name: string;
   avatar: string;
   isAdmin: boolean;
+  isBot?: boolean;
 };
 
 type LobbyRoom = {
@@ -128,6 +130,34 @@ function createPlayer(name: string, index: number, isAdmin = false): LobbyPlayer
     avatar: avatarPool[index % avatarPool.length],
     isAdmin,
   };
+}
+
+function createBotPlayer(color: string): LobbyPlayer {
+  return {
+    id: `bot-${color}-${Date.now()}`,
+    name: `AI_${color.toLowerCase()}`,
+    avatar: "🤖",
+    isAdmin: false,
+    isBot: true,
+  };
+}
+
+function getPlayerAvatar(player: LobbyPlayer | null): string {
+  if (!player) return "＋";
+  if (player.isBot) return "🤖";
+  return player.avatar || "＋";
+}
+
+function getPlayerClass(player: LobbyPlayer | null): string {
+  if (!player) return "player-chip empty-slot";
+  if (player.isBot) return "player-chip bot-player";
+  return "player-chip";
+}
+
+function getBotLabel(player: LobbyPlayer | null): string {
+  if (!player) return "Empty slot";
+  if (player.isBot) return "AI Bot";
+  return player.isAdmin ? "Admin" : "Joined";
 }
 
 export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
@@ -261,7 +291,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     }
   };
 
-  const handleAddDemoPlayer = () => {
+  const handleAddBot = () => {
     if (!activeLobby) return;
 
     clearMessages();
@@ -271,16 +301,26 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       return;
     }
 
+    // Determine next available color for bot name
+    const usedColors = activeLobby.players
+      .map((p) => p.name.split("_")[1]?.toUpperCase())
+      .filter(Boolean);
+
+    const availableColors = ["RED", "BLUE", "GREEN", "YELLOW"].filter(
+      (c) => !usedColors.includes(c)
+    );
+
+    if (availableColors.length === 0) {
+      setError("No available colors for bot");
+      return;
+    }
+
+    const botColor = availableColors[0];
+    const botPlayer = createBotPlayer(botColor);
+
     const updatedLobby: LobbyRoom = {
       ...activeLobby,
-      players: [
-        ...activeLobby.players,
-        createPlayer(
-          `Player ${activeLobby.players.length + 1}`,
-          activeLobby.players.length,
-          false
-        ),
-      ],
+      players: [...activeLobby.players, botPlayer],
     };
 
     saveLobby(updatedLobby);
@@ -508,16 +548,16 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
 
                   return (
                     <div
-                      className={player ? "player-chip" : "player-chip empty-slot"}
+                      className={getPlayerClass(player)}
                       key={index}
                     >
                       <span className="player-avatar">
-                        {player ? player.avatar : "＋"}
+                        {getPlayerAvatar(player)}
                       </span>
 
                       <div>
                         <strong>{player ? player.name : "Waiting..."}</strong>
-                        <p>{player?.isAdmin ? "Admin" : player ? "Joined" : "Empty slot"}</p>
+                        <p>{getBotLabel(player)}</p>
                       </div>
                     </div>
                   );
@@ -527,10 +567,10 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               <div className="created-lobby-actions">
                 <button
                   className="ghost-btn"
-                  onClick={handleAddDemoPlayer}
+                  onClick={handleAddBot}
                   disabled={activeLobby.players.length >= activeLobby.maxPlayers}
                 >
-                  + Add demo player
+                  + Add Bot
                 </button>
 
                 <button className="ghost-btn" onClick={handleLeaveLobby}>
