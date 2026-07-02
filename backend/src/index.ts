@@ -9,6 +9,7 @@ import { PlayerRepository } from "./adapters/out/repositories/PlayerRepository";
 import { ConsoleEventPublisher } from "./adapters/out/publishers/ConsoleEventPublisher";
 import { SocketGameRealtimePublisher } from "./adapters/out/realtime/SocketGameRealtimePublisher";
 import { GameService } from "./application/services/GameService";
+import { BotService } from "./application/services/BotService";
 import { LobbyService } from "./application/services/LobbyService";
 import { ReadinessService } from "./application/services/ReadinessService";
 import { PrismaReadinessCheck } from "./adapters/out/readiness/PrismaReadinessCheck";
@@ -77,6 +78,8 @@ const readinessService = new ReadinessService([
 ]);
 
 // ── Application services ─────────────────────────────────────────────────────
+const botService = new BotService(diceService);
+
 const gameService = new GameService(
   gameRepository,
   eventRepository,
@@ -84,6 +87,8 @@ const gameService = new GameService(
   mainDb,
   gameDb,
   diceService,
+  botService,
+  realtimePublisher,
 );
 
 const lobbyService = new LobbyService(

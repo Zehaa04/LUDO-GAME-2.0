@@ -98,6 +98,42 @@ export class LobbyService {
     return updatedLobby;
   }
 
+  async addBotToLobby(lobbyId: string, hostPlayerId: string): Promise<LobbyState> {
+    return (this.prisma as any).$transaction(async (tx: any) => {
+      const lobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
+      if (!lobby) throw new Error("Lobby not found");
+      if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
+      if (lobby.players.length >= 4) throw new Error("Lobby is full");
+
+      const host = lobby.players.find((p) => p.id === hostPlayerId);
+      if (!host?.isHost) throw new Error("Only host can add bots");
+
+      const usedColors = lobby.players
+        .map((p) => p.name.split("_")[1]?.toUpperCase())
+        .filter(Boolean);
+
+      const availableColors = ["RED", "BLUE", "GREEN", "YELLOW"].filter(
+        (c) => !usedColors.includes(c),
+      );
+
+      if (availableColors.length === 0) {
+        throw new Error("No available colors for bot");
+      }
+
+      const botColor = availableColors[0];
+      const botName = `AI_${botColor.toUpperCase()}`;
+
+      const botPlayer = await this.playerRepository.findOrCreateByNickname(botName, tx);
+
+      await this.lobbyRepository.addPlayerToLobby(lobbyId, botPlayer.id, tx);
+
+      const updatedLobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
+      if (!updatedLobby) throw new Error("Failed to fetch updated lobby");
+
+      return updatedLobby;
+    });
+  }
+
   async startLobby(lobbyId: string, adminId: string): Promise<GameState> {
     const lobby = await this._requireLobby(lobbyId);
 
@@ -106,9 +142,20 @@ export class LobbyService {
     if (lobby.status !== "WAITING") throw new Error("Lobby is not in waiting state");
     if (lobby.players.length < 2) throw new Error("Need at least 2 players to start");
 
-    const playerNames = lobby.players.map((p) => p.name);
-    
-    const game = await this.gameService.createGame(playerNames, lobby.level as 0 | 1 | 2 | 3 | 4);
+    const humanPlayers = lobby.players.filter((p) => !p.name.startsWith("AI_"));
+    const botPlayers = lobby.players.filter((p) => p.name.startsWith("AI_"));
+
+    if (humanPlayers.length === 0) {
+      throw new Error("At least one human player required");
+    }
+
+    const playerNames = humanPlayers.map((p) => p.name);
+    const numOfAiPlayers = botPlayers.length;
+
+    const level = lobby.level as 0 | 1 | 2 | 3 | 4;
+    const game = numOfAiPlayers > 0
+      ? await this.gameService.createGame(playerNames, level, numOfAiPlayers)
+      : await this.gameService.createGame(playerNames, level);
 
     await (this.prisma as any).$transaction(async (tx: any) => {
       await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED", game.id, tx);

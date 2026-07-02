@@ -26,6 +26,10 @@ const deleteLobbySchema = z.object({
   adminId: z.string().min(1).optional(),
 });
 
+const addBotSchema = z.object({
+  adminId: z.string().min(1).optional(),
+});
+
 const getAuthenticatedIdentity = (req: Request) => {
   const auth = (req as any).auth;
   if (!auth?.sub) return null;
@@ -224,6 +228,39 @@ export class LobbyController {
       }
       if (err.message.includes("Only host")) {
         res.status(403).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async addBot(req: Request, res: Response): Promise<void> {
+    const parsed = addBotSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Validation error", details: parsed.error.issues });
+      return;
+    }
+
+    const playerId = getActorId(req, parsed.data.adminId);
+    if (!playerId) {
+      res.status(400).json({ error: "Validation error" });
+      return;
+    }
+
+    try {
+      const lobby = await this.lobbyService.addBotToLobby(req.params.id, playerId);
+      res.json(lobby);
+    } catch (err: any) {
+      if (err.message === "Lobby not found") {
+        res.status(404).json({ error: err.message });
+        return;
+      }
+      if (err.message.includes("Only host")) {
+        res.status(403).json({ error: err.message });
+        return;
+      }
+      if (err.message.includes("full") || err.message.includes("accepting")) {
+        res.status(409).json({ error: err.message });
         return;
       }
       throw err;

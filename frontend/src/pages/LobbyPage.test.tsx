@@ -5,6 +5,8 @@ import LobbyPage from "./LobbyPage";
 const mockNavigate = vi.fn();
 
 type LobbyFixture = {
+  id?: string;
+  hostId?: string;
   code: string;
   name: string;
   maxPlayers: number;
@@ -19,6 +21,8 @@ type LobbyFixture = {
 };
 
 const createLobbyFixture = (overrides: Partial<LobbyFixture> = {}): LobbyFixture => ({
+  id: "lobby-1",
+  hostId: "player-1",
   code: "ABC123",
   name: "Test Lobby",
   maxPlayers: 4,
@@ -28,6 +32,21 @@ const createLobbyFixture = (overrides: Partial<LobbyFixture> = {}): LobbyFixture
     { id: "player-1", name: "Alice", avatar: "A", isAdmin: true },
   ],
   ...overrides,
+});
+
+const backendLobby = (overrides: Record<string, unknown> = {}) => ({
+  id: "lobby-1",
+  code: "A7K9B",
+  hostId: "player-1",
+  players: [{ id: "player-1", name: "Emrah", isHost: true }],
+  status: "WAITING",
+  level: 2,
+  ...overrides,
+});
+
+const jsonResponse = (body: unknown, ok = true) => ({
+  ok,
+  json: vi.fn().mockResolvedValue(body),
 });
 
 const storeLobby = (lobby: LobbyFixture, active = false) => {
@@ -77,8 +96,18 @@ describe("LobbyPage", () => {
     expect(screen.getByRole("button", { name: /Instructions/i })).toBeInTheDocument();
   });
 
-  it("creates a local lobby with invite code and starts it after another player joins", () => {
+  it("creates a lobby, adds a bot, and starts the backend game", async () => {
     localStorage.setItem("ludo-user", "Emrah");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(backendLobby()))
+      .mockResolvedValueOnce(jsonResponse(backendLobby({
+        players: [
+          { id: "player-1", name: "Emrah", isHost: true },
+          { id: "bot-id", name: "AI_RED", isHost: false },
+        ],
+      })))
+      .mockResolvedValueOnce(jsonResponse({ id: "game-1" }));
+    vi.stubGlobal("fetch", fetchMock);
 
     render(<LobbyPage />);
 
@@ -92,23 +121,30 @@ describe("LobbyPage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^Create Lobby$/ }));
 
+    await screen.findByText("Friday Match");
     const roomCode = localStorage.getItem("room-code");
 
     expect(localStorage.getItem("game-mode")).toBe("private-room");
     expect(localStorage.getItem("room-name")).toBe("Friday Match");
     expect(localStorage.getItem("ludo-level")).toBe("2");
-    expect(roomCode).toHaveLength(6);
+    expect(roomCode).toBe("A7K9B");
     expect(localStorage.getItem("ludo-active-lobby")).toBe(roomCode);
     expect(localStorage.getItem("joined-room")).toBeNull();
     expect(screen.getByText("Friday Match")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start Game/i })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Add demo player/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Add Bot/i }));
+    await screen.findByText("AI_RED");
     fireEvent.click(screen.getByRole("button", { name: /Start Game/i }));
 
-    expect(localStorage.getItem("joined-room")).toBe(roomCode);
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game"));
+    expect(localStorage.getItem("joined-room")).toBe("game-1");
     expect(localStorage.getItem("player-count")).toBe("2");
-    expect(mockNavigate).toHaveBeenCalledWith("/game");
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("/api/lobby/lobby-1/add-bot"),
+      expect.objectContaining({ credentials: "include" }),
+    );
   });
 
   it("joins the static online room and goes to the game board", () => {
@@ -135,57 +171,52 @@ describe("LobbyPage", () => {
 
   it.each(["ABC", "ZZZZZZ"])(
     "rejects invalid or unknown lobby code %s",
-    (code) => {
+    async (code) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ error: "Invalid Code" }, false)));
       render(<LobbyPage />);
 
       joinLobbyByCode(code);
 
-      expect(screen.getByText("Invalid Code")).toBeInTheDocument();
+      expect(await screen.findByText("Invalid Code")).toBeInTheDocument();
       expect(localStorage.getItem("ludo-active-lobby")).toBeNull();
       expect(mockNavigate).not.toHaveBeenCalled();
     }
   );
 
-  it("rejects joining a lobby whose game is already running", () => {
-    const lobby = createLobbyFixture({ status: "running" });
-    storeLobby(lobby);
+  it("rejects joining a lobby whose game is already running", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ error: "Game Running" }, false)));
     render(<LobbyPage />);
 
-    joinLobbyByCode(lobby.code);
+    joinLobbyByCode("ABC123");
 
-    expect(screen.getByText("Game Running")).toBeInTheDocument();
+    expect(await screen.findByText("Game Running")).toBeInTheDocument();
     expect(localStorage.getItem("ludo-active-lobby")).toBeNull();
   });
 
-  it("rejects joining a full lobby", () => {
-    const lobby = createLobbyFixture({
-      maxPlayers: 2,
-      players: [
-        { id: "player-1", name: "Alice", avatar: "A", isAdmin: true },
-        { id: "player-2", name: "Bob", avatar: "B", isAdmin: false },
-      ],
-    });
-    storeLobby(lobby);
+  it("rejects joining a full lobby", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ error: "Lobby Full" }, false)));
     render(<LobbyPage />);
 
-    joinLobbyByCode(lobby.code);
+    joinLobbyByCode("ABC123");
 
-    expect(screen.getByText("Lobby Full")).toBeInTheDocument();
+    expect(await screen.findByText("Lobby Full")).toBeInTheDocument();
     expect(localStorage.getItem("ludo-active-lobby")).toBeNull();
   });
 
-  it("does not duplicate a player who joins the same lobby again", () => {
+  it("uses the backend lobby returned when a player joins again", async () => {
     localStorage.setItem("ludo-user", "Alice");
-    const lobby = createLobbyFixture();
-    storeLobby(lobby);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(backendLobby({
+      code: "ABC123",
+      players: [{ id: "player-1", name: "Alice", isHost: true }],
+    }))));
     render(<LobbyPage />);
 
-    joinLobbyByCode(lobby.code);
+    joinLobbyByCode("ABC123");
 
+    expect(await screen.findByText("Joined lobby ABC123.")).toBeInTheDocument();
     const storedLobbies = JSON.parse(localStorage.getItem("ludo-lobbies") ?? "{}");
-    expect(storedLobbies[lobby.code].players).toHaveLength(1);
-    expect(localStorage.getItem("ludo-active-lobby")).toBe(lobby.code);
-    expect(screen.getByText(`Joined lobby ${lobby.code}.`)).toBeInTheDocument();
+    expect(storedLobbies.ABC123.players).toHaveLength(1);
+    expect(localStorage.getItem("ludo-active-lobby")).toBe("ABC123");
   });
 
   it("copies the active lobby code to the clipboard", async () => {
