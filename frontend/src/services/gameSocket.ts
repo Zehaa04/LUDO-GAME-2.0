@@ -1,10 +1,12 @@
 import { io } from "socket.io-client";
+import { API_BASE_URL } from "../config";
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:3000";
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || API_BASE_URL;
 
 export const gameSocket = io(SOCKET_URL, {
   autoConnect: false,
   transports: ["websocket", "polling"],
+  withCredentials: true,
 });
 
 function unwrapGamePayload(data: any) {
@@ -17,14 +19,14 @@ export function connectGameSocket() {
   }
 }
 
-export function joinGameRoom(gameId: string, _playerName?: string) {
+export function joinGameRoom(gameId: string, playerName?: string) {
   connectGameSocket();
-  gameSocket.emit("game:join", gameId);
+  gameSocket.emit("game:join", { gameId, playerName });
 }
 
 export function leaveGameRoom(gameId: string) {
   if (!gameSocket.connected) return;
-  gameSocket.emit("game:leave", gameId);
+  gameSocket.emit("game:leave", { gameId });
 }
 
 export function subscribeToGameUpdates(onUpdate: (game: any) => void) {
@@ -74,6 +76,10 @@ export function sendLobbyChatMessage(lobbyId: string, message: string) {
     connectGameSocket();
   }
 
+  gameSocket.emit("lobby:join", {
+    lobbyId,
+    playerName: localStorage.getItem("ludo-user") || "Player",
+  });
   gameSocket.emit("chat:send", {
     lobbyId,
     message,

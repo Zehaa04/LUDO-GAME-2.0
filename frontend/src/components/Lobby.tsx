@@ -82,7 +82,6 @@ function readLobbies(): Record<string, LobbyRoom> {
     return {};
   }
 }
-
 function saveLobby(lobby: LobbyRoom) {
   const lobbies = readLobbies();
   lobbies[lobby.code] = lobby;
@@ -697,5 +696,3 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     </div>
   );
 }
-
-

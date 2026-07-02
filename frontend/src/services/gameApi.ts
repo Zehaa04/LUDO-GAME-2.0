@@ -5,11 +5,7 @@ import type {
   GameSnapshot,
   MoveResponse,
 } from "../types/gameSnapshot";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_BACKEND_URL ||
-  "http://localhost:3000";
+import { API_BASE_URL } from "../config";
 
 const DEFAULT_PLAYER_NAMES = ["Fox", "Owl", "Turtle", "Rabbit"];
 const DEFAULT_PLAYER_COLORS: Color[] = ["red", "blue", "green", "yellow"];
@@ -86,7 +82,8 @@ function normalizePlayer(rawPlayer: any, index: number): BackendPlayer {
 }
 
 export function normalizeGameSnapshot(data: any): GameSnapshot {
-  const raw = unwrapPayload(data) ?? {};
+  const container = unwrapPayload(data) ?? {};
+  const raw = container?.snapshot ?? container;
   const rawPlayers = raw?.players ?? raw?.playerStates ?? raw?.participants ?? [];
 
   const players: BackendPlayer[] = Array.isArray(rawPlayers)
@@ -104,7 +101,13 @@ export function normalizeGameSnapshot(data: any): GameSnapshot {
   );
 
   const lastDiceValue =
-    raw?.lastDiceValue ?? raw?.diceValue ?? data?.lastDiceValue ?? data?.diceValue ?? null;
+    raw?.lastDiceValue ??
+    raw?.diceValue ??
+    container?.lastDiceValue ??
+    container?.diceValue ??
+    data?.lastDiceValue ??
+    data?.diceValue ??
+    null;
 
   return {
     gameId: String(raw?.gameId ?? raw?.id ?? raw?.gameID ?? data?.gameId ?? data?.id ?? ""),
@@ -143,6 +146,7 @@ async function requestJson<T>(
     headers: {
       "Content-Type": "application/json",
     },
+    credentials: "include",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
@@ -173,12 +177,11 @@ async function requestJson<T>(
 export async function createGame(
   level: number,
   playerNames: string[] = DEFAULT_PLAYER_NAMES,
-  numOfAiPlayers = 0
+  _numOfAiPlayers = 0
 ): Promise<GameSnapshot> {
   const data = await requestJson<any>("/api/games", "POST", {
     level,
     playerNames,
-    numOfAiPlayers,
   });
 
   return normalizeGameSnapshot(data);
@@ -189,8 +192,10 @@ export async function getGame(gameId: string): Promise<GameSnapshot> {
   return normalizeGameSnapshot(data);
 }
 
-export async function rollDice(gameId: string): Promise<GameSnapshot> {
-  const data = await requestJson<any>(`/api/games/${gameId}/roll`, "POST");
+export async function rollDice(gameId: string, playerName: string): Promise<GameSnapshot> {
+  const data = await requestJson<any>(`/api/games/${gameId}/roll`, "POST", {
+    playerName,
+  });
   return normalizeGameSnapshot(data);
 }
 
@@ -204,7 +209,6 @@ export async function movePiece(
   }
 ): Promise<MoveResponse> {
   const data = await requestJson<any>(`/api/games/${gameId}/move`, "POST", {
-    currentPlayerTurn: payload.currentPlayerTurn,
     playerName: payload.playerName ?? payload.currentPlayerTurn,
     diceValue: payload.diceValue,
     pieceId: payload.pieceId,
@@ -213,7 +217,9 @@ export async function movePiece(
   return normalizeMoveResponse(data);
 }
 
-export async function skipMove(gameId: string): Promise<GameSnapshot> {
-  const data = await requestJson<any>(`/api/games/${gameId}/skip`, "POST");
+export async function skipMove(gameId: string, playerName: string): Promise<GameSnapshot> {
+  const data = await requestJson<any>(`/api/games/${gameId}/skip`, "POST", {
+    playerName,
+  });
   return normalizeGameSnapshot(data);
 }

@@ -85,7 +85,9 @@ describe("configureRealtimeServer", () => {
     expect(mockSocketIoServerCalls).toEqual([
       {
         httpServer,
-        options: { cors: { origin: ["http://localhost:5173"] } },
+        options: {
+          cors: { origin: ["http://localhost:5173"], credentials: true },
+        },
       },
     ]);
     expect(mockServerInstance.on).toHaveBeenCalledWith("connection", expect.any(Function));

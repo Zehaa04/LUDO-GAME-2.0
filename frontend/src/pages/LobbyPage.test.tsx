@@ -108,7 +108,7 @@ describe("LobbyPage", () => {
 
     expect(localStorage.getItem("joined-room")).toBe(roomCode);
     expect(localStorage.getItem("player-count")).toBe("2");
-    expect(mockNavigate).toHaveBeenCalledWith("/game");
+    expect(mockNavigate).toHaveBeenCalledWith(`/game?gameId=${roomCode}`);
   });
 
   it("joins the static online room and goes to the game board", () => {
@@ -121,7 +121,7 @@ describe("LobbyPage", () => {
     expect(localStorage.getItem("player-count")).toBe("2");
     expect(localStorage.getItem("ludo-level")).toBe("0");
     expect(localStorage.getItem("game-mode")).toBe("online");
-    expect(mockNavigate).toHaveBeenCalledWith("/game");
+    expect(mockNavigate).toHaveBeenCalledWith("/game?gameId=CLASS1");
   });
 
   it("stores selected player count when starting AI mode", () => {

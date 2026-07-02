@@ -67,7 +67,9 @@ export const configureRealtimeServer = (
   options: RealtimeServerOptions = {}
 ): Server => {
   const io = new Server(httpServer, {
-    cors: options.corsOrigins ? { origin: options.corsOrigins } : undefined,
+    cors: options.corsOrigins
+      ? { origin: options.corsOrigins, credentials: true }
+      : undefined,
   });
 
   io.on("connection", (socket) => {

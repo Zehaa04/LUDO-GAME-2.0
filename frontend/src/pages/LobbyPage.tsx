@@ -30,4 +30,3 @@ function LobbyPage() {
 }
 
 export default LobbyPage;
-

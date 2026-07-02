@@ -4,8 +4,7 @@
     "jsonwebtoken": "^9.0.3",
     "jwks-rsa": "^4.0.1",
     "react": "^19.2.5",
-    "react-dom": "^19.2.5",
-    "uuid": "^14.0.1"
+    "react-dom": "^19.2.5"
   },
   "scripts": {
     "build:backend": "npm --prefix backend run build",
@@ -27,8 +26,5 @@
     "test:seed": "bash scripts/seed_repeatability.sh",
     "test:smoke": "bash scripts/smoke.sh",
     "test:today": "npm run test:backend && npm run test:prisma:validate"
-  },
-  "devDependencies": {
-    "@types/uuid": "^10.0.0"
   }
 }

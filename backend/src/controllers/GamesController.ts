@@ -84,7 +84,7 @@ export class GamesController {
    * GET /api/games/:id
    */
   async getGameById(req: Request, res: Response): Promise<void> {
-    const game = await this.gameService.getGameById(req.params.id);
+    const game = await this.gameService.getGameViewById(req.params.id);
     if (!game) {
       res.status(404).json({ error: "Game not found" });
       return;
@@ -128,8 +128,9 @@ export class GamesController {
     }
 
     const game = await this.gameService.createGame(names, safeLevel);
-    this.realtimePublisher?.gameCreated(game);
-    res.status(201).json(game);
+    const gameView = await this.gameService.getGameViewById(game.id) ?? game;
+    this.realtimePublisher?.gameCreated(gameView);
+    res.status(201).json(gameView);
   }
 
   /**
@@ -148,8 +149,9 @@ export class GamesController {
         req.params.id,
         getAuthenticatedName(req) || parsed.data.playerName,
       );
-      this.realtimePublisher?.gameUpdated(result.gameState);
-      res.json({ diceValue: result.diceValue, gameState: result.gameState });
+      const gameState = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
+      this.realtimePublisher?.gameUpdated(gameState);
+      res.json({ diceValue: result.diceValue, gameState });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
@@ -175,8 +177,9 @@ export class GamesController {
         ...parsed.data,
         playerName: getAuthenticatedName(req) || parsed.data.playerName,
       });
-      this.realtimePublisher?.gameUpdated(result.snapshot);
-      res.json(result);
+      const snapshot = await this.gameService.getGameViewById(req.params.id) ?? result.snapshot;
+      this.realtimePublisher?.gameUpdated(snapshot);
+      res.json({ ...result, snapshot });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
@@ -202,8 +205,9 @@ export class GamesController {
         req.params.id,
         getAuthenticatedName(req) || parsed.data.playerName,
       );
-      this.realtimePublisher?.gameUpdated(gameState);
-      res.json(gameState);
+      const gameView = await this.gameService.getGameViewById(req.params.id) ?? gameState;
+      this.realtimePublisher?.gameUpdated(gameView);
+      res.json(gameView);
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });

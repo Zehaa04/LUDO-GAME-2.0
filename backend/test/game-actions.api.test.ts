@@ -24,6 +24,7 @@ const gameState = {
 
 const buildApp = (overrides: Partial<Record<keyof GameService, jest.Mock>> = {}) => {
   const gameService = {
+    getGameViewById: jest.fn().mockResolvedValue(undefined),
     rollDice: jest.fn().mockResolvedValue({ diceValue: 6, gameState }),
     movePiece: jest.fn().mockResolvedValue({
       valid: true,

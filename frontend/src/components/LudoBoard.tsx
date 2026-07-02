@@ -331,6 +331,19 @@ function getSelectedLevelNumber() {
   return [0, 1, 2, 3, 4].includes(level) ? level : 0;
 }
 
+function getPlayerNames() {
+  const storedCount = Number(localStorage.getItem("player-count"));
+  const playerCount = [2, 3, 4].includes(storedCount) ? storedCount : 4;
+  const names = DEFAULT_PLAYER_NAMES.slice(0, playerCount);
+  const currentUser = localStorage.getItem("ludo-user");
+
+  if (currentUser) {
+    names[0] = currentUser;
+  }
+
+  return names;
+}
+
 function isBackendFinishedTile(tileId?: string) {
   if (!tileId) return false;
 
@@ -684,7 +697,8 @@ function LudoBoard() {
     setConnectionError("");
 
     try {
-      const savedGameId = localStorage.getItem("game-id");
+      const requestedGameId = new URLSearchParams(window.location.search).get("gameId");
+      const savedGameId = requestedGameId || localStorage.getItem("game-id");
 
       if (savedGameId) {
         try {
@@ -694,6 +708,7 @@ function LudoBoard() {
 
           setBackendSnapshot(normalizedSavedGame);
           setBackendGameId(normalizedSavedGame.gameId);
+          localStorage.setItem("game-id", normalizedSavedGame.gameId);
           setStatusMessage("Game loaded.");
           return;
         } catch {
@@ -703,7 +718,7 @@ function LudoBoard() {
 
       const createdGame = await createGame(
         selectedLevelNumber,
-        DEFAULT_PLAYER_NAMES,
+        getPlayerNames(),
         0
       );
 
@@ -713,7 +728,7 @@ function LudoBoard() {
       localStorage.setItem("game-id", createdGameId);
       setBackendSnapshot(normalizedCreatedGame);
       setBackendGameId(createdGameId);
-      setStatusMessage("New 4-player game created.");
+      setStatusMessage("New game created.");
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Game initialization failed.";
@@ -733,7 +748,10 @@ function LudoBoard() {
   useEffect(() => {
     if (!backendGameId) return;
 
-    joinGameRoom(backendGameId, "Frontend");
+    joinGameRoom(
+      backendGameId,
+      localStorage.getItem("ludo-user") || "Player"
+    );
 
     const unsubscribeUpdates = subscribeToGameUpdates((game) => {
       if (game?.gameId || game?.id) {
@@ -783,7 +801,10 @@ function LudoBoard() {
     setConnectionError("");
 
     try {
-      const snapshot = await rollDice(backendGameId);
+      const snapshot = await rollDice(
+        backendGameId,
+        backendSnapshot.currentPlayerName
+      );
 
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
 
@@ -894,7 +915,10 @@ function LudoBoard() {
     setConnectionError("");
 
     try {
-      const snapshot = await skipMove(backendGameId);
+      const snapshot = await skipMove(
+        backendGameId,
+        backendSnapshot.currentPlayerName
+      );
 
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
 
