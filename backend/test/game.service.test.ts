@@ -131,6 +131,72 @@ describe("GameService", () => {
     expect(mainDb.game.create.mock.invocationCallOrder[0]).toBeLessThan(publish.mock.invocationCallOrder[0]);
   });
 
+  it("creates and registers an AI game without inactive players", async () => {
+    const mainDb = buildMainDb();
+    const gameDb = buildGameDb();
+    const botService = {
+      addBot: jest.fn(),
+      handleTurnChange: jest.fn().mockResolvedValue([]),
+    };
+    const service = new GameService(
+      buildGameRepository(),
+      buildEventRepository(),
+      buildEventPublisher(),
+      mainDb as any,
+      gameDb as any,
+      { roll: jest.fn().mockResolvedValue(4) },
+      botService as any,
+    );
+
+    const result = await service.createGame(["Alice"], 0, 1);
+
+    expect(result.players).toHaveLength(2);
+    expect(result.players).toEqual(expect.arrayContaining(["Alice", "AI_1"]));
+    expect(result.players.some((player) => player.startsWith("_INACTIVE_"))).toBe(false);
+    expect(botService.addBot).toHaveBeenCalledTimes(1);
+    expect(mainDb.game.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("persists skipped bot turns and publishes the updated game", async () => {
+    const gameDb = buildGameDb();
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const gameUpdated = jest.fn();
+    const service = new GameService(
+      buildGameRepository(),
+      buildEventRepository({ saveEvent }),
+      buildEventPublisher(),
+      buildMainDb() as any,
+      gameDb as any,
+      { roll: jest.fn() },
+      undefined,
+      { gameCreated: jest.fn(), gameUpdated },
+    );
+    const snapshot = {
+      gameId: "game-1",
+      currentPlayerName: "Alice",
+      lastDiceValue: null,
+      consecutiveSixes: 0,
+      isGameOver: false,
+      winnerId: null,
+      players: [],
+    };
+
+    await (service as any).recordBotTurns("game-1", [{
+      playerName: "AI_1",
+      diceValue: 2,
+      skipped: true,
+      snapshot,
+    }]);
+
+    expect(gameDb.gameState.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ gameId: "game-1", gameState: snapshot }),
+    });
+    expect(saveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: GameEventType.DICE_ROLLED }),
+    );
+    expect(gameUpdated).toHaveBeenCalledTimes(1);
+  });
+
   it("createGame uses level 0 defaults in the returned game and GAME_STARTED event", async () => {
     const saveGame = jest.fn().mockResolvedValue(undefined);
     const saveEvent = jest.fn().mockResolvedValue(undefined);

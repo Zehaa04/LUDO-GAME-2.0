@@ -13,6 +13,8 @@ import { GameFormat, Mode } from "@core/models/types";
 import { IDiceService } from "@core/ports/IDiceService";
 import { DiceAdapter } from "../../adapters/out/dice/DiceAdapter";
 import { CoreGameRepositoryAdapter } from "../../adapters/out/repositories/CoreGameRepositoryAdapter";
+import { IGameRealtimePublisher } from "../../ports/IGameRealtimePublisher";
+import { BotService, BotTurnResult } from "./BotService";
 
 type GameLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -58,6 +60,8 @@ export class GameService {
     mainDb: MainPrismaClient,
     gameDb: GamePrismaClient,
     private readonly diceService: IDiceService = new DiceAdapter(),
+    private readonly botService?: BotService,
+    private readonly realtimePublisher?: IGameRealtimePublisher,
   ) {
     this.coreGameRepo = new CoreGameRepositoryAdapter(mainDb, gameDb);
   }
@@ -107,10 +111,12 @@ export class GameService {
   async createGame(
     playerNamesOrLevel?: string[] | GameLevel,
     level: GameLevel = 0,
+    numOfAiPlayers: number = 0,
   ): Promise<GameState> {
     const explicitPlayers = Array.isArray(playerNamesOrLevel);
     const playerNames = explicitPlayers ? playerNamesOrLevel : ["Player 1", "Player 2"];
     const gameLevel = explicitPlayers ? level : playerNamesOrLevel ?? 0;
+    const gameFormat = this.resolveGameFormat(playerNames.length, numOfAiPlayers);
 
     const config = {
       noSafeSpace: gameLevel >= 2,
@@ -118,8 +124,8 @@ export class GameService {
       restrictedMovements: gameLevel >= 4,
       randomEvents: false,
       playerNames,
-      numOfAiPlayers: 0,
-      gameFormat: GameFormat.Individual,
+      numOfAiPlayers,
+      gameFormat,
       mode: Mode.Online,
       level: gameLevel,
     };
@@ -136,6 +142,12 @@ export class GameService {
 
     this.games.set(game.gameId, game);
     this.gameMetadata.set(game.gameId, { level: gameLevel });
+
+    if (numOfAiPlayers > 0 && this.botService) {
+      for (let i = 0; i < numOfAiPlayers; i++) {
+        this.botService.addBot(game.gameId, game);
+      }
+    }
 
     const gameState = this._toGameState(game.gameId, snapshot, gameLevel);
     const gameStartedEvent = createGameEvent(game.gameId, GameEventType.GAME_STARTED, {
@@ -186,6 +198,7 @@ export class GameService {
           to: result.delta?.movedFigure.toTileId ?? "",
         }),
       );
+      this.startBotTurns(gameId);
     }
 
     return {
@@ -200,6 +213,8 @@ export class GameService {
     const game = this._requireGame(gameId);
     const snapshot = game.skipMove(playerName);
     await this.coreGameRepo.saveStateAfterMove(snapshot);
+    this.startBotTurns(gameId);
+
     return this._toGameState(gameId, snapshot, game.level);
   }
 
@@ -249,6 +264,65 @@ export class GameService {
       throw new Error("Game not found or not loaded in memory");
     }
     return game;
+  }
+
+  private startBotTurns(gameId: string): void {
+    if (!this.botService) {
+      return;
+    }
+
+    void this.botService
+      .handleTurnChange(gameId)
+      .then((turns) => this.recordBotTurns(gameId, turns))
+      .catch((error) => console.error(`Bot turn failed for game ${gameId}`, error));
+  }
+
+  private resolveGameFormat(humanPlayers: number, botPlayers: number): GameFormat {
+    if (botPlayers === 0) {
+      return GameFormat.Individual;
+    }
+    if (humanPlayers === 1 && botPlayers === 1) {
+      return GameFormat.OneVAI;
+    }
+    if (humanPlayers === 1) {
+      return GameFormat.OneVAITeam;
+    }
+    return GameFormat.TeamVAITeam;
+  }
+
+  private async recordBotTurns(gameId: string, turns: BotTurnResult[]): Promise<void> {
+    for (const turn of turns) {
+      if (turn.skipped) {
+        await this.coreGameRepo.saveStateAfterMove(turn.snapshot);
+      }
+
+      await this.eventRepository.saveEvent(
+        createGameEvent(gameId, GameEventType.DICE_ROLLED, {
+          playerId: turn.playerName,
+          diceValue: turn.diceValue,
+        }),
+      );
+
+      if (
+        turn.figureId !== undefined &&
+        turn.fromTileId !== undefined &&
+        turn.toTileId !== undefined &&
+        turn.fromTileId !== turn.toTileId
+      ) {
+        await this.eventRepository.saveEvent(
+          createGameEvent(gameId, GameEventType.PIECE_MOVED, {
+            playerId: turn.playerName,
+            pieceId: turn.figureId,
+            from: turn.fromTileId,
+            to: turn.toTileId,
+          }),
+        );
+      }
+
+      this.realtimePublisher?.gameUpdated(
+        this._toGameState(gameId, turn.snapshot, this.gameMetadata.get(gameId)?.level ?? 0),
+      );
+    }
   }
 
   private _toGameState(gameId: string, snapshot: GameSnapshot, level: GameLevel): GameState {

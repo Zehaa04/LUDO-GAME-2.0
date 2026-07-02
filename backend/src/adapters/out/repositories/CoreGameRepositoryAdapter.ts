@@ -38,9 +38,9 @@ export class CoreGameRepositoryAdapter implements IGameRepository {
     await this.mainDb.game.create({
       data: {
         id: snapshot.gameId,
-        gameFormat: gameFormat as any,
+        gameFormat: this.toPrismaGameFormat(gameFormat),
         level,
-        mode: mode as any,
+        mode: this.toPrismaMode(mode),
         gameStatus: GameStatus.InProgress,
         initialState: snapshot as any,
       },
@@ -161,6 +161,30 @@ export class CoreGameRepositoryAdapter implements IGameRepository {
     });
 
     return row ? (row.gameState as unknown as GameSnapshot) : null;
+  }
+
+  private toPrismaGameFormat(gameFormat: string) {
+    const formats: Record<string, string> = {
+      Individual: "Individual",
+      "1v1": "OneVOne",
+      "1vteam": "OneVTeam",
+      teamvteam: "TeamVTeam",
+      "1vAI": "OneVAI",
+      "1vAI_team": "OneVAITeam",
+      "teamvAI_team": "TeamVAITeam",
+    };
+    const value = formats[gameFormat];
+    if (!value) {
+      throw new Error(`Unsupported game format: ${gameFormat}`);
+    }
+    return value;
+  }
+
+  private toPrismaMode(mode: string) {
+    if (mode === "Online" || mode === "Offline") {
+      return mode;
+    }
+    throw new Error(`Unsupported game mode: ${mode}`);
   }
 
   // -----------------------------------------------------------------------

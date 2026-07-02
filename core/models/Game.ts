@@ -114,6 +114,10 @@ export class Game {
     return this.gameEngine.getFinalScores();
   }
 
+  public getGameEngine() {
+    return this.gameEngine;
+  }
+
   // Called when game is over — stops clock, writes final state to DB
   public async endGame(): Promise<void> {
     if (this.ended) {

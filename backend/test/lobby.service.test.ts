@@ -130,6 +130,32 @@ describe("SVC-021 LobbyService", () => {
     expect(result.players).toHaveLength(1);
   });
 
+  it("adds a bot when the lobby host requests it", async () => {
+    const updated = lobby({
+      players: [
+        ...lobby().players,
+        { id: "bot-id", name: "AI_RED", isHost: false, joinedAt: new Date() },
+      ],
+    });
+    const { service, lobbyRepository, playerRepository } = buildService();
+    lobbyRepository.getLobbyById.mockResolvedValueOnce(lobby()).mockResolvedValueOnce(updated);
+    playerRepository.findOrCreateByNickname.mockResolvedValueOnce({ id: "bot-id", nickname: "AI_RED" });
+
+    const result = await service.addBotToLobby("lobby-1", "host-id");
+
+    expect(playerRepository.findOrCreateByNickname).toHaveBeenCalledWith("AI_RED", { tx: true });
+    expect(lobbyRepository.addPlayerToLobby).toHaveBeenCalledWith("lobby-1", "bot-id", { tx: true });
+    expect(result.players.at(-1)?.name).toBe("AI_RED");
+  });
+
+  it("rejects bot addition by a non-host player", async () => {
+    const { service } = buildService();
+
+    await expect(service.addBotToLobby("lobby-1", "bob-id")).rejects.toThrow(
+      "Only host can add bots",
+    );
+  });
+
   it.each([
     ["non-host admin", "bob-id", "charlie-id", "Only host can kick players"],
     ["missing player", "host-id", "missing-id", "Player not found in lobby"],
@@ -149,6 +175,20 @@ describe("SVC-021 LobbyService", () => {
     expect(lobbyRepository.updateLobbyStatus).toHaveBeenCalledWith("lobby-1", "STARTED", "game-1", { tx: true });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ id: "game-1", status: "ACTIVE" });
+  });
+
+  it("starts a lobby with registered bot players", async () => {
+    const currentLobby = lobby({
+      players: [
+        { id: "host-id", name: "Alice", isHost: true, joinedAt: new Date() },
+        { id: "bot-id", name: "AI_RED", isHost: false, joinedAt: new Date() },
+      ],
+    });
+    const { service, gameService } = buildService(currentLobby);
+
+    await service.startLobby("lobby-1", "host-id");
+
+    expect(gameService.createGame).toHaveBeenCalledWith(["Alice"], 2, 1);
   });
 
   it.each([
