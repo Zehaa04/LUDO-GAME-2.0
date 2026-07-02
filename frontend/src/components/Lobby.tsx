@@ -98,7 +98,6 @@ function readLobbies(): Record<string, LobbyRoom> {
     return {};
   }
 }
-
 function saveLobby(lobby: LobbyRoom) {
   const lobbies = readLobbies();
   lobbies[lobby.code] = lobby;
@@ -280,6 +279,44 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Invalid Code");
     }
+
+    if (lobby.status === "running") {
+      setError("Game Running");
+      return;
+    }
+
+    if (lobby.players.length >= lobby.maxPlayers) {
+      setError("Lobby Full");
+      return;
+    }
+
+    const alreadyJoined = lobby.players.some((player) => player.name === user);
+
+    const updatedLobby: LobbyRoom = alreadyJoined
+      ? lobby
+      : {
+          ...lobby,
+          players: [
+            ...lobby.players,
+            createPlayer(user, lobby.players.length, false),
+          ],
+        };
+
+    saveLobby(updatedLobby);
+    localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
+    localStorage.setItem("room-name", updatedLobby.name);
+    localStorage.setItem("room-code", updatedLobby.code);
+    localStorage.setItem("ludo-level", String(updatedLobby.level));
+    localStorage.setItem("game-mode", "private-room");
+
+    setActiveLobby(updatedLobby);
+    setJoinCode("");
+    setSuccessMessage(`Joined lobby ${updatedLobby.code}.`);
+
+    localStorage.setItem("joined-room", updatedLobby.code);
+    localStorage.setItem("player-count", String(updatedLobby.players.length));
+
+    onJoinGame(updatedLobby.code, updatedLobby.level, updatedLobby.players.length);
   };
 
   const handleCopyCode = async () => {
@@ -370,13 +407,18 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       saveLobby(updatedLobby);
       setActiveLobby(updatedLobby);
 
-      localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
-      localStorage.setItem("joined-room", updatedLobby.code);
-      localStorage.setItem("room-code", updatedLobby.code);
-      localStorage.setItem("room-name", updatedLobby.name);
-      localStorage.setItem("player-count", String(updatedLobby.players.length));
-      localStorage.setItem("ludo-level", String(updatedLobby.level));
-      localStorage.setItem("game-mode", "private-room");
+    localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
+    localStorage.setItem("joined-room", updatedLobby.code);
+    localStorage.setItem("room-code", updatedLobby.code);
+    localStorage.setItem("room-name", updatedLobby.name);
+    localStorage.setItem("player-count", String(updatedLobby.players.length));
+    localStorage.setItem("ludo-level", String(updatedLobby.level));
+    localStorage.setItem("game-mode", "private-room");
+    // Store lobby player names so LudoBoard can use them
+    localStorage.setItem(
+      "lobby-player-names",
+      JSON.stringify(updatedLobby.players.map((p) => p.name))
+    );
 
       onJoinGame(game.id, updatedLobby.level, updatedLobby.players.length);
     } catch (requestError) {
@@ -746,4 +788,3 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     </div>
   );
 }
-

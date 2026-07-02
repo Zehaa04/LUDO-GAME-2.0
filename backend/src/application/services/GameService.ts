@@ -8,6 +8,7 @@ import { createGameEvent } from "@core/domain/createGameEvent";
 import { GameEventType } from "@core/domain/GameEventType";
 import { Game } from "@core/models/Game";
 import { GameSnapshot } from "@core/models/GameEngine";
+import { MoveDelta } from "@core/models/Move";
 import { GameFormat, Mode } from "@core/models/types";
 import { IDiceService } from "@core/ports/IDiceService";
 import { DiceAdapter } from "../../adapters/out/dice/DiceAdapter";
@@ -26,6 +27,7 @@ export interface MoveRequest {
 export interface MoveResult {
   valid: boolean;
   reason?: string;
+  delta?: MoveDelta;
   snapshot: GameState;
 }
 
@@ -33,6 +35,10 @@ export interface RollResult {
   diceValue: number;
   gameState: GameState;
 }
+
+export type GameViewState = GameState & {
+  snapshot?: GameSnapshot;
+};
 
 export interface MoveHistoryEntry {
   timestamp: Date;
@@ -90,6 +96,18 @@ export class GameService {
     return this.gameManagementRepository.getGameById(id);
   }
 
+  async getGameViewById(id: string): Promise<GameViewState | null> {
+    const state = await this.getGameById(id);
+    if (!state) {
+      return null;
+    }
+
+    const activeGame = this.games.get(id);
+    const snapshot = activeGame?.getSnapshot() ?? await this.coreGameRepo.loadLatestState(id);
+
+    return snapshot ? { ...state, snapshot } : state;
+  }
+
   async createGame(
     playerNamesOrLevel?: string[] | GameLevel,
     level: GameLevel = 0,
@@ -104,7 +122,7 @@ export class GameService {
       noSafeSpace: gameLevel >= 2,
       friendlyFire: gameLevel >= 3,
       restrictedMovements: gameLevel >= 4,
-      randomEvents: gameLevel >= 1,
+      randomEvents: false,
       playerNames,
       numOfAiPlayers,
       gameFormat,
@@ -186,6 +204,7 @@ export class GameService {
     return {
       valid: result.valid,
       reason: result.reason,
+      delta: result.delta,
       snapshot: this._toGameState(gameId, snapshot, game.level),
     };
   }

@@ -1,0 +1,107 @@
+import { io } from "socket.io-client";
+import { API_BASE_URL } from "../config";
+
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || API_BASE_URL;
+
+export const gameSocket = io(SOCKET_URL, {
+  autoConnect: false,
+  transports: ["websocket", "polling"],
+  withCredentials: true,
+});
+
+function unwrapGamePayload(data: any) {
+  return data?.gameState ?? data?.snapshot ?? data?.game ?? data?.data ?? data;
+}
+
+export function connectGameSocket() {
+  if (!gameSocket.connected) {
+    gameSocket.connect();
+  }
+}
+
+export function joinGameRoom(gameId: string, playerName?: string) {
+  connectGameSocket();
+  gameSocket.emit("game:join", { gameId, playerName });
+}
+
+export function leaveGameRoom(gameId: string) {
+  if (!gameSocket.connected) return;
+  gameSocket.emit("game:leave", { gameId });
+}
+
+export function subscribeToGameUpdates(onUpdate: (game: any) => void) {
+  const handleGameState = (data: any) => {
+    const game = unwrapGamePayload(data);
+
+    if (game) {
+      onUpdate(game);
+    }
+  };
+
+  gameSocket.on("game:state", handleGameState);
+  gameSocket.on("game:updated", handleGameState);
+  gameSocket.on("game:update", handleGameState);
+  gameSocket.on("gameUpdated", handleGameState);
+  gameSocket.on("gameCreated", handleGameState);
+
+  return () => {
+    gameSocket.off("game:state", handleGameState);
+    gameSocket.off("game:updated", handleGameState);
+    gameSocket.off("game:update", handleGameState);
+    gameSocket.off("gameUpdated", handleGameState);
+    gameSocket.off("gameCreated", handleGameState);
+  };
+}
+
+export function subscribeToGameEvents(onEvent: (event: any) => void) {
+  gameSocket.on("game:event", onEvent);
+
+  return () => {
+    gameSocket.off("game:event", onEvent);
+  };
+}
+
+export function subscribeToGameErrors(onError: (error: any) => void) {
+  gameSocket.on("game:error", onError);
+  gameSocket.on("connect_error", onError);
+
+  return () => {
+    gameSocket.off("game:error", onError);
+    gameSocket.off("connect_error", onError);
+  };
+}
+
+export function sendLobbyChatMessage(lobbyId: string, message: string) {
+  if (!gameSocket.connected) {
+    connectGameSocket();
+  }
+
+  gameSocket.emit("lobby:join", {
+    lobbyId,
+    playerName: localStorage.getItem("ludo-user") || "Player",
+  });
+  gameSocket.emit("chat:send", {
+    lobbyId,
+    message,
+  });
+}
+
+export function subscribeToLobbyChat(onMessage: (message: any) => void) {
+  gameSocket.on("chat:message", onMessage);
+
+  return () => {
+    gameSocket.off("chat:message", onMessage);
+  };
+}
+
+export function removeGameSocketListeners() {
+  gameSocket.off("game:state");
+  gameSocket.off("game:updated");
+  gameSocket.off("game:update");
+  gameSocket.off("gameUpdated");
+  gameSocket.off("gameCreated");
+  gameSocket.off("game:event");
+  gameSocket.off("game:error");
+  gameSocket.off("connect_error");
+  gameSocket.off("chat:message");
+}

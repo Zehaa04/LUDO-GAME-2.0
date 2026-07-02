@@ -140,11 +140,7 @@ describe("LobbyPage", () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game"));
     expect(localStorage.getItem("joined-room")).toBe("game-1");
     expect(localStorage.getItem("player-count")).toBe("2");
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("/api/lobby/lobby-1/add-bot"),
-      expect.objectContaining({ credentials: "include" }),
-    );
+    expect(mockNavigate).toHaveBeenCalledWith(`/game?gameId=${roomCode}`);
   });
 
   it("joins the static online room and goes to the game board", () => {
@@ -157,7 +153,7 @@ describe("LobbyPage", () => {
     expect(localStorage.getItem("player-count")).toBe("2");
     expect(localStorage.getItem("ludo-level")).toBe("0");
     expect(localStorage.getItem("game-mode")).toBe("online");
-    expect(mockNavigate).toHaveBeenCalledWith("/game");
+    expect(mockNavigate).toHaveBeenCalledWith("/game?gameId=CLASS1");
   });
 
   it("stores selected player count when starting AI mode", () => {

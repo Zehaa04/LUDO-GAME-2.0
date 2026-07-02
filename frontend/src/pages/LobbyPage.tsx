@@ -16,7 +16,7 @@ function LobbyPage() {
           JSON.stringify(getLevelSettings(level))
         );
 
-        navigate("/game");
+        navigate(`/game?gameId=${encodeURIComponent(gameId)}`);
       }}
       onCreateGame={(players) => {
         localStorage.removeItem("joined-room");

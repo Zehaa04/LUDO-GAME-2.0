@@ -1,98 +1,181 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import LudoBoard from "./LudoBoard";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 
-const mockNavigate = vi.fn();
+const gameApi = vi.hoisted(() => ({
+  createGame: vi.fn(),
+  getGame: vi.fn(),
+  rollDice: vi.fn(),
+  movePiece: vi.fn(),
+  skipMove: vi.fn(),
+}));
 
-vi.mock("react-router-dom", async () => {
-  const actual = await vi.importActual<typeof import("react-router-dom")>(
-    "react-router-dom"
-  );
-  return {
-    ...actual,
-    useNavigate: () => mockNavigate,
-  };
+const gameSocket = vi.hoisted(() => ({
+  joinGameRoom: vi.fn(),
+  leaveGameRoom: vi.fn(),
+  subscribeToGameErrors: vi.fn(() => vi.fn()),
+  subscribeToGameEvents: vi.fn(() => vi.fn()),
+  subscribeToGameUpdates: vi.fn(() => vi.fn()),
+  removeGameSocketListeners: vi.fn(),
+}));
+
+vi.mock("../services/gameApi", () => gameApi);
+vi.mock("../services/gameSocket", () => gameSocket);
+vi.mock("../services/soundEffects", () => ({ playGameSound: vi.fn() }));
+
+const figures = (color: string) =>
+  Array.from({ length: 4 }, (_, id) => ({
+    id,
+    currentTileId: `${color}_base_${id}`,
+    state: "BASE",
+    isShielded: false,
+  }));
+
+const createSnapshot = (overrides: Record<string, unknown> = {}) => ({
+  gameId: "game-1",
+  currentPlayerName: "Guest",
+  lastDiceValue: null,
+  consecutiveSixes: 0,
+  isGameOver: false,
+  winnerId: null,
+  players: [
+    { name: "Guest", color: "red", isAI: false, figures: figures("red") },
+    { name: "Turtle", color: "green", isAI: false, figures: figures("green") },
+  ],
+  scores: [],
+  ...overrides,
 });
 
 describe("LudoBoard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    window.history.replaceState({}, "", "/game");
+    localStorage.setItem("ludo-user", "Guest");
+    localStorage.setItem("player-count", "2");
+    gameApi.createGame.mockResolvedValue(createSnapshot());
+    gameApi.getGame.mockResolvedValue(createSnapshot());
+    gameApi.rollDice.mockResolvedValue(createSnapshot({ lastDiceValue: 4 }));
+    gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("redirects unauthenticated users to login and stores the session-expired marker", async () => {
+  it("creates a game with the selected players and joins its socket room", async () => {
     render(<LudoBoard />);
 
     await waitFor(() => {
-      expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
+      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest", "Turtle"], 0);
+      expect(gameSocket.joinGameRoom).toHaveBeenCalledWith("game-1", "Guest");
     });
-    expect(localStorage.getItem("ludo-session-expired")).toBe("true");
+
+    expect(screen.getByLabelText("Guest is playing")).toBeInTheDocument();
   });
 
-  it("rolls dice and advances to the next player", () => {
-    localStorage.setItem("ludo-user", "Guest");
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
+  it("loads the game supplied by the lobby instead of creating another one", async () => {
+    window.history.replaceState({}, "", "/game?gameId=lobby-game");
+    gameApi.getGame.mockResolvedValue(createSnapshot({ gameId: "lobby-game" }));
 
     render(<LudoBoard />);
 
-    expect(screen.getByText("Fox can roll now")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Fox Roll Dice" }));
-    expect(screen.getByText("Fox rolled 4")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next Turn" }));
-    expect(screen.getByText("Turtle can roll now")).toBeInTheDocument();
+    await waitFor(() => expect(gameApi.getGame).toHaveBeenCalledWith("lobby-game"));
+    expect(gameApi.createGame).not.toHaveBeenCalled();
+    expect(localStorage.getItem("game-id")).toBe("lobby-game");
   });
 
-  it("shows a demo winner and play again resets the board state", () => {
-    localStorage.setItem("ludo-user", "Guest");
-
+  it("rolls and skips through the backend with the current player name", async () => {
     render(<LudoBoard />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Finish Game" }));
-    expect(screen.getByRole("heading", { name: "Fox Wins!" })).toBeInTheDocument();
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
 
-    fireEvent.click(screen.getByRole("button", { name: "Play Again" }));
-    expect(screen.queryByText("Game Finished")).not.toBeInTheDocument();
-    expect(screen.getByText("Fox can roll now")).toBeInTheDocument();
+    await waitFor(() => expect(gameApi.rollDice).toHaveBeenCalledWith("game-1", "Guest"));
+    expect(screen.getByText("Guest: move")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"));
+    expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
   });
 
-  it("renders persisted room code, level, and active level settings", () => {
-    localStorage.setItem("ludo-user", "Guest");
-    localStorage.setItem("room-code", "AB123");
-    localStorage.setItem("ludo-level", "4");
-    localStorage.setItem("ludo-settings", JSON.stringify({
-      randomEvents: true,
-      noSafeSpaces: true,
-      friendlyFire: true,
-      restrictedMovement: true,
-    }));
+  it("unwraps nested game state payloads from realtime updates", () => {
+    const wrapped = {
+      id: "game-1",
+      status: "ACTIVE",
+      players: ["Guest", "Owl"],
+      pawnPositions: { "Guest-0": 0 },
+      currentTurn: "Guest",
+      level: 0,
+      snapshot: {
+        gameId: "game-1",
+        currentPlayerName: "Guest",
+        lastDiceValue: null,
+        consecutiveSixes: 0,
+        isGameOver: false,
+        winnerId: null,
+        players: [
+          {
+            name: "Guest",
+            color: "green",
+            isAI: false,
+            figures: [
+              { id: 0, currentTileId: "green_BASE_0", state: "BASE", isShielded: false },
+            ],
+          },
+          {
+            name: "Owl",
+            color: "yellow",
+            isAI: false,
+            figures: [
+              { id: 0, currentTileId: "yellow_BASE_0", state: "BASE", isShielded: false },
+            ],
+          },
+        ],
+      },
+    };
 
-    render(<LudoBoard />);
+    const normalized = normalizeGameSnapshot(wrapped, "game-1");
 
-    expect(screen.getAllByText("Room AB123")).toHaveLength(2);
-    expect(screen.getByText("Level 4")).toBeInTheDocument();
-    expect(screen.getByText("Random Events")).toBeInTheDocument();
-    expect(screen.getByText("No Safe Spaces")).toBeInTheDocument();
-    expect(screen.getByText("Friendly Fire")).toBeInTheDocument();
-    expect(screen.getByText("Restricted Movement")).toBeInTheDocument();
+    expect(normalized.currentPlayerName).toBe("Guest");
+    expect(normalized.players[0].color).toBe("green");
+    expect(normalized.players[0].figures[0].currentTileId).toBe("green_BASE_0");
+    expect(normalized.players[1].color).toBe("yellow");
   });
 
-  it("returns to lobby and clears room state", () => {
-    localStorage.setItem("ludo-user", "Guest");
-    localStorage.setItem("room-code", "AB123");
-    localStorage.setItem("joined-room", "AB123");
+  it("remaps demo track IDs when demo players are reassigned to fixed demo colors", () => {
+    const wrapped = {
+      id: "game-1",
+      status: "ACTIVE",
+      players: ["Guest", "Player 2"],
+      currentTurn: "Guest",
+      level: 0,
+      snapshot: {
+        gameId: "game-1",
+        currentPlayerName: "Guest",
+        lastDiceValue: null,
+        consecutiveSixes: 0,
+        isGameOver: false,
+        winnerId: null,
+        players: [
+          {
+            name: "Guest",
+            color: "blue",
+            isAI: false,
+            figures: [{ id: 0, currentTileId: "TRACK_0", state: "BASE", isShielded: false }],
+          },
+          {
+            name: "Player 2",
+            color: "yellow",
+            isAI: false,
+            figures: [{ id: 0, currentTileId: "TRACK_39", state: "BASE", isShielded: false }],
+          },
+        ],
+      },
+    };
 
-    render(<LudoBoard />);
+    const normalized = normalizeGameSnapshot(wrapped, "game-1");
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to Lobby" }));
-
-    expect(localStorage.getItem("room-code")).toBeNull();
-    expect(localStorage.getItem("joined-room")).toBeNull();
-    expect(mockNavigate).toHaveBeenCalledWith("/lobby");
+    expect(normalized.players[0].color).toBe("red");
+    expect(normalized.players[0].figures[0].currentTileId).toBe("TRACK_13");
+    expect(normalized.players[1].color).toBe("green");
+    expect(normalized.players[1].figures[0].currentTileId).toBe("TRACK_26");
   });
 });

@@ -166,14 +166,16 @@ export class GameEngine {
 public async rollDice(playerName: string): Promise<number> {
   this.assertCurrentPlayer(playerName);
 
-  const diceValue    = await this.diceService.roll();
+  const diceValue = await this.diceService.roll();
+  
+  
   this.lastDiceValue = diceValue;
 
   // Fire rescue check
   if (this.config.randomEvents && this.randomEventService.hasFiguresOnFire()) {
     const fireData = this.randomEventService.getFiguresOnFire();
 
-    for (const [figureId, data] of fireData) {
+  for (const [figureId, data] of fireData) {
       if (data.playerName !== playerName) continue;
 
       const rescue = this.randomEventService.resolveFireRescue(
@@ -186,10 +188,6 @@ public async rollDice(playerName: string): Promise<number> {
       if (rescue && !rescue.saved) {
         this.board.moveFigure(rescue.figure, rescue.figure.currentTileId, rescue.homeSlot);
       }
-
-      this.advanceTurn();
-      await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
-      return diceValue;
     }
   }
 
@@ -203,7 +201,7 @@ public async rollDice(playerName: string): Promise<number> {
   if (this.consecutiveSixes === 3) {
     this.handleThreeSixes();
     await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
-    return diceValue;
+    return 0;
   }
 
   await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
