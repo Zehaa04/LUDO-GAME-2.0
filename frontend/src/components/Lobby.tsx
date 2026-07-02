@@ -24,6 +24,7 @@ type LobbyPlayer = {
 };
 
 type LobbyRoom = {
+  id: string;
   code: string;
   name: string;
   maxPlayers: number;
@@ -207,6 +208,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     clearMessages();
 
     const newLobby: LobbyRoom = {
+      id: "",
       code: generateLobbyCode(),
       name: roomName.trim() || "My Room",
       maxPlayers: players,
@@ -291,7 +293,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     }
   };
 
-  const handleAddBot = () => {
+  const handleAddBot = async () => {
     if (!activeLobby) return;
 
     clearMessages();
@@ -301,30 +303,26 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       return;
     }
 
-    // Determine next available color for bot name
-    const usedColors = activeLobby.players
-      .map((p) => p.name.split("_")[1]?.toUpperCase())
-      .filter(Boolean);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/add-bot`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
 
-    const availableColors = ["RED", "BLUE", "GREEN", "YELLOW"].filter(
-      (c) => !usedColors.includes(c)
-    );
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to add bot');
+      }
 
-    if (availableColors.length === 0) {
-      setError("No available colors for bot");
-      return;
+      const updatedLobby = await response.json();
+
+      saveLobby(updatedLobby);
+      setActiveLobby(updatedLobby);
+    } catch (error: any) {
+      setError(error.message);
     }
-
-    const botColor = availableColors[0];
-    const botPlayer = createBotPlayer(botColor);
-
-    const updatedLobby: LobbyRoom = {
-      ...activeLobby,
-      players: [...activeLobby.players, botPlayer],
-    };
-
-    saveLobby(updatedLobby);
-    setActiveLobby(updatedLobby);
   };
 
   const handleLeaveLobby = () => {

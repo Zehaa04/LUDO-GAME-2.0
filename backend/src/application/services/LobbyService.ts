@@ -5,6 +5,7 @@ import { IPlayerRepository } from "../../ports/IPlayerRepository";
 import { GameState } from "@core/game.types";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
 import { GameService } from "./GameService";
+import { BotService } from "./BotService";
 
 export interface LobbyPlayer {
   id: string;
@@ -36,6 +37,7 @@ export class LobbyService {
     private readonly gameRepository: IGameManagementRepository,
     private readonly prisma: MainPrismaClient,
     private readonly gameService: GameService,
+    private readonly botService: BotService,
   ) {}
 
   async createLobby(hostName: string, level: number = 0, hostPlayerId?: string): Promise<LobbyState> {
@@ -98,16 +100,18 @@ export class LobbyService {
     return updatedLobby;
   }
 
-  async addBotToLobby(lobbyId: string, hostPlayerId: string): Promise<LobbyState> {
+  async addBotToLobby(lobbyId: string, hostPlayerId?: string): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const lobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
       if (!lobby) throw new Error("Lobby not found");
       if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
       if (lobby.players.length >= 4) throw new Error("Lobby is full");
 
-      // Verify host
-      const host = lobby.players.find((p) => p.id === hostPlayerId);
-      if (!host?.isHost) throw new Error("Only host can add bots");
+      // Verify host if playerId provided; guests can add bots without verification
+      if (hostPlayerId) {
+        const host = lobby.players.find((p) => p.id === hostPlayerId);
+        if (!host?.isHost) throw new Error("Only host can add bots");
+      }
 
       // Determine next available color for bot name
       const usedColors = lobby.players
@@ -123,7 +127,7 @@ export class LobbyService {
       }
 
       const botColor = availableColors[0];
-      const botName = `AI_${botColor.toLowerCase()}`;
+      const botName = `AI_${botColor.toUpperCase()}`;
 
       // Create bot player record (stored like a normal player)
       const botPlayer = await this.playerRepository.findOrCreateByNickname(botName, tx);
@@ -157,7 +161,7 @@ export class LobbyService {
     const playerNames = humanPlayers.map((p) => p.name);
     const numOfAiPlayers = botPlayers.length;
 
-    // Create game with both humans and bots
+    // GameService.createGame automatically registers bots with BotService
     const game = await this.gameService.createGame(
       playerNames,
       lobby.level as 0 | 1 | 2 | 3 | 4,

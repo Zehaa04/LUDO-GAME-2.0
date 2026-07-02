@@ -96,6 +96,7 @@ const lobbyService = new LobbyService(
   gameRepository,
   mainDb,
   gameService,
+  botService,
 );
 
 // ── Express app ───────────────────────────────────────────────────────────────

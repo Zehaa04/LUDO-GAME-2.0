@@ -232,17 +232,14 @@ export class LobbyController {
 
   /**
    * POST /api/lobby/:id/add-bot
-   * Adds an AI bot to the lobby (host only)
+   * Adds an AI bot to the lobby (host only). No authentication required - guests can add bots.
    */
   async addBot(req: Request, res: Response): Promise<void> {
     try {
       const identity = getAuthenticatedIdentity(req);
-      if (!identity) {
-        res.status(401).json({ error: "Authentication required" });
-        return;
-      }
+      const playerId = identity?.id;
 
-      const lobby = await this.lobbyService.addBotToLobby(req.params.id, identity.id);
+      const lobby = await this.lobbyService.addBotToLobby(req.params.id, playerId);
       res.json(lobby);
     } catch (err: any) {
       if (err.message === "Lobby not found") {

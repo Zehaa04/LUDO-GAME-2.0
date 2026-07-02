@@ -53,7 +53,7 @@ export class GameService {
     mainDb: MainPrismaClient,
     gameDb: GamePrismaClient,
     private readonly diceService: IDiceService = new DiceAdapter(),
-    private readonly botService?: BotService,
+    public readonly botService?: BotService,
   ) {
     this.coreGameRepo = new CoreGameRepositoryAdapter(mainDb, gameDb);
   }
@@ -121,6 +121,17 @@ export class GameService {
 
     this.games.set(game.gameId, game);
     this.gameMetadata.set(game.gameId, { level: gameLevel });
+
+    if (numOfAiPlayers > 0 && this.botService) {
+      for (let i = 0; i < numOfAiPlayers; i++) {
+        try {
+          await this.botService.addBot(game.gameId, game);
+        } catch (error) {
+          console.error(`Failed to register bot ${i + 1}:`, error);
+          // Continue - don't fail game creation if bot registration fails
+        }
+      }
+    }
 
     const gameState = this._toGameState(game.gameId, snapshot, gameLevel);
     const gameStartedEvent = createGameEvent(game.gameId, GameEventType.GAME_STARTED, {
