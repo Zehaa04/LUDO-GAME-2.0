@@ -1,0 +1,10 @@
+﻿{
+  "title": "Reglas de Ludo",
+  "objective": "Sé el primer jugador en llevar tus 4 fichas a casa.",
+  "setup": "Cada jugador coloca 4 fichas en su base.",
+  "dice_roll": "Lanza el dado del 1 al 6. Debes sacar un 6 para salir de la base.",
+  "movement": "Las fichas se mueven en sentido horario según el número del dado.",
+  "safe_zones": "Las casillas con estrella son seguras y no se puede capturar allí.",
+  "capture": "Si caes en una casilla con una ficha del oponente, esa ficha vuelve a su base.",
+  "winning": "El primer jugador que lleva todas sus fichas a casa gana."
+}

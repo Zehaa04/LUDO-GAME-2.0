@@ -1,0 +1,46 @@
+services:
+  db-main:
+    ports: !reset []
+  db-game:
+    ports: !reset []
+  backend:
+    ports: !reset []
+    environment:
+      CORS_ORIGIN: http://localhost:5173,http://frontend:5173
+
+  frontend:
+    ports: !reset []
+    environment:
+      VITE_API_URL: http://backend:3000
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:5173').then(response => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  selenium:
+    image: selenium/standalone-chrome@sha256:aae9b4477f2c1af57c0d7c7e3711211d2287ceb865b9ec8d0b59c6c2a83416a5
+    container_name: ludo-selenium
+    shm_size: "2gb"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/4444'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  codeception:
+    build:
+      context: ./tests
+    container_name: ludo-codeception
+    depends_on:
+      selenium:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    command: ["run", "-c", "codeception.yml"]

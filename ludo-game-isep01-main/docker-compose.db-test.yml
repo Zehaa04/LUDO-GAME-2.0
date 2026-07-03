@@ -1,0 +1,5 @@
+services:
+  db-main:
+    container_name: !reset null
+  db-game:
+    container_name: !reset null

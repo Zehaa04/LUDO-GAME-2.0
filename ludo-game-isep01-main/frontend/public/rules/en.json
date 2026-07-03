@@ -1,0 +1,10 @@
+﻿{
+  "title": "Ludo Rules",
+  "objective": "Be the first player to move all 4 pieces into your home area.",
+  "setup": "Each player chooses a color and places 4 pieces in their base.",
+  "dice_roll": "Roll a number from 1 to 6. A piece can leave the base only after rolling a 6.",
+  "movement": "Pieces move clockwise around the board according to the dice value.",
+  "safe_zones": "Star squares are safe spaces. Pieces on these fields cannot normally be captured.",
+  "capture": "If you land exactly on an opponent's piece, that piece is sent back to its base.",
+  "winning": "The first player to bring all pieces into the home area wins the game."
+}

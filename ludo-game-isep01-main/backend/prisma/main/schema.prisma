@@ -1,0 +1,162 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../node_modules/@prisma/client-main"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───── Enums ─────
+
+enum GameFormat {
+  Individual
+  OneVOne        @map("1v1")
+  OneVTeam       @map("1vteam")
+  TeamVTeam      @map("teamvteam")
+  OneVAI         @map("1vAI")
+  OneVAITeam     @map("1vAI_team")
+  TeamVAITeam    @map("teamvAI_team")
+
+  @@map("game_format")
+}
+
+enum GameStatus {
+  InProgress  @map("In-progress")
+  Completed
+  Cancelled
+
+  @@map("game_status")
+}
+
+enum Mode {
+  Offline
+  Online
+
+  @@map("mode")
+}
+
+enum PlayedAs {
+  Red
+  Blue
+  Green
+  Yellow
+  Alien
+  Magician
+  Robot
+  Ghost
+  Fox
+  Hare
+  Owl
+  Tortoise
+
+  @@map("played_as")
+}
+
+// ───── Models ─────
+
+model Player {
+  id        String   @id @unique @default(uuid()) @db.Uuid
+  nickname  String   @unique @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  lobbies     PlayerLobby[]
+  games       PlayerGame[]
+  stats       StatsPlayer[]
+
+  @@map("player")
+}
+
+model Lobby {
+  id            String   @id @unique @default(uuid()) @db.Uuid
+  lobbyCode     String   @unique @map("lobby_code") @db.VarChar(5)
+  currentGameId String?  @unique @map("current_game_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  lobbyMode     Mode     @map("lobby_mode")
+  level         Int      @default(0) @map("level")
+
+  currentGame   Game?        @relation("LobbyCurrentGame", fields: [currentGameId], references: [id])
+  players       PlayerLobby[]
+  lobbyGames    LobbyGame[]
+
+  @@map("lobby")
+}
+
+model PlayerLobby {
+  playerId   String   @map("player_id") @db.Uuid
+  lobbyId    String   @map("lobby_id") @db.Uuid
+  localScore Int      @default(0) @map("local_score")
+  host       Boolean
+  joinedAt   DateTime @default(now()) @map("joined_at") @db.Timestamptz()
+  localXp    Int      @default(0) @map("local_xp")
+
+  player     Player   @relation(fields: [playerId], references: [id])
+  lobby      Lobby    @relation(fields: [lobbyId], references: [id])
+
+  @@id([playerId, lobbyId])
+  @@map("player_lobby")
+}
+
+/// score: accumulated across a particular type of game (e.g. Online-Individual Level 2)
+/// xp: accumulated across a particular type of game (e.g. Online-teamvAI Level 3)
+model StatsPlayer {
+  playerId   String     @map("player_id") @db.Uuid
+  gameFormat GameFormat @map("game_format")
+  level      Int
+  mode       Mode
+  wins       Int        @default(0)
+  losses     Int        @default(0)
+  score      Int        @default(0)
+  xp         Int        @default(0)
+  updatedAt  DateTime?  @map("updated_at") @db.Timestamptz()
+
+  player     Player     @relation(fields: [playerId], references: [id])
+
+  @@id([playerId, gameFormat, level, mode])
+  @@map("stats_player")
+}
+
+model Game {
+  id              String     @id @default(uuid()) @db.Uuid
+  startedAt       DateTime   @default(now()) @map("started_at") @db.Timestamptz()
+  /// Board configuration at game start. Never changes.
+  initialState    Json       @map("initial_state")
+  durationSeconds Int?       @map("duration_seconds")
+  gameFormat      GameFormat @map("game_format")
+  gameStatus      GameStatus @default(InProgress) @map("game_status")
+  level           Int
+  mode            Mode?
+
+  players         PlayerGame[]
+  lobbyGame       LobbyGame?
+  lobby           Lobby?       @relation("LobbyCurrentGame")
+
+  @@map("game")
+}
+
+model PlayerGame {
+  playerId  String   @map("player_id") @db.Uuid
+  gameId    String   @map("game_id") @db.Uuid
+  gameScore Int      @default(0) @map("game_score")
+  playedAs  PlayedAs @map("played_as")
+  team      Int?
+  won       Boolean  @default(false)
+  gameXp    Int      @default(0) @map("game_xp")
+
+  player    Player   @relation(fields: [playerId], references: [id])
+  game      Game     @relation(fields: [gameId], references: [id])
+
+  @@id([playerId, gameId])
+  @@map("player_game")
+}
+
+model LobbyGame {
+  lobbyId String? @map("lobby_id") @db.Uuid
+  gameId  String  @id @map("game_id") @db.Uuid
+
+  lobby   Lobby?  @relation(fields: [lobbyId], references: [id])
+  game    Game    @relation(fields: [gameId], references: [id])
+
+  @@map("lobby_game")
+}

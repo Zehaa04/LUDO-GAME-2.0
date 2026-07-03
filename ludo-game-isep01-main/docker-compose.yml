@@ -1,0 +1,85 @@
+services:
+  db-main:
+    image: postgres:15-alpine
+    container_name: ludo-postgres-main
+    environment:
+      POSTGRES_USER: ludo
+      POSTGRES_PASSWORD: ludo
+      POSTGRES_DB: ludo_main
+    ports:
+      - "${MAIN_DB_PORT:-5433}:5432"
+    volumes:
+      - db_main_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ludo -d ludo_main"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  db-game:
+    image: postgres:15-alpine
+    container_name: ludo-postgres-game
+    environment:
+      POSTGRES_USER: ludo
+      POSTGRES_PASSWORD: ludo
+      POSTGRES_DB: ludo_game
+    ports:
+      - "${GAME_DB_PORT:-5434}:5432"
+    volumes:
+      - db_game_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ludo -d ludo_game"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ludo-backend
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://ludo:ludo@db-main:5432/ludo_main?schema=public
+      GAME_DATABASE_URL: postgresql://ludo:ludo@db-game:5432/ludo_game?schema=public
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://192.168.64.139:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-isep-01}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-backend}
+      KEYCLOAK_FRONTEND_CLIENT_ID: ${KEYCLOAK_FRONTEND_CLIENT_ID:-frontend}
+      KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-backend-admin}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-http://192.168.64.139:8080/realms/isep-01}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://192.168.64.139:8080/realms/isep-01/protocol/openid-connect/certs}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+    ports:
+      - "3000:3000"
+    depends_on:
+      db-main:
+        condition: service_healthy
+      db-game:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - ./core:/core
+      - /app/node_modules
+
+  frontend:
+    build: ./frontend
+    container_name: ludo-frontend
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+      VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://192.168.64.139:8080}
+      VITE_KEYCLOAK_REALM: ${VITE_KEYCLOAK_REALM:-isep-01}
+      VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-frontend}
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+volumes:
+  db_main_data:
+  db_game_data:

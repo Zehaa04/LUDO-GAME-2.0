@@ -1,0 +1,1493 @@
+﻿import { useEffect, useMemo, useState } from "react";
+import "./LudoBoard.css";
+
+import turtleAvatar from "../assets/avatars/turtle.jpeg";
+import rabbitAvatar from "../assets/avatars/rabbit.jpeg";
+import owlAvatar from "../assets/avatars/owl.jpeg";
+import foxAvatar from "../assets/avatars/fox.jpeg";
+
+import {
+  createGame,
+  getGame,
+  rollDice,
+  movePiece,
+  skipMove,
+} from "../services/gameApi";
+
+import {
+  joinGameRoom,
+  leaveGameRoom,
+  subscribeToGameErrors,
+  subscribeToGameEvents,
+  subscribeToGameUpdates,
+  removeGameSocketListeners,
+} from "../services/gameSocket";
+
+import { playGameSound } from "../services/soundEffects";
+import type { Color, GameSnapshot } from "../types/gameSnapshot";
+import { getDisplayNameForColor } from "../utils/displayName";
+import { backendTileToCell } from "../utils/backendTileToCell";
+
+// Bot-Imports mit korrekten Pfaden
+import { SimpleBot } from "../../../core/bot/SimpleBot";
+import { GameEngine } from "../../../core/models/GameEngine";
+
+type PieceOnBoard = {
+  color: Color;
+  pieceId: number;
+  tileId?: string;
+  playerName?: string;
+  isFinished?: boolean;
+  isShielded?: boolean;
+};
+
+const DEFAULT_PLAYER_NAMES = ["Fox", "Turtle", "Rabbit", "Owl"];
+
+const defaultPlayerNamesByColor: Record<Color, string> = {
+  red: "Fox",
+  blue: "Owl",
+  green: "Turtle",
+  yellow: "Rabbit",
+};
+
+const colorByPlayerName: Record<string, Color> = {
+  fox: "red",
+  owl: "blue",
+  turtle: "green",
+  rabbit: "yellow",
+};
+
+const playerAvatarsByColor: Record<Color, string> = {
+  red: foxAvatar,
+  blue: owlAvatar,
+  green: turtleAvatar,
+  yellow: rabbitAvatar,
+};
+
+const demoColorEntryPoints: Record<Color, number> = {
+  red: 13,
+  blue: 0,
+  green: 26,
+  yellow: 39,
+};
+
+const homeCells: Record<Color, string[]> = {
+  red: ["1-1", "1-4", "4-1", "4-4"],
+  blue: ["1-10", "1-13", "4-10", "4-13"],
+  green: ["10-1", "10-4", "13-1", "13-4"],
+  yellow: ["10-10", "10-13", "13-10", "13-13"],
+};
+
+const mainRoute: string[] = [
+  "1-6",
+  "2-6",
+  "3-6",
+  "4-6",
+  "5-6",
+  "6-5",
+  "6-4",
+  "6-3",
+  "6-2",
+  "6-1",
+  "6-0",
+  "7-0",
+  "8-0",
+  "8-1",
+  "8-2",
+  "8-3",
+  "8-4",
+  "8-5",
+  "9-6",
+  "10-6",
+  "11-6",
+  "12-6",
+  "13-6",
+  "14-6",
+  "14-7",
+  "14-8",
+  "13-8",
+  "12-8",
+  "11-8",
+  "10-8",
+  "9-8",
+  "8-9",
+  "8-10",
+  "8-11",
+  "8-12",
+  "8-13",
+  "8-14",
+  "7-14",
+  "6-14",
+  "6-13",
+  "6-12",
+  "6-11",
+  "6-10",
+  "6-9",
+  "5-8",
+  "4-8",
+  "3-8",
+  "2-8",
+  "1-8",
+  "0-8",
+  "0-7",
+  "0-6",
+];
+
+const homePathCells: Record<Color, string[]> = {
+  red: ["1-7", "2-7", "3-7", "4-7", "5-7", "6-7"],
+  blue: ["7-13", "7-12", "7-11", "7-10", "7-9", "7-8"],
+  green: ["7-1", "7-2", "7-3", "7-4", "7-5", "7-6"],
+  yellow: ["13-7", "12-7", "11-7", "10-7", "9-7", "8-7"],
+};
+
+const arrows: Record<string, { symbol: string; color: Color }> = {
+  "1-6": { symbol: "↓", color: "red" },
+  "6-13": { symbol: "←", color: "blue" },
+  "8-1": { symbol: "→", color: "green" },
+  "13-8": { symbol: "↑", color: "yellow" },
+};
+
+const yellowSafeSpaces = new Set<string>([
+  "2-8",
+  "6-2",
+  "8-12",
+  "12-6",
+]);
+
+const startSafeSpaces = new Set<string>(Object.keys(arrows));
+
+const safeSpaces = new Set<string>([
+  ...Array.from(yellowSafeSpaces),
+  ...Array.from(startSafeSpaces),
+]);
+
+const playerColorsByIndex: Color[] = ["red", "green", "yellow", "blue"];
+
+function getGameIdFromSnapshot(snapshot: any, fallbackGameId = "") {
+  return String(snapshot?.gameId ?? snapshot?.id ?? fallbackGameId ?? "");
+}
+
+function getFallbackPlayerName(index: number) {
+  return DEFAULT_PLAYER_NAMES[index] ?? `Player ${index + 1}`;
+}
+
+function getFallbackColor(index: number): Color {
+  return playerColorsByIndex[index] ?? "red";
+}
+
+function normalizeTrackIndex(index: number) {
+  return ((index % 52) + 52) % 52;
+}
+
+function remapDemoTrackId(tileId: string, sourceColor: Color, targetColor: Color) {
+  const trackMatch = tileId.match(/TRACK[_-]?(\d+)/i);
+  if (!trackMatch) {
+    return tileId;
+  }
+
+  const sourceEntry = demoColorEntryPoints[sourceColor];
+  const targetEntry = demoColorEntryPoints[targetColor];
+  const coreIndex = Number(trackMatch[1]);
+  const remappedIndex = normalizeTrackIndex(coreIndex + (targetEntry - sourceEntry));
+
+  return tileId.replace(/TRACK[_-]?\d+/i, `TRACK_${remappedIndex}`);
+}
+
+function remapDemoTileIdColor(tileId: unknown, sourceColor: Color, targetColor: Color) {
+  if (typeof tileId !== "string" || !tileId) return tileId;
+  if (sourceColor === targetColor) return tileId;
+
+  const normalized = tileId.toUpperCase();
+  if (normalized.includes("TRACK")) {
+    return remapDemoTrackId(tileId, sourceColor, targetColor);
+  }
+
+  const tokenRegex = /red|blue|green|yellow/gi;
+  if (!tokenRegex.test(tileId)) {
+    return tileId;
+  }
+
+  return tileId.replace(tokenRegex, targetColor);
+}
+
+function remapDemoPlayersByName(players: any[]) {
+  const nameToColor: Record<string, Color> = {
+    Guest: "red",
+    "Player 2": "green",
+    "Player 3": "yellow",
+    "Player 4": "blue",
+  };
+
+  const isDemoGame = players.every((player: any) => {
+    const name = String(player?.name ?? player?.playerName ?? "").trim();
+    return name === "Guest" || /^Player \d+$/.test(name);
+  });
+
+  if (!isDemoGame) {
+    return players;
+  }
+
+  return players.map((player: any) => {
+    const name = String(player?.name ?? player?.playerName ?? "").trim();
+    const targetColor = nameToColor[name];
+    if (!targetColor) {
+      return player;
+    }
+
+    const sourceColor = normalizeColor(player?.color);
+    const remappedPlayer = {
+      ...player,
+      color: targetColor,
+    };
+
+    if (Array.isArray(player?.figures)) {
+      remappedPlayer.figures = player.figures.map((figure: any) => ({
+        ...figure,
+        currentTileId: remapDemoTileIdColor(figure.currentTileId, sourceColor, targetColor),
+        tileId: remapDemoTileIdColor(figure.tileId, sourceColor, targetColor),
+        positionTileId: remapDemoTileIdColor(figure.positionTileId, sourceColor, targetColor),
+      }));
+    }
+
+    return remappedPlayer;
+  });
+}
+
+function getPlayerNameFromBackend(player: any, index: number) {
+  if (typeof player === "string") {
+    return player.trim() || `Player ${index + 1}`;
+  }
+  
+  return String(
+    player?.name ??
+      player?.playerName ??
+      player?.id ??
+      `Player ${index + 1}`
+  );
+}
+
+function getPlayerName(player: any, index: number, color: Color) {
+  if (index === 0 && typeof player === "string") {
+    const customName = player.trim();
+    if (customName && !customName.toLowerCase().match(/^(fox|owl|turtle|rabbit)$/i)) {
+      return customName;
+    }
+  }
+
+  if (index === 0 && player?.name) {
+    const customName = String(player.name).trim();
+    if (customName && !customName.toLowerCase().match(/^(fox|owl|turtle|rabbit)$/i)) {
+      return customName;
+    }
+  }
+
+  return defaultPlayerNamesByColor[color] || `Player ${index + 1}`;
+}
+
+function getPlayerColor(player: any, index: number): Color {
+  if (player?.color !== undefined) {
+    return normalizeColor(player.color);
+  }
+  return getFallbackColor(index);
+}
+
+function getFigureId(figure: any, index: number) {
+  const id = Number(figure?.id ?? figure?.pieceId ?? figure?.figureId ?? index);
+  return Number.isInteger(id) ? id : index;
+}
+
+function getFigureTileId(figure: any, color: Color, index: number) {
+  const tileId =
+    figure?.currentTileId ??
+    figure?.tileId ??
+    figure?.positionTileId ??
+    figure?.fieldId ??
+    figure?.cellKey ??
+    figure?.position;
+
+  if (tileId !== undefined && tileId !== null && String(tileId).trim() !== "") {
+    return String(tileId);
+  }
+
+  return homeCells[color][index] ?? homeCells[color][0];
+}
+
+function createFallbackFigures(color: Color) {
+  return homeCells[color].map((cellKey, index) => ({
+    id: index,
+    currentTileId: cellKey,
+    state: "BASE",
+    isShielded: false,
+  }));
+}
+
+function unwrapSnapshotPayload(snapshot: GameSnapshot | any) {
+  if (!snapshot || typeof snapshot !== "object") {
+    return {};
+  }
+
+  const direct = snapshot.snapshot ?? snapshot.gameState ?? snapshot.game ?? snapshot.data ?? snapshot;
+  if (!direct || typeof direct !== "object") {
+    return snapshot;
+  }
+
+  const result = direct.snapshot ?? direct.gameState ?? direct.game ?? direct.data ?? direct;
+  return result || snapshot;
+}
+
+export function normalizeGameSnapshot(
+  snapshot: GameSnapshot | any,
+  fallbackGameId = ""
+): GameSnapshot {
+  const payload = snapshot ?? {};
+  const rawSnapshot = unwrapSnapshotPayload(payload);
+  const rawPlayers = Array.isArray(rawSnapshot.players)
+    ? rawSnapshot.players
+    : Array.isArray(payload.players)
+      ? payload.players
+      : DEFAULT_PLAYER_NAMES;
+
+  const hasRealPlayerData = Array.isArray(rawSnapshot.players) && rawSnapshot.players.length > 0;
+
+  let players = rawPlayers.slice(0, hasRealPlayerData ? rawPlayers.length : 4).map((player: any, index: number) => {
+    const color = getPlayerColor(player, index);
+    const isRealPlayerFromBackend = hasRealPlayerData && index < (Array.isArray(rawSnapshot.players) ? rawSnapshot.players.length : 0);
+    const name = isRealPlayerFromBackend 
+      ? getPlayerNameFromBackend(player, index)
+      : getPlayerName(player, index, color);
+    const rawFigures =
+      player?.figures ??
+      player?.pieces ??
+      player?.pawns ??
+      player?.tokens ??
+      player?.figuren ??
+      [];
+
+    const shouldCreateFallback = !hasRealPlayerData && (!Array.isArray(rawFigures) || rawFigures.length === 0);
+    const sourceFigures = Array.isArray(rawFigures) && rawFigures.length > 0
+      ? rawFigures
+      : shouldCreateFallback
+        ? createFallbackFigures(color)
+        : [];
+
+    const figures = sourceFigures.slice(0, 4).map((figure: any, figureIndex: number) => ({
+      ...figure,
+      id: getFigureId(figure, figureIndex),
+      currentTileId: getFigureTileId(figure, color, figureIndex),
+      state: figure?.state ?? figure?.status ?? "BASE",
+      isShielded: Boolean(figure?.isShielded),
+    }));
+
+    return {
+      ...(typeof player === "object" && player !== null ? player : {}),
+      name,
+      color,
+      isAI: Boolean(player?.isAI),
+      figures,
+    };
+  });
+
+  if (!hasRealPlayerData) {
+    while (players.length < 4) {
+      const index = players.length;
+      const color = getFallbackColor(index);
+      players.push({
+        name: defaultPlayerNamesByColor[color],
+        color,
+        isAI: false,
+        figures: createFallbackFigures(color),
+      });
+    }
+  }
+
+  try {
+    const currentUser = localStorage.getItem("ludo-user") || "";
+    if (currentUser === "Guest") {
+      players = remapDemoPlayersByName(players);
+    }
+  } catch (e) {
+    // ignore localStorage errors in non-browser contexts (tests)
+  }
+
+  const currentPlayerName = String(
+    rawSnapshot.currentPlayerName ??
+      rawSnapshot.currentTurn ??
+      rawSnapshot.currentPlayer?.name ??
+      payload.currentPlayerName ??
+      payload.currentTurn ??
+      payload.currentPlayer?.name ??
+      players[0]?.name ??
+      DEFAULT_PLAYER_NAMES[0]
+  );
+
+  const rawDiceValue =
+    rawSnapshot.lastDiceValue ??
+    rawSnapshot.diceValue ??
+    payload.lastDiceValue ??
+    payload.diceValue ??
+    null;
+  const lastDiceValue =
+    rawDiceValue === null || rawDiceValue === undefined || rawDiceValue === ""
+      ? null
+      : Number(rawDiceValue);
+
+  const normalizedDiceValue =
+    Number.isInteger(lastDiceValue) && (lastDiceValue ?? 0) >= 1 && (lastDiceValue ?? 0) <= 6
+      ? lastDiceValue
+      : null;
+
+  const gameId = getGameIdFromSnapshot(rawSnapshot, fallbackGameId || getGameIdFromSnapshot(payload, ""));
+
+  return {
+    ...rawSnapshot,
+    ...payload,
+    gameId,
+    id: gameId,
+    players,
+    currentPlayerName,
+    currentTurn: currentPlayerName,
+    lastDiceValue: normalizedDiceValue,
+    isGameOver: Boolean(
+      rawSnapshot.isGameOver ??
+        rawSnapshot.gameOver ??
+        payload.isGameOver ??
+        payload.gameOver ??
+        (payload.status === "FINISHED" || rawSnapshot.status === "FINISHED")
+    ),
+    winnerId: rawSnapshot.winnerId ?? payload.winnerId ?? null,
+    scores: Array.isArray(rawSnapshot.scores) ? rawSnapshot.scores : [],
+  } as GameSnapshot;
+}
+
+function normalizeColor(value: unknown): Color {
+  const normalized = String(value ?? "").toLowerCase();
+
+  if (normalized.includes("red")) return "red";
+  if (normalized.includes("blue")) return "blue";
+  if (normalized.includes("green")) return "green";
+  if (normalized.includes("yellow")) return "yellow";
+
+  return "red";
+}
+
+function getSavedLevel() {
+  return localStorage.getItem("ludo-level") || "0";
+}
+
+function getSelectedLevelNumber() {
+  const level = Number(getSavedLevel());
+  return [0, 1, 2, 3, 4].includes(level) ? level : 0;
+}
+
+function getPlayerNames() {
+  try {
+    const lobbyNames = localStorage.getItem("lobby-player-names");
+    if (lobbyNames) {
+      const parsed = JSON.parse(lobbyNames);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // fall through to default
+  }
+
+  const storedCount = Number(localStorage.getItem("player-count"));
+  const playerCount = [2, 3, 4].includes(storedCount) ? storedCount : 4;
+  const names = DEFAULT_PLAYER_NAMES.slice(0, playerCount);
+  const currentUser = localStorage.getItem("ludo-user");
+
+  if (currentUser) {
+    names[0] = currentUser;
+  }
+
+  return names;
+}
+
+function isBackendFinishedTile(tileId?: string) {
+  if (!tileId) return false;
+
+  const normalizedTileId = tileId.toUpperCase();
+
+  return (
+    normalizedTileId.includes("FINISH") ||
+    normalizedTileId.includes("FINISHED") ||
+    normalizedTileId.includes("GOAL") ||
+    normalizedTileId.includes("DESTINATION") ||
+    normalizedTileId.endsWith("_END")
+  );
+}
+
+function isBaseCell(color: Color, cellKey: string) {
+  return homeCells[color].includes(cellKey);
+}
+
+function isPieceInBase(piece: PieceOnBoard) {
+  if (piece.tileId) {
+    const upper = piece.tileId.toUpperCase();
+
+    if (
+      upper.includes("_BASE_") ||
+      upper.includes("BASE") ||
+      upper.includes("YARD")
+    ) {
+      return true;
+    }
+  }
+
+  const cell = backendTileToCell(piece.tileId);
+  return isBaseCell(piece.color, cell);
+}
+
+function Star() {
+  return <span className="ludo-star">★</span>;
+}
+
+function DiceFace({ value }: { value?: number | null }) {
+  const diceValue = value && value >= 1 && value <= 6 ? value : null;
+
+  const pipMap: Record<number, number[]> = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8],
+  };
+
+  return (
+    <span className="dice-face" aria-hidden="true">
+      {Array.from({ length: 9 }, (_, index) => (
+        <span
+          key={index}
+          className={`dice-pip ${
+            diceValue && pipMap[diceValue].includes(index) ? "visible" : ""
+          }`}
+        />
+      ))}
+    </span>
+  );
+}
+
+type TokenProps = {
+  color: Color;
+  pieceId?: number;
+  isMovable?: boolean;
+  isShielded?: boolean;
+  onClick?: (pieceId: number, color: Color) => void;
+};
+
+function Token({
+  color,
+  pieceId,
+  isMovable = false,
+  isShielded = false,
+  onClick,
+}: TokenProps) {
+  const clickable = isMovable && pieceId !== undefined && Boolean(onClick);
+
+  return (
+    <div
+      className={`ludo-token ${color} ${isMovable ? "playable" : ""} ${
+        isShielded ? "shielded" : ""
+      }`}
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      aria-label={`${defaultPlayerNamesByColor[color]} piece`}
+      title={`${defaultPlayerNamesByColor[color]} piece`}
+      onClick={() => {
+        if (!clickable || pieceId === undefined || !onClick) return;
+        onClick(pieceId, color);
+      }}
+      onKeyDown={(event) => {
+        if (!clickable || pieceId === undefined || !onClick) return;
+
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick(pieceId, color);
+        }
+      }}
+    />
+  );
+}
+
+function getScore(snapshot: GameSnapshot | null, playerName: string) {
+  const score = snapshot?.scores?.find(
+    (entry) => entry.playerName === playerName
+  );
+
+  return {
+    score: score?.score ?? 0,
+    xp: score?.xp ?? 0,
+  };
+}
+
+function LudoBoard() {
+  const selectedLevelNumber = getSelectedLevelNumber();
+
+  const [backendSnapshot, setBackendSnapshot] = useState<GameSnapshot | null>(
+    null
+  );
+
+  const [backendGameId, setBackendGameId] = useState<string>(() => {
+    return localStorage.getItem("game-id") || "";
+  });
+
+  const [connectionError, setConnectionError] = useState("");
+  const [statusMessage, setStatusMessage] = useState("Loading game...");
+  const [isBusy, setIsBusy] = useState(false);
+
+  const noSafeSpacesActive = false;
+
+  const canRollDiceNow =
+    Boolean(backendSnapshot) &&
+    !backendSnapshot?.isGameOver &&
+    backendSnapshot?.lastDiceValue === null &&
+    !isBusy;
+
+  const displayPlayers = useMemo(() => {
+    const result: Record<
+      Color,
+      {
+        name: string;
+        avatar: string;
+        color: Color;
+        isAI: boolean;
+      }
+    > = {
+      red: {
+        name: defaultPlayerNamesByColor.red,
+        avatar: playerAvatarsByColor.red,
+        color: "red",
+        isAI: false,
+      },
+      blue: {
+        name: defaultPlayerNamesByColor.blue,
+        avatar: playerAvatarsByColor.blue,
+        color: "blue",
+        isAI: false,
+      },
+      green: {
+        name: defaultPlayerNamesByColor.green,
+        avatar: playerAvatarsByColor.green,
+        color: "green",
+        isAI: false,
+      },
+      yellow: {
+        name: defaultPlayerNamesByColor.yellow,
+        avatar: playerAvatarsByColor.yellow,
+        color: "yellow",
+        isAI: false,
+      },
+    };
+
+    if (!backendSnapshot || !Array.isArray(backendSnapshot.players)) {
+      const currentUser = localStorage.getItem("ludo-user") || "";
+      Object.keys(result).forEach((k) => {
+        const c = k as Color;
+        result[c] = {
+          ...result[c],
+          name: defaultPlayerNamesByColor[c],
+          displayName: currentUser === "Guest" && c === "red" ? "Guest" : defaultPlayerNamesByColor[c],
+        } as any;
+      });
+
+      return result;
+    }
+
+    backendSnapshot.players.forEach((player, idx) => {
+      const color = normalizeColor(player.color);
+
+      const backingName = player.name || defaultPlayerNamesByColor[color];
+
+      result[color] = {
+        name: backingName,
+        displayName: getDisplayNameForColor(backingName, color),
+        avatar: playerAvatarsByColor[color],
+        color,
+        isAI: Boolean(player.isAI),
+      } as any;
+    });
+
+    return result;
+  }, [backendSnapshot]);
+
+  const activePlayerColors = useMemo<Set<Color>>(() => {
+    if (!backendSnapshot || !Array.isArray(backendSnapshot.players)) {
+      return new Set();
+    }
+    return new Set(
+      backendSnapshot.players.map((p) => normalizeColor(p.color))
+    );
+  }, [backendSnapshot]);
+
+  const allPieces = useMemo<PieceOnBoard[]>(() => {
+    if (!backendSnapshot || !Array.isArray(backendSnapshot.players)) return [];
+
+    return backendSnapshot.players.flatMap((player) => {
+      const color = normalizeColor(player.color);
+      const figures = Array.isArray(player.figures) ? player.figures : [];
+
+      return figures.map((figure) => ({
+        color,
+        pieceId: figure.id,
+        tileId: figure.currentTileId,
+        playerName: player.name,
+        isFinished:
+          isBackendFinishedTile(figure.currentTileId) ||
+          String(figure.state ?? "").toUpperCase().includes("FINISH"),
+        isShielded: Boolean(figure.isShielded),
+      }));
+    });
+  }, [backendSnapshot]);
+
+  const finishedPiecesByColor = useMemo<Record<Color, number>>(() => {
+    const counts: Record<Color, number> = {
+      red: 0,
+      blue: 0,
+      green: 0,
+      yellow: 0,
+    };
+
+    allPieces.forEach((piece) => {
+      if (piece.isFinished) {
+        counts[piece.color] += 1;
+      }
+    });
+
+    return counts;
+  }, [allPieces]);
+
+  const hasFinishedPieces =
+    finishedPiecesByColor.red > 0 ||
+    finishedPiecesByColor.blue > 0 ||
+    finishedPiecesByColor.green > 0 ||
+    finishedPiecesByColor.yellow > 0;
+
+  const currentPlayer = useMemo(() => {
+    if (!backendSnapshot) return null;
+
+    const players = Array.isArray(backendSnapshot.players)
+      ? backendSnapshot.players
+      : [];
+
+    if (players.length === 0) return null;
+
+    let player = players.find(
+      (entry) => entry.name === backendSnapshot.currentPlayerName
+    );
+
+    if (!player && backendSnapshot.currentPlayerName) {
+      const currentColorHint = normalizeColor(backendSnapshot.currentPlayerName);
+      player = players.find((entry) => normalizeColor(entry.color) === currentColorHint);
+    }
+
+    if (!player) {
+      player = players[0];
+    }
+
+    if (!player) return null;
+
+    return {
+      name: player.name,
+      color: normalizeColor(player.color),
+    };
+  }, [backendSnapshot]);
+
+  const shortStatusMessage = useMemo(() => {
+    if (connectionError) return "Error";
+
+    if (!backendSnapshot) {
+      return statusMessage === "Loading game..." ? "Loading" : statusMessage;
+    }
+
+    if (backendSnapshot.isGameOver) return "Game over";
+
+    if (backendSnapshot.lastDiceValue === null) {
+      return `${backendSnapshot.currentPlayerName}: roll`;
+    }
+
+    return `${backendSnapshot.currentPlayerName}: move`;
+  }, [backendSnapshot, connectionError, statusMessage]);
+
+  const getCellForPiece = (piece: PieceOnBoard) => {
+    if (piece.isFinished) {
+      return "7-7";
+    }
+
+    if (piece.tileId && /^\d{1,2}-\d{1,2}$/.test(piece.tileId)) {
+      return piece.tileId;
+    }
+
+    return backendTileToCell(piece.tileId);
+  };
+
+  const getPiecesForCell = (cellKey: string) => {
+    const piecesOnSameCell = allPieces.filter((piece) => {
+      if (piece.isFinished) return false;
+      return getCellForPiece(piece) === cellKey;
+    });
+
+    if (piecesOnSameCell.length <= 1) {
+      return piecesOnSameCell;
+    }
+
+    const isHomeBaseCell = piecesOnSameCell.some((piece) =>
+      isBaseCell(piece.color, cellKey)
+    );
+
+    if (isHomeBaseCell) {
+      return piecesOnSameCell;
+    }
+
+    const currentPlayerPiece = piecesOnSameCell.find(
+      (piece) => piece.playerName === backendSnapshot?.currentPlayerName
+    );
+
+    if (currentPlayerPiece) {
+      return [currentPlayerPiece];
+    }
+
+    return [piecesOnSameCell[piecesOnSameCell.length - 1]];
+  };
+
+  const isSafePlaceBlocked = (cellKey: string) => {
+    if (!safeSpaces.has(cellKey)) {
+      return false;
+    }
+
+    return allPieces.some((piece) => {
+      if (piece.isFinished) return false;
+      return getCellForPiece(piece) === cellKey;
+    });
+  };
+
+  const isPieceOnSafeCell = (piece: PieceOnBoard) => {
+    if (noSafeSpacesActive) return false;
+    if (piece.isShielded) return true;
+
+    const cell = getCellForPiece(piece);
+    return safeSpaces.has(cell);
+  };
+
+  const canMovePiece = (piece: PieceOnBoard) => {
+    if (!backendSnapshot) return false;
+    if (!currentPlayer) return false;
+    if (backendSnapshot.isGameOver) return false;
+    if (piece.playerName !== backendSnapshot.currentPlayerName) return false;
+    if (backendSnapshot.lastDiceValue === null) return false;
+    if (piece.isFinished) return false;
+
+    if (isPieceInBase(piece) && backendSnapshot.lastDiceValue !== 6) {
+      return false;
+    }
+
+    return true;
+  };
+
+  const initializeGame = async () => {
+    setIsBusy(true);
+    setConnectionError("");
+
+    try {
+      const requestedGameId = new URLSearchParams(window.location.search).get("gameId");
+      const savedGameId = requestedGameId || localStorage.getItem("game-id");
+
+      if (savedGameId) {
+        try {
+          const savedGame = await getGame(savedGameId);
+
+          const normalizedSavedGame = normalizeGameSnapshot(savedGame, savedGameId);
+
+          setBackendSnapshot(normalizedSavedGame);
+          setBackendGameId(normalizedSavedGame.gameId);
+          localStorage.setItem("game-id", normalizedSavedGame.gameId);
+          setStatusMessage("Game loaded.");
+          return;
+        } catch {
+          localStorage.removeItem("game-id");
+        }
+      }
+
+      const createdGame = await createGame(
+        selectedLevelNumber,
+        getPlayerNames(),
+        0
+      );
+
+      const normalizedCreatedGame = normalizeGameSnapshot(createdGame);
+      const createdGameId = normalizedCreatedGame.gameId;
+
+      localStorage.setItem("game-id", createdGameId);
+      setBackendSnapshot(normalizedCreatedGame);
+      setBackendGameId(createdGameId);
+      setStatusMessage("New game created.");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Game initialization failed.";
+
+      setConnectionError(message);
+      setStatusMessage(message);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void initializeGame();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!backendGameId) return;
+    const unsubscribeUpdates = subscribeToGameUpdates((game) => {
+      if (game?.gameId || game?.id) {
+        setBackendSnapshot(normalizeGameSnapshot(game, backendGameId));
+      }
+    });
+
+    joinGameRoom(
+      backendGameId,
+      localStorage.getItem("ludo-user") || "Player"
+    );
+
+    const unsubscribeEvents = subscribeToGameEvents((event) => {
+      if (event?.message) {
+        setStatusMessage(String(event.message));
+      }
+    });
+
+    const unsubscribeErrors = subscribeToGameErrors((error) => {
+      const message =
+        error?.message || error?.error || "Realtime connection error.";
+
+      setConnectionError(String(message));
+    });
+
+    return () => {
+      unsubscribeUpdates();
+      unsubscribeEvents();
+      unsubscribeErrors();
+      leaveGameRoom(backendGameId);
+      removeGameSocketListeners();
+    };
+  }, [backendGameId]);
+
+  // Bot-Liste aus localStorage
+  const botNames = useMemo(() => {
+    try {
+      const saved = localStorage.getItem("lobby-bot-names");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  // Automatischer Bot-Zug
+  useEffect(() => {
+    if (!backendSnapshot) return;
+    if (backendSnapshot.isGameOver) return;
+    if (isBusy) return;
+    
+    const currentPlayerName = backendSnapshot.currentPlayerName;
+    
+    if (botNames.includes(currentPlayerName)) {
+      console.log(`🤖 Bot ${currentPlayerName} is playing...`);
+      
+      const performBotMove = async () => {
+        setIsBusy(true);
+        
+        try {
+          const diceValue = await rollDice(backendGameId, currentPlayerName);
+          
+          if (diceValue === null || diceValue === undefined || typeof diceValue !== 'number' || diceValue === 0) {
+            setIsBusy(false);
+            return;
+          }
+          
+          const player = backendSnapshot.players.find(p => p.name === currentPlayerName);
+          if (!player) {
+            setIsBusy(false);
+            return;
+          }
+          
+          const movableFigure = player.figures.find(f => {
+            return !f.currentTileId.includes("FINISH");
+          });
+          
+          if (movableFigure) {
+            await handleMovePiece(movableFigure.id);
+          } else {
+            await handleSkipMove();
+          }
+        } catch (error) {
+          console.error("Bot move failed:", error);
+        } finally {
+          setIsBusy(false);
+        }
+      };
+      
+      const timer = setTimeout(() => {
+        performBotMove();
+      }, 1000);
+      
+      return () => clearTimeout(timer);
+    }
+  }, [backendSnapshot, isBusy, botNames, backendGameId]);
+
+  const handleRollDice = async () => {
+    if (!backendSnapshot || !backendGameId || isBusy) return;
+
+    if (backendSnapshot.isGameOver) {
+      setStatusMessage("The game is already over.");
+      return;
+    }
+
+    if (backendSnapshot.lastDiceValue !== null) {
+      setStatusMessage(
+        "You already rolled. Move a piece first or press Next Turn if no move is possible."
+      );
+      playGameSound("error");
+      return;
+    }
+
+    setIsBusy(true);
+    setConnectionError("");
+
+    try {
+      const snapshot = await rollDice(
+        backendGameId,
+        backendSnapshot.currentPlayerName
+      );
+
+      const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
+
+      setBackendSnapshot(normalizedSnapshot);
+
+      if (normalizedSnapshot.lastDiceValue === 6) {
+        setStatusMessage(
+          `${normalizedSnapshot.currentPlayerName} rolled 6. Move a piece, then you can roll again.`
+        );
+      } else {
+        setStatusMessage(
+          `${normalizedSnapshot.currentPlayerName} rolled ${
+            normalizedSnapshot.lastDiceValue ?? ""
+          }. Move a piece.`
+        );
+      }
+
+      playGameSound("roll");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Roll dice failed.";
+
+      setConnectionError(message);
+      setStatusMessage(message);
+      playGameSound("error");
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleMovePiece = async (pieceId: number) => {
+    if (!backendSnapshot || !backendGameId || isBusy) return;
+
+    if (backendSnapshot.lastDiceValue === null) {
+      setStatusMessage("Roll the dice first.");
+      return;
+    }
+
+    setIsBusy(true);
+    setConnectionError("");
+
+    try {
+      const oldPlayerName = backendSnapshot.currentPlayerName;
+      const oldDiceValue = backendSnapshot.lastDiceValue ?? 0;
+
+      const result = await movePiece(backendGameId, {
+        currentPlayerTurn: backendSnapshot.currentPlayerName,
+        diceValue: backendSnapshot.lastDiceValue ?? 0,
+        pieceId,
+      });
+
+      if (!result.valid) {
+        setStatusMessage(result.reason || "Invalid move.");
+        playGameSound("error");
+        return;
+      }
+
+      let nextSnapshot: GameSnapshot;
+
+      if (result.snapshot) {
+        nextSnapshot = normalizeGameSnapshot(result.snapshot, backendGameId);
+      } else {
+        nextSnapshot = normalizeGameSnapshot(await getGame(backendGameId), backendGameId);
+      }
+
+      setBackendSnapshot(nextSnapshot);
+
+      if (result.delta?.capturedFigure) {
+        playGameSound("capture");
+        setStatusMessage("Captured a piece!");
+        return;
+      }
+
+      if (result.delta?.movedFigure?.toTileId?.includes("FINISH")) {
+        playGameSound("goal");
+        setStatusMessage("Piece reached the goal!");
+        return;
+      }
+
+      playGameSound("move");
+
+      if (
+        oldDiceValue === 6 &&
+        nextSnapshot.currentPlayerName === oldPlayerName &&
+        nextSnapshot.lastDiceValue === null
+      ) {
+        setStatusMessage(`${oldPlayerName} rolled 6. Roll again.`);
+      } else if (nextSnapshot.lastDiceValue === null) {
+        setStatusMessage(`${nextSnapshot.currentPlayerName}'s turn. Roll dice.`);
+      } else {
+        setStatusMessage("Piece moved.");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Move failed.";
+
+      setConnectionError(message);
+      setStatusMessage(message);
+      playGameSound("error");
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSkipMove = async () => {
+    if (!backendSnapshot || !backendGameId || isBusy) return;
+
+    setIsBusy(true);
+    setConnectionError("");
+
+    try {
+      const snapshot = await skipMove(
+        backendGameId,
+        backendSnapshot.currentPlayerName
+      );
+
+      const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
+
+      setBackendSnapshot(normalizedSnapshot);
+      setStatusMessage(`${normalizedSnapshot.currentPlayerName}'s turn. Roll dice.`);
+      playGameSound("move");
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Cannot skip — a valid move exists. You must move a piece.";
+
+      setConnectionError(message);
+      setStatusMessage(message);
+      playGameSound("error");
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleNewGame = async () => {
+    localStorage.removeItem("game-id");
+    setBackendGameId("");
+    setBackendSnapshot(null);
+    await initializeGame();
+  };
+
+  const cells = Array.from({ length: 225 }, (_, index) => {
+    const row = Math.floor(index / 15);
+    const col = index % 15;
+    const key = `${row}-${col}`;
+
+    let className = "cell";
+
+    const topLeftBaseArea = row < 6 && col < 6;
+    const topRightBaseArea = row < 6 && col > 8;
+    const bottomLeftBaseArea = row > 8 && col < 6;
+    const bottomRightBaseArea = row > 8 && col > 8;
+
+    const topLeftHome = row >= 1 && row <= 4 && col >= 1 && col <= 4;
+    const topRightHome = row >= 1 && row <= 4 && col >= 10 && col <= 13;
+    const bottomLeftHome = row >= 10 && row <= 13 && col >= 1 && col <= 4;
+    const bottomRightHome = row >= 10 && row <= 13 && col >= 10 && col <= 13;
+
+    const center = row >= 6 && row <= 8 && col >= 6 && col <= 8;
+
+    if (topLeftHome) {
+      className += " base red-base";
+      if (!activePlayerColors.has("red")) className += " inactive-base";
+    } else if (topRightHome) {
+      className += " base blue-base";
+      if (!activePlayerColors.has("blue")) className += " inactive-base";
+    } else if (bottomLeftHome) {
+      className += " base green-base";
+      if (!activePlayerColors.has("green")) className += " inactive-base";
+    } else if (bottomRightHome) {
+      className += " base yellow-base";
+      if (!activePlayerColors.has("yellow")) className += " inactive-base";
+    } else if (
+      topLeftBaseArea ||
+      topRightBaseArea ||
+      bottomLeftBaseArea ||
+      bottomRightBaseArea
+    ) {
+      className += " base-margin";
+    } else if (center) {
+      className += " center";
+    } else if (mainRoute.includes(key)) {
+      className += " path";
+    } else {
+      className += " blank";
+    }
+
+    if (homePathCells.red.includes(key)) {
+      className += " red-home";
+    }
+
+    if (homePathCells.blue.includes(key)) {
+      className += " blue-home";
+    }
+
+    if (homePathCells.green.includes(key)) {
+      className += " green-home";
+    }
+
+    if (homePathCells.yellow.includes(key)) {
+      className += " yellow-home";
+    }
+
+    if (row === 7 && col === 7) {
+      className += " finish-cell";
+    }
+
+    const arrow = arrows[key];
+
+    if (arrow) {
+      className += ` start-safe start-safe-${arrow.color}`;
+
+      if (isSafePlaceBlocked(key)) {
+        className += " safe-blocked";
+      }
+    }
+
+    if (yellowSafeSpaces.has(key)) {
+      className += " yellow-safe";
+
+      if (isSafePlaceBlocked(key)) {
+        className += " safe-blocked";
+      }
+    }
+
+    const piecesOnCell = getPiecesForCell(key);
+
+    return (
+      <div key={key} className={className}>
+        {yellowSafeSpaces.has(key) && !noSafeSpacesActive && <Star />}
+
+        {arrow && (
+          <span className={`ludo-arrow arrow-${arrow.color}`}>
+            {arrow.symbol}
+          </span>
+        )}
+
+        {row === 7 && col === 7 && (
+          <div className="finish-square">
+            <div className="finish-part finish-red" />
+            <div className="finish-part finish-blue" />
+            <div className="finish-part finish-green" />
+            <div className="finish-part finish-yellow" />
+
+            {finishedPiecesByColor.red > 0 && (
+              <span className="finish-count finish-count-red">
+                {finishedPiecesByColor.red}
+              </span>
+            )}
+
+            {finishedPiecesByColor.blue > 0 && (
+              <span className="finish-count finish-count-blue">
+                {finishedPiecesByColor.blue}
+              </span>
+            )}
+
+            {finishedPiecesByColor.green > 0 && (
+              <span className="finish-count finish-count-green">
+                {finishedPiecesByColor.green}
+              </span>
+            )}
+
+            {finishedPiecesByColor.yellow > 0 && (
+              <span className="finish-count finish-count-yellow">
+                {finishedPiecesByColor.yellow}
+              </span>
+            )}
+
+            {!hasFinishedPieces && <span className="crown">♕</span>}
+          </div>
+        )}
+
+        {piecesOnCell.length > 0 && (
+          <div className="token-stack">
+            {piecesOnCell.map((piece) => (
+              <Token
+                key={`${piece.color}-${piece.pieceId}`}
+                color={piece.color}
+                pieceId={piece.pieceId}
+                isMovable={canMovePiece(piece)}
+                isShielded={isPieceOnSafeCell(piece)}
+                onClick={() => handleMovePiece(piece.pieceId)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  });
+
+  const renderPlayerCard = (color: Color) => {
+    const playerMeta = displayPlayers[color] as any;
+    const playerName = playerMeta.name;
+    const displayName = playerMeta.displayName ?? playerName;
+    const isActive = activePlayerColors.has(color);
+    const score = getScore(backendSnapshot, playerName);
+    const isCurrent = backendSnapshot?.currentPlayerName === playerName;
+    const isWinner = backendSnapshot?.winnerId === playerName;
+
+    return (
+      <div
+        className={`player-card ${color} ${
+          isCurrent ? "active-player-card" : ""
+        } ${isWinner ? "winner-player-card" : ""} ${
+          !isActive ? "inactive-player-card" : ""
+        }`}
+      >
+        <div className="player-avatar-wrap">
+          <img src={playerMeta.avatar} alt={playerName} />
+        </div>
+
+        {isActive ? (
+          <div className="player-card-info">
+            <div className="player-card-topline">
+              <strong>{displayName}</strong>
+              {isCurrent && <span>TURN</span>}
+              {isWinner && <span>WINNER</span>}
+            </div>
+
+            <div className="player-card-stats">
+              <small>Score: {score.score}</small>
+              <small>XP: {score.xp}</small>
+            </div>
+          </div>
+        ) : (
+          <div className="player-card-info" style={{ opacity: 0.5 }}>
+            <div className="player-card-topline">
+              <em style={{ color: "#999" }}>Inactive</em>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <main className="game-board-page">
+      <section className="ludo-table-layout">
+        <aside className="player-side player-side-left">
+          {renderPlayerCard("red")}
+          {renderPlayerCard("green")}
+        </aside>
+
+        <section className="center-zone">
+          <section className="board-zone">
+            <div
+              className={`current-player-dot current-player-dot-${
+                currentPlayer?.color ?? "red"
+              }`}
+              title={`${currentPlayer?.name ?? "Player"} is playing`}
+              aria-label={`${currentPlayer?.name ?? "Player"} is playing`}
+            />
+
+            <div className="premium-board-frame">
+              <div className="premium-ludo-board">{cells}</div>
+            </div>
+          </section>
+
+          <section className="dice-bottom-panel">
+            <div className="compact-message">
+              <strong>{shortStatusMessage}</strong>
+            </div>
+
+            <button
+              className={`dice-display compact-dice clickable-dice dice-${
+                currentPlayer?.color ?? "red"
+              }`}
+              type="button"
+              disabled={!canRollDiceNow}
+              onClick={handleRollDice}
+              title={`Roll dice for ${currentPlayer?.name ?? "Player"}`}
+              aria-label={`Roll dice for ${currentPlayer?.name ?? "Player"}`}
+            >
+              <DiceFace value={backendSnapshot?.lastDiceValue} />
+            </button>
+
+            <button
+              className={`dice-button compact-button player-next-turn player-action-${
+                currentPlayer?.color ?? "red"
+              }`}
+              type="button"
+              disabled={isBusy || !backendSnapshot}
+              onClick={handleSkipMove}
+            >
+              Next
+            </button>
+
+            <button
+              className="dice-button compact-button new-game-button"
+              type="button"
+              disabled={isBusy}
+              onClick={handleNewGame}
+            >
+              New
+            </button>
+
+            <div className="compact-level">
+              <strong>L{selectedLevelNumber}</strong>
+            </div>
+          </section>
+        </section>
+
+        <aside className="player-side player-side-right">
+          {renderPlayerCard("blue")}
+          {renderPlayerCard("yellow")}
+        </aside>
+      </section>
+
+      {backendSnapshot?.isGameOver && (
+        <div className="game-end-overlay">
+          <div className={`game-end-card ${currentPlayer?.color ?? "red"}`}>
+            <div className="game-end-badge">Winner</div>
+            <h2>{backendSnapshot.winnerId}</h2>
+            <p>The game is over. All pieces reached the goal.</p>
+
+            <div className="game-end-actions">
+              <button
+                className="game-end-primary-button"
+                type="button"
+                onClick={handleNewGame}
+              >
+                Start New Game
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+export default LudoBoard;

@@ -1,0 +1,20 @@
+services:
+  db-main:
+    ports: !reset []
+  db-game:
+    ports: !reset []
+  backend:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      JWT_SECRET: ${SMOKE_JWT_SECRET:-smoke-test-secret-with-sufficient-length}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://192.168.64.139:8080}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-http://192.168.64.139:8080/realms/isep-01}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://192.168.64.139:8080/realms/isep-01/protocol/openid-connect/certs}
+  frontend:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      VITE_KEYCLOAK_URL: http://192.168.64.139:8080
+      VITE_KEYCLOAK_REALM: isep-01
+      VITE_KEYCLOAK_CLIENT_ID: frontend
