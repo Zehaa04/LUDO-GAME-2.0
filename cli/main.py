@@ -54,6 +54,7 @@ class LudoCLI:
         self._poll_thread: Optional[threading.Thread] = None
         self._last_turn_notification_time = 0
         self._pieces_on_board_cache: dict[str, set] = {}
+        self._previous_players: list = []
 
     def load_token(self) -> bool:
         if TOKEN_PATH.exists():
@@ -244,10 +245,14 @@ Login Commands:
   logout                  Clear saved token
 
 Lobby Commands:
-  lobby create            Create a new lobby
-  lobby join <code>       Join lobby with code (e.g., A7K9B)
-  lobby info              Show current lobby info
-  start                   Start the game (host only)
+  lobby create [--level N]  Create a new lobby (level 0-4, default 0)
+  lobby join <code>         Join lobby with code (e.g., A7K9B)
+  lobby info                Show current lobby info
+  start                     Start the game (host only)
+
+Bot Commands:
+  bot add                 Add AI bot to current lobby
+  player remove <name>    Remove player/bot from lobby (host only)
 
 Game Commands:
   roll                    Roll the dice
@@ -266,6 +271,16 @@ Position Numbers (in status output):
   HOME        = Finished! (piece reached the end)
   
 Safe tiles: 0, 8, 13, 21, 26, 34, 39, 47 (immune to capture)
+
+Game Levels (0-4):
+  Level 0 *: Basic rules only - RECOMMENDED FOR ACCESSIBILITY
+  Level 1:    + Random events (earthquake, fire, shield, lightning)
+  Level 2:    + No safe spaces (all tiles can capture)
+  Level 3:    + Friendly fire (can capture own pieces)
+  Level 4:    + Restricted movement (use different piece each turn)
+
+Note: Higher levels increase complexity and cognitive load.
+      Level 0 provides the most accessible experience.
 
 Other:
   help                    Show this help
@@ -351,7 +366,7 @@ Other:
         command = args[0].lower()
 
         if command == "create":
-            self._lobby_create()
+            self._lobby_create(args[1:])
         elif command == "join" and len(args) >= 2:
             self._lobby_join(args[1])
         elif command == "info":
@@ -359,9 +374,28 @@ Other:
         else:
             print("Usage: lobby <create|join <code>|info>")
 
-    def _lobby_create(self):
+    def _lobby_create(self, args: list[str] = None):
+        """Create lobby with optional --level flag"""
+        level = 0
+        
+        if args:
+            i = 0
+            while i < len(args):
+                if args[i] == "--level" and i + 1 < len(args):
+                    try:
+                        level = int(args[i + 1])
+                        if level < 0 or level > 4:
+                            print("[ERROR] Level must be between 0 and 4")
+                            return
+                    except ValueError:
+                        print("[ERROR] Level must be a number (0-4)")
+                        return
+                    i += 2
+                else:
+                    i += 1
+        
         try:
-            result = self.api.create_lobby(self.state.player_name or "Player")
+            result = self.api.create_lobby(self.state.player_name or "Player", level)
             self.state.lobby_code = result.get("code")
             self.state.lobby_id = result.get("id")
             self.state.admin_id = result.get("hostId")
@@ -444,7 +478,16 @@ Other:
             players = result.get("players", [])
             print(f"Lobby: {self.state.lobby_code}")
             print(f"  Host: {result.get('hostName', 'Unknown')}")
-            print(f"  Level: {result.get('level', 0)}")
+            level = result.get('level', 0)
+            level_names = {
+                0: "Basic",
+                1: "Random Events",
+                2: "No Safe Spaces",
+                3: "Friendly Fire",
+                4: "Restricted Movement"
+            }
+            level_name = level_names.get(level, "Unknown")
+            print(f"  Level: {level} ({level_name})")
             print(f"  Status: {result.get('status', 'WAITING')}")
             gameId = result.get("gameId")
             if gameId:
@@ -453,8 +496,16 @@ Other:
                 self.save_session()
             print(f"  Players ({len(players)}/4):")
             for p in players:
-                marker = "(You)" if p.get('name') == self.state.player_name else ""
-                print(f"    - {p.get('name', 'Unknown')} {marker}")
+                name = p.get('name', 'Unknown')
+                marker = "(You)" if name == self.state.player_name else ""
+                host_marker = "[HOST]" if p.get("isHost") else ""
+                
+                if name.startswith("AI_"):
+                    print(f"    - {name} (Bot) {marker} {host_marker}".strip())
+                else:
+                    print(f"    - {name} {marker} {host_marker}".strip())
+            
+            self._previous_players = players
         except APIError as e:
             print(f"[ERROR] Failed to get lobby info: {e}")
 
@@ -504,6 +555,112 @@ Other:
                 print(f"  Run 'lobby info' to see who's joined")
             else:
                 print(f"[ERROR] Failed to start game: {e}")
+
+    def cmd_bot(self, args: list[str]):
+        """Handle bot subcommands: add, player remove"""
+        if not self.state.logged_in:
+            print("Not logged in. Use 'guest <name>' or 'login' first.")
+            return
+        
+        if not self.state.lobby_id:
+            print("Not in a lobby. Use 'lobby create' or 'lobby join' first.")
+            return
+        
+        if len(args) == 0:
+            print("Usage: bot <add|player remove <name>>")
+            print("  bot add              - Add AI bot to lobby")
+            print("  player remove <name> - Remove player/bot (host only)")
+            return
+        
+        subcommand = args[0].lower()
+        
+        if subcommand == "add":
+            self._bot_add()
+        elif subcommand == "player" and len(args) >= 3 and args[1].lower() == "remove":
+            player_name = " ".join(args[2:])
+            self._player_remove(player_name)
+        else:
+            print("Usage: bot <add|player remove <name>>")
+
+    def _bot_add(self):
+        """Add bot to current lobby"""
+        if not self.state.admin_id:
+            print("[ERROR] Host ID not found. Try refreshing lobby info with 'lobby info'")
+            return
+        
+        try:
+            result = self.api.add_bot(self.state.lobby_id, self.state.admin_id)
+            players = result.get("players", [])
+            bot_player = None
+            
+            for p in players:
+                name = p.get("name", "")
+                if name.startswith("AI_"):
+                    was_already_there = False
+                    for prev in self._previous_players:
+                        if prev.get("name") == name:
+                            was_already_there = True
+                            break
+                    
+                    if not was_already_there:
+                        bot_player = p
+                        break
+            
+            if bot_player:
+                print(f"[OK] Bot added successfully!")
+                print(f"  {bot_player['name']} (Bot) joined the lobby")
+            else:
+                print(f"[OK] Bot added successfully!")
+            
+            self._previous_players = players
+            
+        except APIError as e:
+            error_msg = str(e)
+            if "full" in error_msg.lower():
+                print(f"[ERROR] Lobby is full (4 players max)")
+            elif "host" in error_msg.lower():
+                print(f"[ERROR] Only host can add bots")
+            else:
+                print(f"[ERROR] Failed to add bot: {error_msg}")
+
+    def _player_remove(self, player_name: str):
+        """Remove player/bot from lobby (confirmation required)"""
+        if not self.state.is_host:
+            print("[ERROR] Only host can remove players")
+            return
+        
+        if not self.state.admin_id:
+            print("[ERROR] Host ID not found. Try refreshing lobby info.")
+            return
+        
+        confirm = input(f"Remove {player_name} from lobby? (y/n): ")
+        if confirm.lower() != 'y':
+            print("[INFO] Removal cancelled")
+            return
+        
+        try:
+            result = self.api.remove_player(
+                self.state.lobby_id,
+                player_name,
+                self.state.admin_id
+            )
+            
+            players = result.get("players", [])
+            print(f"[OK] {player_name} removed from lobby")
+            print(f"  Players remaining: {len(players)}/4")
+            
+            self._previous_players = players
+            
+        except APIError as e:
+            error_msg = str(e)
+            if "not found" in error_msg.lower():
+                print(f"[ERROR] Player '{player_name}' not found in lobby")
+            elif "host" in error_msg.lower():
+                print(f"[ERROR] Only host can remove players")
+            elif "started" in error_msg.lower() or "waiting" in error_msg.lower():
+                print(f"[ERROR] Can only remove players while lobby is waiting")
+            else:
+                print(f"[ERROR] Failed to remove player: {error_msg}")
 
     def cmd_roll(self, args: list[str]):
         if self.state.lobby_code and not self.state.is_host and not self.state.game_id:
@@ -617,8 +774,8 @@ Other:
             return
 
         try:
-            result = self.api.skip_turn(self.state.game_id, self.state.player_name or "Player")
             print("[OK] Turn skipped")
+            result = self.api.skip_turn(self.state.game_id, self.state.player_name or "Player")
             self.state.dice_value = None
             self.state.has_rolled = False
 
@@ -647,7 +804,16 @@ Other:
             print(f"[ERROR] Failed to get status: {e}")
 
     def _print_state(self, game: dict):
-        print(f"Game: {game.get('id', 'N/A')} | Status: {game.get('status', 'UNKNOWN')} | Turn: {game.get('currentTurn', 'N/A')}")
+        level = game.get('level', 0)
+        level_names = {
+            0: "Basic",
+            1: "Random Events",
+            2: "No Safe Spaces",
+            3: "Friendly Fire",
+            4: "Restricted Movement"
+        }
+        level_name = level_names.get(level, "Unknown")
+        print(f"Game: {game.get('id', 'N/A')} | Status: {game.get('status', 'UNKNOWN')} | Turn: {game.get('currentTurn', 'N/A')} | Level: {level} ({level_name})")
 
         players = game.get("players", [])
         pawn_positions = game.get("pawnPositions", {})
@@ -882,6 +1048,28 @@ Other:
                 else:
                     print(f"\n[{current_turn}'s turn]")
 
+    def _on_game_action(self, event: Dict[str, Any]):
+        """Handle real-time action events from backend"""
+        event_type = event.get("event")
+        data = event.get("data", {})
+        
+        if event_type == "game:event":
+            action_type = data.get("type")
+            player = data.get("playerId")
+
+            if player == self.state.player_name:
+                return
+            
+            if action_type == "DICE_ROLLED":
+                dice_value = data.get("diceValue")
+                print(f"{player} rolled {dice_value}")
+            elif action_type == "PIECE_MOVED":
+                piece_id = data.get("pieceId")
+                to_tile = data.get("to")
+                print(f"{player} moved piece {piece_id} to tile {to_tile}")
+            elif action_type == "TURN_SKIPPED":
+                print(f"{player} skipped turn")
+
     def _connect_websocket(self):
         if not self.state.game_id:
             return
@@ -958,6 +1146,8 @@ Other:
                     self.cmd_logout(args)
                 elif command == "lobby":
                     self.cmd_lobby(args)
+                elif command == "bot":
+                    self.cmd_bot(args)
                 elif command == "start":
                     self.cmd_start(args)
                 elif command == "roll":

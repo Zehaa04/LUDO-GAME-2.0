@@ -80,7 +80,7 @@ const readinessService = new ReadinessService([
 ]);
 
 // ── Application services ─────────────────────────────────────────────────────
-const botService = new BotService(diceService);
+const botService = new BotService(diceService, realtimePublisher);
 
 const gameService = new GameService(
   gameRepository,

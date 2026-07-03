@@ -41,11 +41,12 @@ export type GameViewState = GameState & {
 };
 
 export interface MoveHistoryEntry {
-  timestamp: Date;
+  eventType: GameEventType;
   playerId: string;
-  pieceId: number;
-  from: string;
-  to: string;
+  diceValue?: number;
+  pieceId?: number;
+  from?: string;
+  to?: string;
 }
 
 export class GameService {
@@ -175,6 +176,8 @@ export class GameService {
       }),
     );
 
+    this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", { playerId: playerName, diceValue });
+
     return { diceValue, gameState: this._toGameState(gameId, snapshot, game.level) };
   }
 
@@ -198,6 +201,12 @@ export class GameService {
           to: result.delta?.movedFigure.toTileId ?? "",
         }),
       );
+      this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
+        playerId: request.playerName,
+        pieceId: request.pieceId,
+        from: result.delta?.movedFigure.fromTileId,
+        to: result.delta?.movedFigure.toTileId,
+      });
       this.startBotTurns(gameId);
     }
 
@@ -212,6 +221,12 @@ export class GameService {
   async skipTurn(gameId: string, playerName: string): Promise<GameState> {
     const game = this._requireGame(gameId);
     const snapshot = game.skipMove(playerName);
+    await this.eventRepository.saveEvent(
+      createGameEvent(gameId, GameEventType.TURN_SKIPPED, {
+        playerId: playerName,
+      }),
+    );
+    this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", { playerId: playerName });
     await this.coreGameRepo.saveStateAfterMove(snapshot);
     this.startBotTurns(gameId);
 
@@ -221,15 +236,20 @@ export class GameService {
   async getMoveHistory(gameId: string): Promise<MoveHistoryEntry[]> {
     const events = await this.eventRepository.getEventsByGameId(gameId);
     return events
-      .filter((event) => event.type === GameEventType.PIECE_MOVED)
+      .filter((event) => 
+        event.type === GameEventType.PIECE_MOVED || 
+        event.type === GameEventType.DICE_ROLLED ||
+        event.type === GameEventType.TURN_SKIPPED
+      )
       .map((event) => {
         const payload = event.payload as any;
         return {
-          timestamp: event.timestamp,
+          eventType: event.type,
           playerId: payload.playerId as string,
-          pieceId: payload.pieceId as number,
-          from: payload.from as string,
-          to: payload.to as string,
+          diceValue: event.type === GameEventType.DICE_ROLLED ? (payload.diceValue as number) : undefined,
+          pieceId: event.type === GameEventType.PIECE_MOVED ? (payload.pieceId as number) : undefined,
+          from: event.type === GameEventType.PIECE_MOVED ? (payload.from as string) : undefined,
+          to: event.type === GameEventType.PIECE_MOVED ? (payload.to as string) : undefined,
         };
       });
   }

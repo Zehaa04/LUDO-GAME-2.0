@@ -3,6 +3,7 @@ import { Game } from "@core/models/Game";
 import { GameSnapshot } from "@core/models/GameEngine";
 import { PlayerColor } from "@core/models/types";
 import { IDiceService } from "@core/ports/IDiceService";
+import { IGameRealtimePublisher } from "../../ports/IGameRealtimePublisher";
 
 interface BotInstance {
   playerName: string;
@@ -24,7 +25,10 @@ export class BotService {
   private readonly games = new Map<string, Game>();
   private readonly runningGames = new Set<string>();
 
-  constructor(private readonly diceService: IDiceService) {}
+  constructor(
+    private readonly diceService: IDiceService,
+    private readonly realtimePublisher?: IGameRealtimePublisher,
+  ) {}
 
   addBot(gameId: string, game: Game): void {
     this.games.set(gameId, game);
@@ -89,6 +93,9 @@ export class BotService {
         }
 
         const diceValue = beforeRoll.lastDiceValue ?? await game.rollDice(bot.playerName);
+        
+        this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", { playerId: bot.playerName, diceValue });
+        
         const afterRoll = game.getSnapshot();
 
         if (
@@ -111,6 +118,7 @@ export class BotService {
 
         if (!decision) {
           game.skipMove(bot.playerName);
+          this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", { playerId: bot.playerName });
         }
 
         const afterMove = game.getSnapshot();
@@ -132,6 +140,15 @@ export class BotService {
           toTileId: figureAfterMove?.currentTileId,
           snapshot: afterMove,
         });
+
+        if (decision) {
+          this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
+            playerId: bot.playerName,
+            pieceId: decision.figureId,
+            from: figureBeforeMove?.currentTileId,
+            to: figureAfterMove?.currentTileId,
+          });
+        }
       }
     } finally {
       this.runningGames.delete(gameId);
