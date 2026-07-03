@@ -1,4 +1,9 @@
-import { PrismaClient as MainPrismaClient, GameStatus } from "@prisma/client-main";
+import {
+  PrismaClient as MainPrismaClient,
+  GameFormat as PrismaGameFormat,
+  GameStatus,
+  Mode as PrismaMode,
+} from "@prisma/client-main";
 import { PrismaClient as GamePrismaClient } from "@prisma/client-game";
 import { IGameRepository } from "@core/ports/IGameRepository";
 import { GameSnapshot } from "@core/models/GameEngine";
@@ -163,15 +168,15 @@ export class CoreGameRepositoryAdapter implements IGameRepository {
     return row ? (row.gameState as unknown as GameSnapshot) : null;
   }
 
-  private toPrismaGameFormat(gameFormat: string) {
-    const formats: Record<string, string> = {
-      Individual: "Individual",
-      "1v1": "OneVOne",
-      "1vteam": "OneVTeam",
-      teamvteam: "TeamVTeam",
-      "1vAI": "OneVAI",
-      "1vAI_team": "OneVAITeam",
-      "teamvAI_team": "TeamVAITeam",
+  private toPrismaGameFormat(gameFormat: string): PrismaGameFormat {
+    const formats: Record<string, PrismaGameFormat> = {
+      Individual: PrismaGameFormat.Individual,
+      "1v1": PrismaGameFormat.OneVOne,
+      "1vteam": PrismaGameFormat.OneVTeam,
+      teamvteam: PrismaGameFormat.TeamVTeam,
+      "1vAI": PrismaGameFormat.OneVAI,
+      "1vAI_team": PrismaGameFormat.OneVAITeam,
+      "teamvAI_team": PrismaGameFormat.TeamVAITeam,
     };
     const value = formats[gameFormat];
     if (!value) {
@@ -180,10 +185,9 @@ export class CoreGameRepositoryAdapter implements IGameRepository {
     return value;
   }
 
-  private toPrismaMode(mode: string) {
-    if (mode === "Online" || mode === "Offline") {
-      return mode;
-    }
+  private toPrismaMode(mode: string): PrismaMode {
+    if (mode === "Online") return PrismaMode.Online;
+    if (mode === "Offline") return PrismaMode.Offline;
     throw new Error(`Unsupported game mode: ${mode}`);
   }
 

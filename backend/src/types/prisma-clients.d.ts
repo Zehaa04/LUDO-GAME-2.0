@@ -12,6 +12,23 @@ declare module "@prisma/client-main" {
     readonly Completed: "Completed";
     readonly Cancelled: "Cancelled";
   };
+
+  export const GameFormat: {
+    readonly Individual: "Individual";
+    readonly OneVOne: "OneVOne";
+    readonly OneVTeam: "OneVTeam";
+    readonly TeamVTeam: "TeamVTeam";
+    readonly OneVAI: "OneVAI";
+    readonly OneVAITeam: "OneVAITeam";
+    readonly TeamVAITeam: "TeamVAITeam";
+  };
+  export type GameFormat = (typeof GameFormat)[keyof typeof GameFormat];
+
+  export const Mode: {
+    readonly Offline: "Offline";
+    readonly Online: "Online";
+  };
+  export type Mode = (typeof Mode)[keyof typeof Mode];
 }
 
 declare module "@prisma/client-game" {
