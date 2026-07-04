@@ -65,47 +65,58 @@ export class SimpleBot {
 
 
   async makeSmartMove(playerName: string, diceValue: number): Promise<{ figureId: number; diceValue: number } | null> {
-    let figureId: number | null = null;
+    console.debug(`[SimpleBot] makeSmartMove player=${playerName} dice=${diceValue} color=${this.botColor}`);
 
-    // Priority 1: Capture enemy
-    figureId = this.findCaptureOpportunity(diceValue);
-    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
-      return { figureId, diceValue };
+    const captureCandidates = this.findCaptureOpportunities(diceValue);
+    const captureFigureId = await this.tryFigureCandidates(playerName, diceValue, captureCandidates);
+    if (captureFigureId !== null) {
+      console.debug(`[SimpleBot] selected capture move piece=${captureFigureId}`);
+      return { figureId: captureFigureId, diceValue };
     }
 
-    // Priority 2: Escape vulnerable figure
-    figureId = this.findVulnerableEscape(diceValue);
-    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
-      return { figureId, diceValue };
+    const escapeCandidates = this.findVulnerableEscapes(diceValue);
+    const escapeFigureId = await this.tryFigureCandidates(playerName, diceValue, escapeCandidates);
+    if (escapeFigureId !== null) {
+      console.debug(`[SimpleBot] selected vulnerable escape move piece=${escapeFigureId}`);
+      return { figureId: escapeFigureId, diceValue };
     }
 
-    // Priority 3: Land on safe space
-    figureId = this.findSafeSpaceMove(diceValue);
-    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
-      return { figureId, diceValue };
+    const safeSpaceCandidates = this.findSafeSpaceMoves(diceValue);
+    const safeSpaceFigureId = await this.tryFigureCandidates(playerName, diceValue, safeSpaceCandidates);
+    if (safeSpaceFigureId !== null) {
+      console.debug(`[SimpleBot] selected safe-space move piece=${safeSpaceFigureId}`);
+      return { figureId: safeSpaceFigureId, diceValue };
     }
 
-    // Priority 4: Exit BASE (only when dice=6)
     if (diceValue === 6) {
-      figureId = this.exitFromBase();
-      if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
-        return { figureId, diceValue };
+      const baseExitCandidates = this.exitFromBase();
+      const baseExitFigureId = await this.tryFigureCandidates(playerName, diceValue, baseExitCandidates);
+      if (baseExitFigureId !== null) {
+        console.debug(`[SimpleBot] selected base exit move piece=${baseExitFigureId}`);
+        return { figureId: baseExitFigureId, diceValue };
       }
     }
 
-    // Priority 5: Create blockage
-    figureId = this.createBlockage(diceValue);
-    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
-      return { figureId, diceValue };
+    const blockageCandidates = this.createBlockage(diceValue);
+    const blockageFigureId = await this.tryFigureCandidates(playerName, diceValue, blockageCandidates);
+    if (blockageFigureId !== null) {
+      console.debug(`[SimpleBot] selected blockage move piece=${blockageFigureId}`);
+      return { figureId: blockageFigureId, diceValue };
     }
 
-    // Priority 6: Random fallback
-    figureId = this.chooseRandomFigure(diceValue);
-    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
-      return { figureId, diceValue };
+    const fallbackFigureId = await this.chooseRandomFigure(playerName, diceValue);
+    if (fallbackFigureId !== null) {
+      console.debug(`[SimpleBot] selected fallback move piece=${fallbackFigureId}`);
+      return { figureId: fallbackFigureId, diceValue };
     }
 
-    // No valid move available - turn is skipped
+    const exhaustiveFigureId = await this.tryAllMovableFigures(playerName, diceValue);
+    if (exhaustiveFigureId !== null) {
+      console.debug(`[SimpleBot] selected exhaustive fallback move piece=${exhaustiveFigureId}`);
+      return { figureId: exhaustiveFigureId, diceValue };
+    }
+
+    console.debug(`[SimpleBot] no valid move found for player=${playerName} dice=${diceValue}`);
     return null;
   }
 
@@ -115,17 +126,18 @@ export class SimpleBot {
     figureId: number,
   ): Promise<boolean> {
     const result = await this.makeMove(playerName, diceValue, figureId);
+    console.debug(`[SimpleBot] tryMove player=${playerName} piece=${figureId} dice=${diceValue} valid=${result.valid} reason=${result.reason}`);
     return result.valid;
   }
 
   // ==================== STRATEGY METHODS ====================
 
-  private findCaptureOpportunity(diceValue: number): number | null {
+  private findCaptureOpportunities(diceValue: number): number[] {
+    const candidates: number[] = [];
     const myFigures = this.getMyFigures();
-    
+
     for (const figure of myFigures) {
-      // Skip figures in BASE - they need separate exit logic
-      if (figure.currentTileId.includes('BASE')) {
+      if (figure.currentTileId.includes('BASE') || figure.currentTileId.includes('FINISH')) {
         continue;
       }
 
@@ -135,95 +147,29 @@ export class SimpleBot {
       const tile = this.boardReader.getTile(destination);
       if (!tile) continue;
 
-      // Cannot capture on safe spaces
       if (this.isTileSafe(destination)) {
         continue;
       }
 
       const enemies = tile.currentFigures.filter(f => f.color !== this.botColor);
       if (enemies.length > 0) {
-        return figure.id;
+        candidates.push(figure.id);
       }
     }
-    
-    return null;
+
+    return candidates;
   }
 
-  private findVulnerableEscape(diceValue: number): number | null {
+  private findVulnerableEscapes(diceValue: number): number[] {
+    const candidates: number[] = [];
     const myFigures = this.getMyFigures();
-    
+
     for (const figure of myFigures) {
-      // Skip figures in BASE - they're already safe
-      if (figure.currentTileId.includes('BASE')) {
+      if (figure.currentTileId.includes('BASE') || figure.currentTileId.includes('FINISH')) {
         continue;
       }
 
-      if (this.isFigureVulnerable(figure)) {
-        const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
-        if (!destination) continue;
-
-        // Check if move lands on safe space
-        const tile = this.boardReader.getTile(destination);
-        if (!tile) continue;
-
-        if (this.isTileSafe(destination)) {
-          return figure.id;
-        }
-
-        // Check if move puts distance from enemies
-        const enemiesBehind = this.getEnemiesBehind(figure);
-        if (enemiesBehind.length > 0) {
-          const newDistance = this.calculateTrackDistance(enemiesBehind[0].currentTileId, destination);
-          const oldDistance = this.calculateTrackDistance(enemiesBehind[0].currentTileId, figure.currentTileId);
-          
-          if (newDistance > oldDistance) {
-            return figure.id;
-          }
-        }
-      }
-    }
-    
-    return null;
-  }
-
-  private findSafeSpaceMove(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
-    
-    for (const figure of myFigures) {
-      // Skip figures in BASE - they're already safe
-      if (figure.currentTileId.includes('BASE')) {
-        continue;
-      }
-
-      const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
-      if (!destination) continue;
-
-      if (this.isTileSafe(destination)) {
-        return figure.id;
-      }
-    }
-    
-    return null;
-  }
-
-  private exitFromBase(): number | null {
-    const myFigures = this.getMyFigures();
-    
-    for (const figure of myFigures) {
-      if (figure.currentTileId.includes('BASE')) {
-        return figure.id;
-      }
-    }
-    
-    return null;
-  }
-
-  private createBlockage(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
-    
-    for (const figure of myFigures) {
-      // Skip figures in BASE
-      if (figure.currentTileId.includes('BASE')) {
+      if (!this.isFigureVulnerable(figure)) {
         continue;
       }
 
@@ -233,42 +179,138 @@ export class SimpleBot {
       const tile = this.boardReader.getTile(destination);
       if (!tile) continue;
 
-      // Check if we can form blockage (2+ own figures on same tile)
-      const ownFiguresOnTile = tile.currentFigures.filter(f => f.color === this.botColor);
-      if (ownFiguresOnTile.length === 1) {
-        
-        const enemiesBehind = this.getEnemiesBehind(figure);
-        if (enemiesBehind.length > 0) {
-          return figure.id;
+      if (this.isTileSafe(destination)) {
+        candidates.push(figure.id);
+        continue;
+      }
+
+      const enemiesBehind = this.getEnemiesBehind(figure);
+      if (enemiesBehind.length > 0) {
+        const newDistance = this.calculateTrackDistance(enemiesBehind[0].currentTileId, destination);
+        const oldDistance = this.calculateTrackDistance(enemiesBehind[0].currentTileId, figure.currentTileId);
+        if (newDistance > oldDistance) {
+          candidates.push(figure.id);
         }
       }
     }
-    
-    return null;
+
+    return candidates;
   }
 
-  private chooseRandomFigure(diceValue: number): number | null {
+  private findSafeSpaceMoves(diceValue: number): number[] {
+    const candidates: number[] = [];
     const myFigures = this.getMyFigures();
-    const movableFigures: Figure[] = [];
-    
+
     for (const figure of myFigures) {
-      // Skip figures in BASE unless dice is 6
-      if (figure.currentTileId.includes('BASE') && diceValue !== 6) {
+      if (figure.currentTileId.includes('BASE') || figure.currentTileId.includes('FINISH')) {
         continue;
       }
 
       const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
-      if (destination) {
-        movableFigures.push(figure);
+      if (!destination) continue;
+
+      if (this.isTileSafe(destination)) {
+        candidates.push(figure.id);
       }
     }
-    
-    if (movableFigures.length === 0) {
+
+    return candidates;
+  }
+
+  private exitFromBase(): number[] {
+    return this.getMyFigures()
+      .filter((figure) => figure.currentTileId.includes('BASE'))
+      .map((figure) => figure.id);
+  }
+
+  private createBlockage(diceValue: number): number[] {
+    const candidates: number[] = [];
+    const myFigures = this.getMyFigures();
+
+    for (const figure of myFigures) {
+      if (figure.currentTileId.includes('BASE') || figure.currentTileId.includes('FINISH')) {
+        continue;
+      }
+
+      const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
+      if (!destination) continue;
+
+      const tile = this.boardReader.getTile(destination);
+      if (!tile) continue;
+
+      const ownFiguresOnTile = tile.currentFigures.filter(f => f.color === this.botColor);
+      if (ownFiguresOnTile.length === 1) {
+        const enemiesBehind = this.getEnemiesBehind(figure);
+        if (enemiesBehind.length > 0) {
+          candidates.push(figure.id);
+        }
+      }
+    }
+
+    return candidates;
+  }
+
+  private async chooseRandomFigure(playerName: string, diceValue: number): Promise<number | null> {
+    const candidateFigures = this.getMovableFigures(diceValue);
+
+    if (candidateFigures.length === 0) {
       return null;
     }
-    
-    const randomIndex = Math.floor(Math.random() * movableFigures.length);
-    return movableFigures[randomIndex].id;
+
+    const shuffledFigures = this.shuffleFigures(candidateFigures);
+    return this.tryFiguresInOrder(playerName, diceValue, shuffledFigures);
+  }
+
+  private async tryAllMovableFigures(playerName: string, diceValue: number): Promise<number | null> {
+    const candidateFigures = this.getMovableFigures(diceValue);
+    return this.tryFiguresInOrder(playerName, diceValue, candidateFigures);
+  }
+
+  private async tryFigureCandidates(
+    playerName: string,
+    diceValue: number,
+    figureIds: number[],
+  ): Promise<number | null> {
+    for (const figureId of figureIds) {
+      if (await this.tryMove(playerName, diceValue, figureId)) {
+        return figureId;
+      }
+    }
+    return null;
+  }
+
+  private async tryFiguresInOrder(
+    playerName: string,
+    diceValue: number,
+    figures: Figure[],
+  ): Promise<number | null> {
+    for (const figure of figures) {
+      if (await this.tryMove(playerName, diceValue, figure.id)) {
+        return figure.id;
+      }
+    }
+    return null;
+  }
+
+  private getMovableFigures(diceValue: number): Figure[] {
+    return this.getMyFigures().filter((figure) => {
+      if (figure.currentTileId.includes('FINISH')) {
+        return false;
+      }
+
+      if (figure.currentTileId.includes('BASE') && diceValue !== 6) {
+        return false;
+      }
+
+      return Boolean(this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor));
+    });
+  }
+
+  private shuffleFigures<T>(items: T[]): T[] {
+    return items
+      .map((item) => ({ item, sortKey: Math.random() }))
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .map((entry) => entry.item);
   }
 
   // ==================== HELPER METHODS ====================

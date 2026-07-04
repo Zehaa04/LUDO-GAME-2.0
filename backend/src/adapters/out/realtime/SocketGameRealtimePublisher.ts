@@ -1,6 +1,6 @@
 import { Server } from "socket.io";
 import type { GameState } from "@core/game.types";
-import type { IGameRealtimePublisher } from "../../../ports/IGameRealtimePublisher";
+import type { IGameRealtimePublisher, RealtimeGameUpdate } from "../../../ports/IGameRealtimePublisher";
 import { getGameRoom } from "../../in/realtime/configureRealtimeServer";
 
 export class SocketGameRealtimePublisher implements IGameRealtimePublisher {
@@ -15,7 +15,7 @@ export class SocketGameRealtimePublisher implements IGameRealtimePublisher {
     this.io?.to(getGameRoom(game.id)).emit("game:updated", game);
   }
 
-  gameUpdated(game: GameState): void {
+  gameUpdated(game: RealtimeGameUpdate): void {
     this.io?.emit("game:updated", game);
     this.io?.to(getGameRoom(game.id)).emit("game:updated", game);
   }

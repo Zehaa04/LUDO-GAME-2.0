@@ -162,6 +162,13 @@ const safeSpaces = new Set<string>([
 
 const playerColorsByIndex: Color[] = ["red", "green", "yellow", "blue"];
 
+const demoColorEntryPoints: Record<Color, number> = {
+  red: 0,
+  green: 13,
+  yellow: 26,
+  blue: 39,
+};
+
 
 
 function getGameIdFromSnapshot(snapshot: any, fallbackGameId = "") {
@@ -420,9 +427,39 @@ export function normalizeGameSnapshot(
   // - Player 3 always gets yellow
   // - Player 4 always gets blue
   try {
-    const currentUser = localStorage.getItem("ludo-user") || "";
-    if (currentUser === "Guest") {
-      players = remapDemoPlayersByName(players);
+    const nameToColor: Record<string, Color> = {
+      Guest: "red",
+      "Player 2": "green",
+      "Player 3": "yellow",
+      "Player 4": "blue",
+    };
+
+    const demoNameSource = Array.isArray(payload.players) ? payload.players : players;
+    const isDemoGame = Array.isArray(demoNameSource) && demoNameSource.every((player: any) => {
+      const name = String(typeof player === "string" ? player : (player?.name ?? player?.playerName ?? "")).trim();
+      return name === "Guest" || /^Player \d+$/.test(name);
+    });
+
+    if (isDemoGame) {
+      players = players.map((player: any) => {
+        const name = String(player?.name ?? player?.playerName ?? "").trim();
+        const targetColor = nameToColor[name];
+        if (!targetColor) return player;
+
+        const sourceColor = normalizeColor(player?.color);
+        const remappedPlayer: any = { ...player, color: targetColor };
+
+        if (Array.isArray(player?.figures)) {
+          remappedPlayer.figures = player.figures.map((figure: any) => ({
+            ...figure,
+            currentTileId: remapDemoTileIdColor(figure.currentTileId, sourceColor, targetColor),
+            tileId: remapDemoTileIdColor(figure.tileId, sourceColor, targetColor),
+            positionTileId: remapDemoTileIdColor(figure.positionTileId, sourceColor, targetColor),
+          }));
+        }
+
+        return remappedPlayer;
+      });
     }
   } catch (e) {
     // ignore localStorage errors in non-browser contexts (tests)
@@ -451,12 +488,11 @@ export function normalizeGameSnapshot(
       : Number(rawDiceValue);
 
   const normalizedDiceValue =
-    Number.isInteger(lastDiceValue) && lastDiceValue >= 1 && lastDiceValue <= 6
+    lastDiceValue !== null && Number.isInteger(lastDiceValue) && lastDiceValue >= 1 && lastDiceValue <= 6
       ? lastDiceValue
       : null;
 
   const gameId = getGameIdFromSnapshot(rawSnapshot, fallbackGameId || getGameIdFromSnapshot(payload, ""));
-
   return {
     ...rawSnapshot,
     ...payload,
@@ -643,6 +679,45 @@ function getScore(snapshot: GameSnapshot | null, playerName: string) {
   };
 }
 
+function hasPlayableSnapshot(snapshot: GameSnapshot | null | undefined) {
+  if (!snapshot || !Array.isArray(snapshot.players) || snapshot.players.length === 0) {
+    return false;
+  }
+
+  return snapshot.players.some((player: any) => {
+    const figures = player?.figures ?? player?.pieces ?? player?.pawns ?? player?.tokens ?? [];
+    return Array.isArray(figures) && figures.length > 0;
+  });
+}
+
+function mergeGameSnapshot(
+  existing: GameSnapshot | null,
+  normalizedSnapshot: GameSnapshot
+): GameSnapshot {
+  if (!existing) {
+    return normalizedSnapshot;
+  }
+
+  if (hasPlayableSnapshot(normalizedSnapshot)) {
+    return normalizedSnapshot;
+  }
+
+  return {
+    ...existing,
+    ...normalizedSnapshot,
+    gameId: normalizedSnapshot.gameId || existing.gameId,
+    currentPlayerName: normalizedSnapshot.currentPlayerName,
+    currentTurn: normalizedSnapshot.currentPlayerName,
+    lastDiceValue: normalizedSnapshot.lastDiceValue,
+    isGameOver: normalizedSnapshot.isGameOver,
+    winnerId: normalizedSnapshot.winnerId,
+    scores: normalizedSnapshot.scores ?? existing.scores,
+    lastRandomEvent: normalizedSnapshot.lastRandomEvent ?? existing.lastRandomEvent,
+    figuresOnFire: normalizedSnapshot.figuresOnFire ?? existing.figuresOnFire,
+    players: existing.players,
+  } as GameSnapshot;
+}
+
 function LudoBoard() {
   const selectedLevelNumber = getSelectedLevelNumber();
 
@@ -659,12 +734,6 @@ function LudoBoard() {
   const [isBusy, setIsBusy] = useState(false);
 
   const noSafeSpacesActive = false;
-
-  const canRollDiceNow =
-    Boolean(backendSnapshot) &&
-    !backendSnapshot?.isGameOver &&
-    backendSnapshot?.lastDiceValue === null &&
-    !isBusy;
 
   const displayPlayers = useMemo(() => {
     const result: Record<
@@ -817,8 +886,16 @@ function LudoBoard() {
     return {
       name: player.name,
       color: normalizeColor(player.color),
+      isAI: Boolean(player.isAI),
     };
   }, [backendSnapshot]);
+
+  const canRollDiceNow =
+    Boolean(backendSnapshot) &&
+    !backendSnapshot?.isGameOver &&
+    backendSnapshot?.lastDiceValue === null &&
+    !isBusy &&
+    !currentPlayer?.isAI;
 
   const shortStatusMessage = useMemo(() => {
     if (connectionError) return "Error";
@@ -829,12 +906,16 @@ function LudoBoard() {
 
     if (backendSnapshot.isGameOver) return "Game over";
 
+    if (currentPlayer?.isAI) {
+      return `${currentPlayer.name}: AI is taking its turn...`;
+    }
+
     if (backendSnapshot.lastDiceValue === null) {
       return `${backendSnapshot.currentPlayerName}: roll`;
     }
 
     return `${backendSnapshot.currentPlayerName}: move`;
-  }, [backendSnapshot, connectionError, statusMessage]);
+  }, [backendSnapshot, connectionError, statusMessage, currentPlayer]);
 
   const getCellForPiece = (piece: PieceOnBoard) => {
     if (piece.isFinished) {
@@ -899,6 +980,7 @@ function LudoBoard() {
   const canMovePiece = (piece: PieceOnBoard) => {
     if (!backendSnapshot) return false;
     if (!currentPlayer) return false;
+    if (currentPlayer.isAI) return false;
     if (backendSnapshot.isGameOver) return false;
     if (piece.playerName !== backendSnapshot.currentPlayerName) return false;
     if (backendSnapshot.lastDiceValue === null) return false;
@@ -914,6 +996,8 @@ function LudoBoard() {
   const initializeGame = async () => {
     setIsBusy(true);
     setConnectionError("");
+    setBackendSnapshot(null);
+    setStatusMessage("Waiting for game snapshot...");
 
     try {
       const requestedGameId = new URLSearchParams(window.location.search).get("gameId");
@@ -922,14 +1006,15 @@ function LudoBoard() {
       if (savedGameId) {
         try {
           const savedGame = await getGame(savedGameId);
-
           const normalizedSavedGame = normalizeGameSnapshot(savedGame, savedGameId);
 
-          setBackendSnapshot(normalizedSavedGame);
-          setBackendGameId(normalizedSavedGame.gameId);
-          localStorage.setItem("game-id", normalizedSavedGame.gameId);
-          setStatusMessage("Game loaded.");
-          return;
+          if (hasPlayableSnapshot(normalizedSavedGame)) {
+            setBackendSnapshot(normalizedSavedGame);
+            setBackendGameId(normalizedSavedGame.gameId);
+            localStorage.setItem("game-id", normalizedSavedGame.gameId);
+            setStatusMessage("Game loaded.");
+            return;
+          }
         } catch {
           localStorage.removeItem("game-id");
         }
@@ -941,13 +1026,31 @@ function LudoBoard() {
         0
       );
 
-      const normalizedCreatedGame = normalizeGameSnapshot(createdGame);
-      const createdGameId = normalizedCreatedGame.gameId;
+      const createdGameId = createdGame?.gameId || "";
 
-      localStorage.setItem("game-id", createdGameId);
-      setBackendSnapshot(normalizedCreatedGame);
+      if (!createdGameId) {
+        setStatusMessage("Waiting for game snapshot...");
+        return;
+      }
+
       setBackendGameId(createdGameId);
-      setStatusMessage("New game created.");
+
+      try {
+        const initialSnapshot = await getGame(createdGameId);
+        const normalizedInitialSnapshot = normalizeGameSnapshot(initialSnapshot, createdGameId);
+
+        if (hasPlayableSnapshot(normalizedInitialSnapshot)) {
+          setBackendSnapshot(normalizedInitialSnapshot);
+          localStorage.setItem("game-id", normalizedInitialSnapshot.gameId || createdGameId);
+          setStatusMessage("New game created.");
+          return;
+        }
+      } catch {
+        // Keep waiting for the first backend snapshot.
+      }
+
+      localStorage.removeItem("game-id");
+      setStatusMessage("Waiting for game snapshot...");
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Game initialization failed.";
@@ -968,7 +1071,15 @@ function LudoBoard() {
     if (!backendGameId) return;
     const unsubscribeUpdates = subscribeToGameUpdates((game) => {
       if (game?.gameId || game?.id) {
-        setBackendSnapshot(normalizeGameSnapshot(game, backendGameId));
+        const normalizedSnapshot = normalizeGameSnapshot(game, backendGameId);
+
+        setBackendSnapshot((previousSnapshot) => {
+          if (hasPlayableSnapshot(normalizedSnapshot)) {
+            return normalizedSnapshot;
+          }
+
+          return mergeGameSnapshot(previousSnapshot, normalizedSnapshot);
+        });
       }
     });
 
@@ -1015,6 +1126,11 @@ function LudoBoard() {
       return;
     }
 
+    if (currentPlayer?.isAI) {
+      setStatusMessage("Waiting for AI to complete its turn...");
+      return;
+    }
+
     setIsBusy(true);
     setConnectionError("");
 
@@ -1025,6 +1141,11 @@ function LudoBoard() {
       );
 
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
+
+      if (!hasPlayableSnapshot(normalizedSnapshot)) {
+        setStatusMessage("Waiting for game snapshot...");
+        return;
+      }
 
       setBackendSnapshot(normalizedSnapshot);
 
@@ -1054,9 +1175,33 @@ function LudoBoard() {
   };
 
   const handleMovePiece = async (pieceId: number) => {
-    if (!backendSnapshot || !backendGameId || isBusy) return;
+    console.debug("[LudoBoard] handleMovePiece called", {
+      pieceId,
+      backendGameId,
+      isBusy,
+      currentPlayer: backendSnapshot?.currentPlayerName,
+      lastDiceValue: backendSnapshot?.lastDiceValue,
+      currentPlayerIsAI: currentPlayer?.isAI,
+    });
+
+    if (!backendSnapshot || !backendGameId || isBusy) {
+      console.debug("[LudoBoard] handleMovePiece blocked before request", {
+        backendSnapshotExists: Boolean(backendSnapshot),
+        backendGameId,
+        isBusy,
+      });
+      return;
+    }
+    if (currentPlayer?.isAI) {
+      console.debug("[LudoBoard] handleMovePiece blocked because current player is AI", {
+        currentPlayer: currentPlayer?.name,
+      });
+      setStatusMessage("Waiting for AI to complete its turn...");
+      return;
+    }
 
     if (backendSnapshot.lastDiceValue === null) {
+      console.debug("[LudoBoard] handleMovePiece blocked because dice not rolled yet");
       setStatusMessage("Roll the dice first.");
       return;
     }
@@ -1080,12 +1225,17 @@ function LudoBoard() {
         return;
       }
 
-      let nextSnapshot: GameSnapshot;
+      let nextSnapshot: GameSnapshot | null = null;
 
       if (result.snapshot) {
         nextSnapshot = normalizeGameSnapshot(result.snapshot, backendGameId);
       } else {
         nextSnapshot = normalizeGameSnapshot(await getGame(backendGameId), backendGameId);
+      }
+
+      if (!hasPlayableSnapshot(nextSnapshot)) {
+        setStatusMessage("Waiting for game snapshot...");
+        return;
       }
 
       setBackendSnapshot(nextSnapshot);
@@ -1128,6 +1278,10 @@ function LudoBoard() {
 
   const handleSkipMove = async () => {
     if (!backendSnapshot || !backendGameId || isBusy) return;
+    if (currentPlayer?.isAI) {
+      setStatusMessage("Waiting for AI to complete its turn...");
+      return;
+    }
 
     setIsBusy(true);
     setConnectionError("");
@@ -1139,6 +1293,11 @@ function LudoBoard() {
       );
 
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
+
+      if (!hasPlayableSnapshot(normalizedSnapshot)) {
+        setStatusMessage("Waiting for game snapshot...");
+        return;
+      }
 
       setBackendSnapshot(normalizedSnapshot);
       setStatusMessage(`${normalizedSnapshot.currentPlayerName}'s turn. Roll dice.`);
@@ -1163,6 +1322,18 @@ function LudoBoard() {
     setBackendSnapshot(null);
     await initializeGame();
   };
+
+  if (!hasPlayableSnapshot(backendSnapshot)) {
+    return (
+      <main className="game-board-page">
+        <section className="ludo-table-layout">
+          <div className="compact-message">
+            <strong>{statusMessage}</strong>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   const cells = Array.from({ length: 225 }, (_, index) => {
     const row = Math.floor(index / 15);
@@ -1304,7 +1475,10 @@ function LudoBoard() {
                 pieceId={piece.pieceId}
                 isMovable={canMovePiece(piece)}
                 isShielded={isPieceOnSafeCell(piece)}
-                onClick={() => handleMovePiece(piece.pieceId)}
+                onClick={() => {
+                  if (currentPlayer?.isAI) return;
+                  handleMovePiece(piece.pieceId);
+                }}
               />
             ))}
           </div>
@@ -1404,7 +1578,7 @@ function LudoBoard() {
                 currentPlayer?.color ?? "red"
               }`}
               type="button"
-              disabled={isBusy || !backendSnapshot}
+              disabled={isBusy || !backendSnapshot || currentPlayer?.isAI}
               onClick={handleSkipMove}
             >
               Next

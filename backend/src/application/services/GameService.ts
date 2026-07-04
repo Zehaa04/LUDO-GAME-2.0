@@ -149,7 +149,7 @@ export class GameService {
       }
     }
 
-    const gameState = this._toGameState(game.gameId, snapshot, gameLevel);
+    let gameState = this._toGameState(game.gameId, snapshot, gameLevel);
     const gameStartedEvent = createGameEvent(game.gameId, GameEventType.GAME_STARTED, {
       level: gameLevel,
       createdBy: explicitPlayers ? playerNames[0] ?? "system" : "system",
@@ -159,6 +159,12 @@ export class GameService {
       this.eventRepository.saveEvent(gameStartedEvent),
       this.eventPublisher.publish(gameStartedEvent),
     ]);
+
+    if (numOfAiPlayers > 0) {
+      await this.startBotTurns(game.gameId);
+      const finalSnapshot = game.getSnapshot();
+      gameState = this._toGameState(game.gameId, finalSnapshot, gameLevel);
+    }
 
     return gameState;
   }
@@ -266,15 +272,23 @@ export class GameService {
     return game;
   }
 
-  private startBotTurns(gameId: string): void {
+  private startBotTurns(gameId: string): Promise<BotTurnResult[]> {
     if (!this.botService) {
-      return;
+      return Promise.resolve([]);
     }
 
-    void this.botService
+    console.log(`[GameService] startBotTurns requested for game=${gameId}`);
+    return this.botService
       .handleTurnChange(gameId)
-      .then((turns) => this.recordBotTurns(gameId, turns))
-      .catch((error) => console.error(`Bot turn failed for game ${gameId}`, error));
+      .then(async (turns) => {
+        console.log(`[GameService] bot turns completed for game=${gameId} count=${turns.length}`);
+        await this.recordBotTurns(gameId, turns);
+        return turns;
+      })
+      .catch((error) => {
+        console.error(`[GameService] Bot turn failed for game ${gameId}`, error);
+        return [];
+      });
   }
 
   private resolveGameFormat(humanPlayers: number, botPlayers: number): GameFormat {
@@ -319,9 +333,10 @@ export class GameService {
         );
       }
 
-      this.realtimePublisher?.gameUpdated(
-        this._toGameState(gameId, turn.snapshot, this.gameMetadata.get(gameId)?.level ?? 0),
-      );
+      this.realtimePublisher?.gameUpdated({
+        ...this._toGameState(gameId, turn.snapshot, this.gameMetadata.get(gameId)?.level ?? 0),
+        snapshot: turn.snapshot,
+      });
     }
   }
 

@@ -116,6 +116,7 @@ export function normalizeGameSnapshot(data: any): GameSnapshot {
 
   const currentPlayerName = String(
     raw?.currentPlayerName ??
+      raw?.currentTurn ??
       raw?.currentPlayer?.name ??
       raw?.currentPlayer ??
       raw?.activePlayerName ??
@@ -165,6 +166,8 @@ async function requestJson<T>(
   method: HttpMethod = "GET",
   body?: unknown
 ): Promise<T> {
+  console.debug("[gameApi] request", { method, path, body });
+
   const response = await fetch(buildUrl(path), {
     method,
     headers: {
@@ -192,9 +195,11 @@ async function requestJson<T>(
       data?.reason ||
       `${method} ${path} failed with status ${response.status}`;
 
+    console.debug("[gameApi] response error", { method, path, status: response.status, body: data });
     throw new Error(String(message));
   }
 
+  console.debug("[gameApi] response", { method, path, status: response.status, body: data });
   return data as T;
 }
 
@@ -232,13 +237,16 @@ export async function movePiece(
     playerName?: string;
   }
 ): Promise<MoveResponse> {
+  console.debug("[gameApi] movePiece called", { gameId, payload });
   const data = await requestJson<any>(`/api/games/${gameId}/move`, "POST", {
     playerName: payload.playerName ?? payload.currentPlayerTurn,
     diceValue: payload.diceValue,
     pieceId: payload.pieceId,
   });
 
-  return normalizeMoveResponse(data);
+  const response = normalizeMoveResponse(data);
+  console.debug("[gameApi] movePiece response", response);
+  return response;
 }
 
 export async function skipMove(gameId: string, playerName: string): Promise<GameSnapshot> {

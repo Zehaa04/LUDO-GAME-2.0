@@ -108,6 +108,46 @@ describe("BotService", () => {
     });
   });
 
+  it("retries bot decision when skipMove fails because a valid move exists", async () => {
+    const makeSmartMove = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ figureId: 0, diceValue: 2 });
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove });
+
+    const afterRoll = { ...botSnapshot, lastDiceValue: 2 };
+    const afterRecovery = { ...humanSnapshot, players: botSnapshot.players };
+    const game = {
+      getGameEngine: jest.fn().mockReturnValue({}),
+      getSnapshot: jest
+        .fn()
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(afterRoll)
+        .mockReturnValueOnce(afterRecovery)
+        .mockReturnValueOnce(afterRecovery),
+      rollDice: jest.fn().mockResolvedValue(2),
+      skipMove: jest.fn().mockImplementation(() => {
+        throw new Error("Cannot skip — a valid move exists. You must move a piece.");
+      }),
+    } as any;
+    const service = new BotService({ roll: jest.fn() });
+
+    service.addBot("game-1", game);
+    const turns = await service.handleTurnChange("game-1");
+
+    expect(game.skipMove).toHaveBeenCalledWith("AI_1");
+    expect(makeSmartMove).toHaveBeenCalledTimes(2);
+    expect(turns).toEqual([
+      expect.objectContaining({
+        playerName: "AI_1",
+        diceValue: 2,
+        skipped: false,
+        figureId: 0,
+      }),
+    ]);
+  });
+
   it("does nothing when the current player is human", async () => {
     const game = {
       getGameEngine: jest.fn().mockReturnValue({}),

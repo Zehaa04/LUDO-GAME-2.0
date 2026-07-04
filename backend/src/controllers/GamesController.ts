@@ -145,13 +145,24 @@ export class GamesController {
     }
 
     try {
+      const requestedPlayer = getAuthenticatedName(req) || parsed.data.playerName;
+
+      // Prevent HTTP requests from triggering server-side AI bot rolls.
+      const currentView = await this.gameService.getGameViewById(req.params.id);
+      const snapshotPlayers = currentView?.snapshot?.players ?? currentView?.snapshot?.players ?? [];
+      const requestedPlayerEntry = snapshotPlayers.find((p: any) => String(p.name) === String(requestedPlayer));
+      if (requestedPlayerEntry && requestedPlayerEntry.isAI) {
+        res.status(400).json({ error: "Cannot roll dice for AI players via HTTP." });
+        return;
+      }
+
       const result = await this.gameService.rollDice(
         req.params.id,
-        getAuthenticatedName(req) || parsed.data.playerName,
+        requestedPlayer,
       );
-      const gameState = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
-      this.realtimePublisher?.gameUpdated(gameState);
-      res.json({ diceValue: result.diceValue, gameState });
+      const gameView = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
+      this.realtimePublisher?.gameUpdated(gameView);
+      res.json({ diceValue: result.diceValue, gameState: gameView });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
@@ -173,9 +184,18 @@ export class GamesController {
     }
 
     try {
+      const requestedPlayer = getAuthenticatedName(req) || parsed.data.playerName;
+      const currentView = await this.gameService.getGameViewById(req.params.id);
+      const snapshotPlayers = currentView?.snapshot?.players ?? currentView?.snapshot?.players ?? [];
+      const requestedPlayerEntry = snapshotPlayers.find((p: any) => String(p.name) === String(requestedPlayer));
+      if (requestedPlayerEntry && requestedPlayerEntry.isAI) {
+        res.status(400).json({ error: "Cannot move pieces for AI players via HTTP." });
+        return;
+      }
+
       const result = await this.gameService.movePiece(req.params.id, {
         ...parsed.data,
-        playerName: getAuthenticatedName(req) || parsed.data.playerName,
+        playerName: requestedPlayer,
       });
       const snapshot = await this.gameService.getGameViewById(req.params.id) ?? result.snapshot;
       this.realtimePublisher?.gameUpdated(snapshot);
@@ -201,9 +221,18 @@ export class GamesController {
     }
 
     try {
+      const requestedPlayer = getAuthenticatedName(req) || parsed.data.playerName;
+      const currentView = await this.gameService.getGameViewById(req.params.id);
+      const snapshotPlayers = currentView?.snapshot?.players ?? currentView?.snapshot?.players ?? [];
+      const requestedPlayerEntry = snapshotPlayers.find((p: any) => String(p.name) === String(requestedPlayer));
+      if (requestedPlayerEntry && requestedPlayerEntry.isAI) {
+        res.status(400).json({ error: "Cannot skip turns for AI players via HTTP." });
+        return;
+      }
+
       const gameState = await this.gameService.skipTurn(
         req.params.id,
-        getAuthenticatedName(req) || parsed.data.playerName,
+        requestedPlayer,
       );
       const gameView = await this.gameService.getGameViewById(req.params.id) ?? gameState;
       this.realtimePublisher?.gameUpdated(gameView);

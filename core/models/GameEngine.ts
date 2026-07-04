@@ -224,19 +224,10 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   // Capture fromTileId BEFORE move is applied
   const fromTileId = figure.currentTileId;
 
-  const toCellId = this.board.computeDestination(
-    figure.currentTileId,
-    request.diceValue,
-    player.color,
-  );
-
-  if (toCellId === null) {
-    return { valid: false, reason: "EXCEEDS_HOME_COLUMN" };
-  }
-
-  const occupants   = this.board.getOccupants(toCellId);
-  const isTraversal = occupants.length === 0;
-  const context = this.buildRuleContext(figure, toCellId, request.diceValue);
+    const fromTile = this.board.getTile(fromTileId);
+    if (fromTile?.type === TileType.Finish) {
+      return { valid: false, reason: "PIECE_ALREADY_FINISHED" };
+    }
 
   const result = isTraversal
     ? this.ruleEngine.validateTraversal(figure, toCellId, request.diceValue, context)
@@ -348,47 +339,73 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   public getSnapshot(): GameSnapshot {
     return this.buildSnapshot();
   }
-  // GameEngine.ts — new public method
-public skipMove(playerName: string): GameSnapshot {
-  this.assertCurrentPlayer(playerName);
 
-  // Can only skip after dice has been rolled
-  if (this.lastDiceValue === null) {
-    throw new Error("Cannot skip before rolling dice.");
+  public skipMove(playerName: string): GameSnapshot {
+    this.assertCurrentPlayer(playerName);
+
+    if (this.lastDiceValue === null) {
+      throw new Error("Cannot skip before rolling dice.");
+    }
+
+    const player = this.currentPlayer();
+    const validationDetails: {
+      figureId: number;
+      fromTileId: string;
+      toCellId: string | null;
+      valid: boolean;
+      reason: string | null;
+      occupantsCount: number;
+    }[] = [];
+
+    const hasValidMove = player.figures.some((figure) => {
+      const toCellId = this.board.computeDestination(
+        figure.currentTileId,
+        this.lastDiceValue!,
+        player.color,
+      );
+
+      if (toCellId === null) {
+        validationDetails.push({
+          figureId: figure.id,
+          fromTileId: figure.currentTileId,
+          toCellId: null,
+          valid: false,
+          reason: "EXCEEDS_HOME_COLUMN_OR_INVALID_DESTINATION",
+          occupantsCount: 0,
+        });
+        return false;
+      }
+
+      const occupants = this.board.getOccupants(toCellId);
+      const isTraversal = occupants.length === 0;
+      const context = this.buildRuleContext(figure, toCellId, this.lastDiceValue!);
+
+      const result = isTraversal
+        ? this.ruleEngine.validateTraversal(figure, toCellId, this.lastDiceValue!, context)
+        : this.ruleEngine.validateCapture(figure, toCellId, occupants, this.lastDiceValue!, context);
+
+      validationDetails.push({
+        figureId: figure.id,
+        fromTileId: figure.currentTileId,
+        toCellId,
+        valid: result.valid,
+        reason: result.valid ? null : result.reason ?? null,
+        occupantsCount: occupants.length,
+      });
+
+      return result.valid;
+    });
+
+    if (hasValidMove) {
+      console.error(`[GameEngine] skipMove rejected: player=${playerName} dice=${this.lastDiceValue} validMoveFound=true`);
+      console.error(`[GameEngine] skipMove validation details:`, validationDetails);
+      throw new Error("Cannot skip — a valid move exists. You must move a piece.");
+    }
+
+    this.advanceTurn();
+    return this.buildSnapshot();
   }
 
-  // Verify no valid moves exist — cannot skip if a move is available
-  const player        = this.currentPlayer();
-  const hasValidMove  = player.figures.some(figure => {
-    const toCellId = this.board.computeDestination(
-      figure.currentTileId,
-      this.lastDiceValue!,
-      player.color,
-    );
-    if (toCellId === null) return false;
-
-    const occupants   = this.board.getOccupants(toCellId);
-    const isTraversal = occupants.length === 0;
-    const context     = this.buildRuleContext(figure, toCellId, this.lastDiceValue!);
-
-    const result = isTraversal
-      ? this.ruleEngine.validateTraversal(figure, toCellId, this.lastDiceValue!, context)
-      : this.ruleEngine.validateCapture(figure, toCellId, occupants, this.lastDiceValue!, context);
-
-    return result.valid;
-  });
-
-  if (hasValidMove) {
-    throw new Error("Cannot skip — a valid move exists. You must move a piece.");
-  }
-
-  this.advanceTurn();
-  return this.buildSnapshot();
-}
-
-  // PRIVATE — Turn management
-
-  // In advanceTurn — check random events and Shield Expiration
   private advanceTurn(): void {
   // Expire shields that were granted in the previous turn
   this.players.forEach(player => {

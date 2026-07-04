@@ -81,6 +81,25 @@ describe("LudoBoard", () => {
     expect(localStorage.getItem("game-id")).toBe("lobby-game");
   });
 
+  it("waits for a backend snapshot before rendering player turn state", async () => {
+    let resolveSnapshot: ((value: ReturnType<typeof createSnapshot>) => void) | undefined;
+    const snapshotPromise = new Promise<ReturnType<typeof createSnapshot>>((resolve) => {
+      resolveSnapshot = resolve;
+    });
+
+    gameApi.createGame.mockResolvedValue({ gameId: "game-1" });
+    gameApi.getGame.mockImplementationOnce(() => snapshotPromise);
+
+    render(<LudoBoard />);
+
+    expect(screen.getByText("Waiting for game snapshot...")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Guest is playing")).not.toBeInTheDocument();
+
+    resolveSnapshot?.(createSnapshot({ gameId: "game-1" }));
+
+    await waitFor(() => expect(screen.getByLabelText("Guest is playing")).toBeInTheDocument());
+  });
+
   it("rolls and skips through the backend with the current player name", async () => {
     render(<LudoBoard />);
 

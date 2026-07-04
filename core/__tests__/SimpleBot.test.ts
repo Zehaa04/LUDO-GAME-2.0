@@ -106,6 +106,27 @@ describe("HARD-020 SimpleBot strategy", () => {
     expect(moveExecutor.executeMove).not.toHaveBeenCalled();
   });
 
+  it("tries all fallback candidates before skipping when some moves are invalid", async () => {
+    const first = figure(0, PlayerColor.Red, "TRACK_4");
+    const second = figure(1, PlayerColor.Red, "TRACK_8");
+    const moveExecutor = {
+      executeMove: jest
+        .fn()
+        .mockResolvedValueOnce({ valid: false, reason: "blocked" })
+        .mockResolvedValueOnce({ valid: true }),
+    } as unknown as jest.Mocked<IMoveExecutor>;
+    const board = buildBoard([first, second], {
+      computeDestination: jest.fn((fromTileId: string, steps: number) =>
+        fromTileId === "TRACK_4" ? "DEST_TRACK_4_5" : "DEST_TRACK_8_5"
+      ),
+    });
+    const bot = new SimpleBot({ roll: jest.fn().mockResolvedValue(6) } as any, board, moveExecutor, PlayerColor.Red);
+
+    const result = await bot.makeSmartMove("Bot", 5);
+    expect(result).toEqual({ figureId: 1, diceValue: 5 });
+    expect(moveExecutor.executeMove).toHaveBeenCalledTimes(2);
+  });
+
   it("uses random fallback only among movable figures", async () => {
     const blocked = figure(0, PlayerColor.Red, "TRACK_4");
     const movable = figure(1, PlayerColor.Red, "TRACK_8");

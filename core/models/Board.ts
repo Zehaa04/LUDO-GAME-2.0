@@ -120,10 +120,21 @@ export class Board implements IBoardReader{
     const branchIndex = this.branchPoints.get(color)!;
     const homePath    = this.homePaths.get(color)!;
 
+    const fromTile = this.getTile(fromTileId);
+    if (!fromTile) {
+      return null;
+    }
+
+    // --- Piece already finished can never move ---
+    if (fromTile.type === TileType.Finish) {
+      return null;
+    }
+
     // --- Case A: piece is already in the at BASE ---
     if (fromTileId.includes("BASE")) {
-    return this.trackPath[this.entryPoints.get(color)!];
+      return this.trackPath[this.entryPoints.get(color)!];
     }
+
     // --- Case B: piece is already in the home column ---
     if (fromTileId.startsWith(`${color}_COLUMN`)) {
         const currentHomeIndex = homePath.indexOf(fromTileId);

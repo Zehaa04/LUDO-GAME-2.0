@@ -155,6 +155,32 @@ describe("GameService", () => {
     expect(result.players.some((player) => player.startsWith("_INACTIVE_"))).toBe(false);
     expect(botService.addBot).toHaveBeenCalledTimes(1);
     expect(mainDb.game.create).toHaveBeenCalledTimes(1);
+    expect(botService.handleTurnChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts bot turns immediately when the first player is an AI", async () => {
+    const gameDb = buildGameDb();
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const gameUpdated = jest.fn();
+    const botService = {
+      addBot: jest.fn(),
+      handleTurnChange: jest.fn().mockResolvedValue([]),
+    };
+    const service = new GameService(
+      buildGameRepository(),
+      buildEventRepository({ saveEvent }),
+      buildEventPublisher(),
+      buildMainDb() as any,
+      gameDb as any,
+      { roll: jest.fn().mockResolvedValue(4) },
+      botService as any,
+    );
+
+    const result = await service.createGame(["AI_1"], 0, 1);
+
+    expect(result.players).toContain("AI_1");
+    expect(botService.addBot).toHaveBeenCalledTimes(1);
+    expect(botService.handleTurnChange).toHaveBeenCalledTimes(1);
   });
 
   it("persists skipped bot turns and publishes the updated game", async () => {

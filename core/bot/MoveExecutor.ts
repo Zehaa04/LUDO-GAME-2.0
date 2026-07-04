@@ -10,7 +10,6 @@ export class MoveExecutor implements IMoveExecutor {
   constructor(private gameEngine: GameEngine) {}
 
   async executeMove(request: MoveRequest): Promise<MoveResponse> {
-    
     const response = await this.gameEngine.handleMoveRequest({
       currentPlayerTurn: request.currentPlayerTurn,
       diceValue: request.diceValue,
@@ -18,8 +17,10 @@ export class MoveExecutor implements IMoveExecutor {
     });
 
     if (!response.valid) {
-      console.error(`Invalid move attempt: ${response.reason}`);
+      console.error(`[MoveExecutor] invalid move attempt: ${response.reason}`);
       console.error(`   Player: ${request.currentPlayerTurn}, Dice: ${request.diceValue}, Piece: ${request.pieceId}`);
+    } else {
+      console.debug(`[MoveExecutor] valid move attempt: Player=${request.currentPlayerTurn} Dice=${request.diceValue} Piece=${request.pieceId}`);
     }
 
     return response;
