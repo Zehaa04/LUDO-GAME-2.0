@@ -20,6 +20,7 @@ export interface GameConfig {
   // Players
   playerNames:         string[];
   numOfAiPlayers:      number;
+  aiPlayerNames?:      string[]; // Optional: explicit AI player names (e.g., "AI_RED", "AI_BLUE")
 
   // Session metadata — Game level concern, not passed to GameEngine
   gameFormat:          GameFormat;
@@ -68,6 +69,7 @@ export class Game {
       randomEvents:        config.randomEvents,
       playerNames:         config.playerNames,
       numOfAiPlayers:      config.numOfAiPlayers,
+      aiPlayerNames:       config.aiPlayerNames || [],
     };
 
     // --- Initialize GameEngine ---

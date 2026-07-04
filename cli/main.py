@@ -55,6 +55,10 @@ class LudoCLI:
         self._last_turn_notification_time = 0
         self._pieces_on_board_cache: dict[str, set] = {}
         self._previous_players: list = []
+        self._last_history_id: int = -1
+        self._websocket_available: bool = False
+        self._last_action_time = 0
+        self._turn_notification_timer: Optional[threading.Timer] = None
 
     def load_token(self) -> bool:
         if TOKEN_PATH.exists():
@@ -200,7 +204,7 @@ class LudoCLI:
         if not self.state.logged_in:
             return "[not logged in]"
         elif self.state.game_id:
-            if self.state.current_turn:
+            if self.state.current_turn and str(self.state.current_turn).lower() != "none":
                 return f"[{self.state.player_name}] ({self.state.current_turn}'s turn)"
             else:
                 return f"[{self.state.player_name}] (Waiting for game state...)"
@@ -543,6 +547,8 @@ Other:
             print(f"  Players: {', '.join(players)}")
             print(f"  First turn: {self.state.current_turn}")
             
+            self._last_history_id = -1
+            self._websocket_available = False
             self.save_session()
             self._connect_websocket()
             
@@ -684,8 +690,13 @@ Other:
             result = self.api.roll_dice(self.state.game_id, self.state.player_name or "Player")
             self.state.dice_value = result.get("diceValue")
             self.state.has_rolled = True
-            print(f"Dice: {self.state.dice_value}")
-
+            
+            action_message = result.get("actionMessage")
+            if action_message:
+                print(action_message)
+            else:
+                print(f"Dice: {self.state.dice_value}")
+            
             game_state = result.get("gameState")
             if game_state:
                 self._update_game_state(game_state)
@@ -736,7 +747,11 @@ Other:
             )
 
             if result.get("valid"):
-                print(f"[OK] Moved piece {piece_id}")
+                action_message = result.get("actionMessage")
+                if action_message:
+                    print(action_message)
+                else:
+                    print(f"[OK] Moved piece {piece_id}")
                 self.state.dice_value = None
                 self.state.has_rolled = False
                 
@@ -774,8 +789,14 @@ Other:
             return
 
         try:
-            print("[OK] Turn skipped")
             result = self.api.skip_turn(self.state.game_id, self.state.player_name or "Player")
+            
+            action_message = result.get("actionMessage")
+            if action_message:
+                print(action_message)
+            else:
+                print("[OK] Turn skipped")
+            
             self.state.dice_value = None
             self.state.has_rolled = False
 
@@ -817,6 +838,7 @@ Other:
 
         players = game.get("players", [])
         pawn_positions = game.get("pawnPositions", {})
+        pieces_on_board = set(game.get("piecesOnBoard", []))
 
         player_lines = []
         for player in players:
@@ -824,7 +846,7 @@ Other:
             for j in range(4):
                 key = f"{player}-{j}"
                 pos = pawn_positions.get(key, 0)
-                piece_status = self._describe_piece_position(pos, player, j)
+                piece_status = self._describe_piece_position(pos, player, j, pieces_on_board)
                 pieces.append(piece_status)
             marker = " (You)" if player == self.state.player_name else ""
             player_lines.append(f"{player}{marker}: {', '.join(pieces)}")
@@ -835,61 +857,36 @@ Other:
         if self.state.dice_value is not None:
             print(f"Last roll: {self.state.dice_value}")
 
-    def _describe_piece_position(self, pos: int, player_name: str = None, piece_id: int = None) -> str:
-        """Return position with status tag using smart heuristics with history tracking."""
+    def _describe_piece_position(self, pos: int, player_name: str = None, piece_id: int = None, pieces_on_board: set = None) -> str:
+        """Return position with status tag using piecesOnBoard from server."""
 
         piece_key = f"{player_name}-{piece_id}" if player_name is not None and piece_id is not None else None
 
-        if piece_key and self.state.game_id:
-            if self.state.game_id not in self._pieces_on_board_cache:
-                self._load_pieces_on_board_cache()
-            
-            if piece_key in self._pieces_on_board_cache.get(self.state.game_id, set()):
-                # This piece has left base - position 0-3 means TRACK, not BASE
-                if pos <= 51:
-                    return f"{pos}(BOARD)"
+        if piece_key and pieces_on_board and piece_key in pieces_on_board:
+            if pos <= 3:
+                return f"{pos}(BASE)"
+            elif pos <= 51:
+                is_safe = (pos % 13 == 0 or pos % 13 == 8)
+                label = "SAFE SPACE" if is_safe else "BOARD"
+                return f"{pos}({label})"
+            elif 52 <= pos <= 998:
+                return f"{pos}(HOME)"
+            elif pos == 999:
+                return "FINISHED"
 
         if pos <= 3:
             return f"{pos}(BASE)"
-
-        elif 4 <= pos <= 51:
-            return f"{pos}(BOARD)"
-
-        elif 52 <= pos <= 998:
-            return f"{pos}(HOME)"
-
         elif pos == 999:
             return "FINISHED"
         
+        if 4 <= pos <= 51:
+            is_safe = (pos % 13 == 0 or pos % 13 == 8)
+            label = "SAFE SPACE" if is_safe else "BOARD"
+            return f"{pos}({label})"
+        elif 52 <= pos <= 998:
+            return f"{pos}(HOME)"
         else:
             return str(pos)
-    
-    def _load_pieces_on_board_cache(self):
-        """Load history to determine which pieces have left base."""
-        if not self.state.game_id or not self.api:
-            return
-        
-        try:
-            history = self.api.get_history(self.state.game_id)
-            on_board = set()
-            
-            for move in history:
-                from_pos = move.get("from", "")
-                piece_id = move.get("pieceId")
-                player_id = move.get("playerId")
-
-                if from_pos.endswith("_BASE_"):
-                    piece_key = f"{player_id}-{piece_id}"
-                    on_board.add(piece_key)
-
-                to_pos = move.get("to", "")
-                if to_pos.startswith("TRACK_"):
-                    piece_key = f"{player_id}-{piece_id}"
-                    on_board.add(piece_key)
-            
-            self._pieces_on_board_cache[self.state.game_id] = on_board
-        except APIError:
-            self._pieces_on_board_cache[self.state.game_id] = set()
 
     def cmd_history(self, args: list[str]):
         if not self.state.game_id:
@@ -969,10 +966,11 @@ Other:
         last_pawn_positions = {}
         last_lobby_status = None
         consecutive_same_turn = 0
+        poll_interval = 0.8
         
         while self._polling_active and (self.state.game_id or self.state.lobby_code):
             try:
-                time.sleep(1.0)
+                time.sleep(poll_interval)
                 
                 if not self.api:
                     break
@@ -1008,6 +1006,8 @@ Other:
                         print(f"\n[GAME OVER] Winner: {winner}!")
                     self._polling_active = False
                     break
+
+                self._check_for_new_actions()
                 
                 if current_turn != last_known_turn:
                     consecutive_same_turn = 0
@@ -1017,12 +1017,14 @@ Other:
 
                     import time as time_module
                     current_time = time_module.time()
-                    if current_time - self._last_turn_notification_time > 0.5:
-                        self._last_turn_notification_time = current_time
-                        if current_turn == self.state.player_name:
-                            print(f"\n>>> YOUR TURN! <<<")
-                        else:
-                            print(f"\n[{current_turn}'s turn]")
+
+                    if not self.state.websocket_connected:
+                        if current_time - self._last_turn_notification_time > 0.5:
+                            self._last_turn_notification_time = current_time
+                            if current_turn == self.state.player_name:
+                                print(f"\n>>> YOUR TURN! <<<")
+                            elif current_turn and str(current_turn).lower() != "none":
+                                print(f"\n[{current_turn}'s turn]")
                 else:
                     consecutive_same_turn += 1
                     if consecutive_same_turn >= 3:
@@ -1034,22 +1036,109 @@ Other:
             except Exception as e:
                 pass
 
+    def _check_for_new_actions(self):
+        """Check move history for new bot actions (polling fallback when WebSocket unavailable)"""
+        if not self.state.game_id or not self.api:
+            return
+            
+        try:
+            history = self.api.get_history(self.state.game_id)
+            if not history or len(history) <= self._last_history_id:
+                return
+
+            for i in range(self._last_history_id + 1, len(history)):
+                entry = history[i]
+                player = entry.get("playerId", "")
+
+                if player == self.state.player_name:
+                    continue
+                
+                event_type = entry.get("eventType", "")
+
+                if event_type == "DICE_ROLLED":
+                    dice_value = entry.get("diceValue")
+                    print(f"{player} rolled {dice_value}")
+                elif event_type == "PIECE_MOVED":
+                    piece_id = entry.get("pieceId")
+                    to_tile = entry.get("to", "")
+                    tile_display = self._format_tile_for_display(to_tile)
+                    print(f"{player} moved piece {piece_id} to tile {tile_display}")
+                elif event_type == "PIECE_CAPTURED":
+                    captured_player = entry.get("capturedPlayerName")
+                    captured_piece = entry.get("capturedPieceId")
+                    tile = entry.get("to", "")
+                    tile_display = self._format_tile_for_display(tile)
+                    print(f"{player} captured {captured_player}'s piece {captured_piece} on tile {tile_display}")
+                elif event_type == "TURN_SKIPPED":
+                    print(f"{player} skipped turn")
+            
+            self._last_history_id = len(history)
+        except Exception:
+            pass
+
+    def _format_tile_for_display(self, tile_id: str) -> str:
+        """Format tile ID for display (same logic as backend formatTileDisplay)"""
+        if not tile_id:
+            return "?"
+        
+        parts = tile_id.split("_")
+        number = parts[-1]
+
+        try:
+            num = int(number)
+        except ValueError:
+            return tile_id
+
+        if "_BASE_" in tile_id:
+            return f"{num}(BASE)"
+        elif "_COLUMN_" in tile_id:
+            return f"{num}(COLUMN)"
+        elif tile_id.endswith("_FINISH"):
+            return f"{num}(FINISH)"
+        elif tile_id.startswith("TRACK_"):
+            is_safe = (num % 13 == 0 or num % 13 == 8)
+            label = "SAFE SPACE" if is_safe else "BOARD"
+            return f"{num}({label})"
+        else:
+            return str(num)
+
+    def _schedule_turn_notification(self, player_name: str):
+        """Schedule turn notification with delay to ensure action messages appear first"""
+        import time as time_module
+
+        if self._turn_notification_timer and self._turn_notification_timer.is_alive():
+            self._turn_notification_timer.cancel()
+
+        if not player_name or str(player_name).lower() == "none":
+            return
+        
+        def notify():
+            current_time = time_module.time()
+            if current_time - self._last_action_time >= 0.5:
+                if player_name == self.state.player_name:
+                    print(f"\n>>> YOUR TURN! <<<")
+                else:
+                    print(f"\n[{player_name}'s turn]")
+
+        self._turn_notification_timer = threading.Timer(0.4, notify)
+        self._turn_notification_timer.start()
+
     def _on_game_state_update(self, state: Dict[str, Any]):
         current_turn = state.get("currentTurn")
         if current_turn != self.state.current_turn:
             self.state.current_turn = current_turn
-
+            
             import time as time_module
             current_time = time_module.time()
+
             if current_time - self._last_turn_notification_time > 0.5:
                 self._last_turn_notification_time = current_time
-                if current_turn == self.state.player_name:
-                    print(f"\n>>> YOUR TURN! <<<")
-                else:
-                    print(f"\n[{current_turn}'s turn]")
+                self._schedule_turn_notification(current_turn)
 
     def _on_game_action(self, event: Dict[str, Any]):
         """Handle real-time action events from backend"""
+        import time as time_module
+        
         event_type = event.get("event")
         data = event.get("data", {})
         
@@ -1059,16 +1148,39 @@ Other:
 
             if player == self.state.player_name:
                 return
+
+            self._last_action_time = time_module.time()
             
-            if action_type == "DICE_ROLLED":
+            action_message = data.get("actionMessage")
+            printed_message = False
+            
+            if action_message:
+                print(action_message)
+                printed_message = True
+            elif action_type == "DICE_ROLLED":
                 dice_value = data.get("diceValue")
                 print(f"{player} rolled {dice_value}")
+                printed_message = True
             elif action_type == "PIECE_MOVED":
                 piece_id = data.get("pieceId")
                 to_tile = data.get("to")
-                print(f"{player} moved piece {piece_id} to tile {to_tile}")
+                tile_display = self._format_tile_for_display(to_tile)
+                print(f"{player} moved piece {piece_id} to tile {tile_display}")
+                printed_message = True
+            elif action_type == "PIECE_CAPTURED":
+                captured_player = data.get("capturedPlayerName")
+                captured_piece = data.get("capturedPieceId")
+                tile = data.get("tile")
+                tile_display = self._format_tile_for_display(tile)
+                capture_msg = f"{player} captured {captured_player}'s piece {captured_piece} on tile {tile_display}"
+                print(capture_msg)
+                printed_message = True
             elif action_type == "TURN_SKIPPED":
                 print(f"{player} skipped turn")
+                printed_message = True
+
+            if printed_message and self._turn_notification_timer:
+                self._turn_notification_timer.cancel()
 
     def _connect_websocket(self):
         if not self.state.game_id:
@@ -1083,12 +1195,18 @@ Other:
             self.ws = SocketIOClient(BACKEND_URL)
             if self.ws.connect():
                 self.state.websocket_connected = True
+                self._websocket_available = True
                 self.ws.set_state_callback(self._on_game_state_update)
+                self.ws.set_event_callback(self._on_game_action)
                 self.ws.join_game(self.state.game_id, self.state.player_name or "Player")
                 print("[INFO] Real-time updates enabled via WebSocket")
                 started_any = True
-        except Exception:
-            pass
+            else:
+                print("[INFO] WebSocket connection failed - using polling fallback for bot actions")
+                self._websocket_available = False
+        except Exception as e:
+            print(f"[INFO] WebSocket connection error: {e} - using polling fallback for bot actions")
+            self._websocket_available = False
 
         print("[INFO] Polling mode enabled (checking for turn changes)")
         self._start_turn_polling()

@@ -150,11 +150,11 @@ export class LobbyService {
     }
 
     const playerNames = humanPlayers.map((p) => p.name);
-    const numOfAiPlayers = botPlayers.length;
+    const botPlayerNames = botPlayers.map((p) => p.name);
 
     const level = lobby.level as 0 | 1 | 2 | 3 | 4;
-    const game = numOfAiPlayers > 0
-      ? await this.gameService.createGame(playerNames, level, numOfAiPlayers)
+    const game = botPlayerNames.length > 0
+      ? await this.gameService.createGameWithBots(playerNames, botPlayerNames, level)
       : await this.gameService.createGame(playerNames, level);
 
     await (this.prisma as any).$transaction(async (tx: any) => {

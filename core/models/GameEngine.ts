@@ -18,6 +18,7 @@ export interface GameEngineConfig {
   randomEvents:        boolean;
   playerNames:         string[];
   numOfAiPlayers:      number;
+  aiPlayerNames?:      string[]; // Optional: explicit AI names (e.g., "AI_RED", "AI_BLUE")
   playerColors?:       PlayerColor[]; // optional, overrides random shuffle for TEST Purposes
 }
 
@@ -111,10 +112,15 @@ export class GameEngine {
     config.playerNames.forEach((name, index) => {
       this.players.push(new Player(false, name, shuffledColors[index]));
     });
+
+    const aiNames = config.aiPlayerNames && config.aiPlayerNames.length > 0
+      ? config.aiPlayerNames
+      : Array.from({ length: config.numOfAiPlayers }, (_, i) => `AI_${i + 1}`);
+    
     for (let i = 0; i < config.numOfAiPlayers; i++) {
       const colorIndex = config.playerNames.length + i;
       this.players.push(
-        new Player(true, `AI_${i + 1}`, shuffledColors[colorIndex])
+        new Player(true, aiNames[i], shuffledColors[colorIndex])
       );
     }
 

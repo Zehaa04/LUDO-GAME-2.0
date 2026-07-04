@@ -151,7 +151,11 @@ export class GamesController {
       );
       const gameState = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
       this.realtimePublisher?.gameUpdated(gameState);
-      res.json({ diceValue: result.diceValue, gameState });
+      res.json({ 
+        diceValue: result.diceValue, 
+        gameState,
+        actionMessage: result.actionMessage,
+      });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
@@ -179,7 +183,10 @@ export class GamesController {
       });
       const snapshot = await this.gameService.getGameViewById(req.params.id) ?? result.snapshot;
       this.realtimePublisher?.gameUpdated(snapshot);
-      res.json({ ...result, snapshot });
+      res.json({ 
+        ...result, 
+        snapshot,
+      });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
@@ -201,13 +208,13 @@ export class GamesController {
     }
 
     try {
-      const gameState = await this.gameService.skipTurn(
+      const result = await this.gameService.skipTurn(
         req.params.id,
         getAuthenticatedName(req) || parsed.data.playerName,
       );
-      const gameView = await this.gameService.getGameViewById(req.params.id) ?? gameState;
+      const gameView = await this.gameService.getGameViewById(req.params.id) ?? result;
       this.realtimePublisher?.gameUpdated(gameView);
-      res.json(gameView);
+      res.json(result);
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
