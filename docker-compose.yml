@@ -53,7 +53,7 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
     ports:
-      - "3000:3000"
+      - "${BACKEND_PORT:-3000}:3000"
     depends_on:
       db-main:
         condition: service_healthy
@@ -69,11 +69,13 @@ services:
     container_name: ludo-frontend
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+      VITE_SOCKET_URL: ${VITE_SOCKET_URL:-http://localhost:3000}
       VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://192.168.64.139:8080}
       VITE_KEYCLOAK_REALM: ${VITE_KEYCLOAK_REALM:-isep-01}
       VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-frontend}
+      VITE_ALLOWED_HOSTS: ${VITE_ALLOWED_HOSTS:-frontend,localhost,127.0.0.1}
     ports:
-      - "5173:5173"
+      - "${FRONTEND_PORT:-5173}:5173"
     depends_on:
       - backend
     volumes:

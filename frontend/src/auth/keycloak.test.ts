@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ensureActiveKeycloakSession,
   getLastActivity,
+  startKeycloakRedirect,
   updateLastActivity,
 } from "./keycloak";
 
@@ -55,5 +56,43 @@ describe("Keycloak cookie session", () => {
       "http://localhost:3000/api/auth/refresh",
       expect.objectContaining({ method: "POST", credentials: "include" }),
     );
+  });
+
+  it("keeps S256 PKCE when WebCrypto subtle is unavailable on HTTP VM origins", async () => {
+    const originalCrypto = window.crypto;
+    const originalLocation = window.location;
+    const assignedUrls: string[] = [];
+
+    vi.stubGlobal("crypto", {
+      getRandomValues: (bytes: Uint8Array) => {
+        bytes.fill(7);
+        return bytes;
+      },
+    });
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        origin: "http://192.168.64.131:5173",
+        assign: vi.fn((url: string) => assignedUrls.push(url)),
+      },
+    });
+
+    await startKeycloakRedirect("login");
+
+    const redirectUrl = new URL(assignedUrls[0]);
+    expect(redirectUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(redirectUrl.searchParams.get("code_challenge")).not.toBe(
+      sessionStorage.getItem("ludo-auth-code-verifier")
+    );
+    expect(redirectUrl.searchParams.get("redirect_uri")).toBe(
+      "http://192.168.64.131:5173/auth/callback"
+    );
+
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+    });
+    vi.stubGlobal("crypto", originalCrypto);
   });
 });
