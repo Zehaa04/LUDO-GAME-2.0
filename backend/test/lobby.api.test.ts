@@ -2,6 +2,7 @@ import request from "supertest";
 import { createApp } from "../src/app";
 import { GameService } from "../src/application/services/GameService";
 import { LobbyService, LobbyState } from "../src/application/services/LobbyService";
+import { ILobbyRealtimePublisher } from "../src/ports/ILobbyRealtimePublisher";
 
 jest.mock("../src/middleware/auth", () => ({
   checkJwt: (req: any, _res: any, next: any) => {
@@ -40,6 +41,7 @@ const buildApp = (overrides: Partial<Record<keyof LobbyService, jest.Mock>> = {}
   const lobbyService = {
     createLobby: jest.fn().mockResolvedValue(lobby),
     getLobbyByCode: jest.fn().mockResolvedValue(lobby),
+    getLobbyById: jest.fn().mockResolvedValue(lobby),
     joinLobby: jest.fn().mockResolvedValue(lobby),
     kickPlayer: jest.fn().mockResolvedValue(lobby),
     addBotToLobby: jest.fn().mockResolvedValue(lobby),
@@ -47,10 +49,15 @@ const buildApp = (overrides: Partial<Record<keyof LobbyService, jest.Mock>> = {}
     deleteLobby: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   } as unknown as jest.Mocked<LobbyService>;
+  const lobbyRealtimePublisher: jest.Mocked<ILobbyRealtimePublisher> = {
+    lobbyUpdated: jest.fn(),
+    lobbyDeleted: jest.fn(),
+  };
 
   return {
-    app: createApp({ gameService, lobbyService }),
+    app: createApp({ gameService, lobbyService, lobbyRealtimePublisher }),
     lobbyService,
+    lobbyRealtimePublisher,
   };
 };
 
@@ -69,7 +76,7 @@ describe("API-021 lobby routes", () => {
   });
 
   it("gets and joins a lobby by code", async () => {
-    const { app, lobbyService } = buildApp();
+    const { app, lobbyService, lobbyRealtimePublisher } = buildApp();
 
     const getRes = await request(app).get("/api/lobby/A7K9B");
     expect(getRes.status).toBe(200);
@@ -82,6 +89,7 @@ describe("API-021 lobby routes", () => {
       .send({ playerName: "Bob", playerId: "ignored-body-player" });
     expect(joinRes.status).toBe(200);
     expect(lobbyService.joinLobby).toHaveBeenCalledWith("A7K9B", "keycloak-player", "auth-player");
+    expect(lobbyRealtimePublisher.lobbyUpdated).toHaveBeenCalledWith(lobby);
   });
 
   it("kicks, starts, and deletes a lobby through admin-controlled routes", async () => {

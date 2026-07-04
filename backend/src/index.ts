@@ -8,6 +8,7 @@ import { LobbyRepository } from "./adapters/out/repositories/LobbyRepository";
 import { PlayerRepository } from "./adapters/out/repositories/PlayerRepository";
 import { ConsoleEventPublisher } from "./adapters/out/publishers/ConsoleEventPublisher";
 import { SocketGameRealtimePublisher } from "./adapters/out/realtime/SocketGameRealtimePublisher";
+import { SocketLobbyRealtimePublisher } from "./adapters/out/realtime/SocketLobbyRealtimePublisher";
 import { GameService } from "./application/services/GameService";
 import { BotService } from "./application/services/BotService";
 import { LobbyService } from "./application/services/LobbyService";
@@ -39,6 +40,7 @@ const gameRepository = new GameManagementRepository(mainDb, gameDb);
 const eventRepository = new GameEventRepository(gameDb);
 const eventPublisher = new ConsoleEventPublisher();
 const realtimePublisher = new SocketGameRealtimePublisher();
+const lobbyRealtimePublisher = new SocketLobbyRealtimePublisher();
 const playerRepository = new PlayerRepository(mainDb);
 const lobbyRepository = new LobbyRepository(mainDb, playerRepository);
 const leaderboardRepository = new LeaderboardRepository(mainDb);
@@ -105,6 +107,7 @@ const app = createApp({
   lobbyService,
   readinessService,
   realtimePublisher,
+  lobbyRealtimePublisher,
   leaderboardController,
   authController,
   accountController,
@@ -119,6 +122,7 @@ const realtimeServer = configureRealtimeServer(httpServer, {
   gameStateReader: gameService,
 });
 realtimePublisher.bind(realtimeServer);
+lobbyRealtimePublisher.bind(realtimeServer);
 
 readinessService.addCheck(new WebSocketReadinessCheck("websocket", realtimeServer));
 

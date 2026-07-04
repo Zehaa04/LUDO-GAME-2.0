@@ -1,8 +1,15 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LobbyPage from "./LobbyPage";
 
 const mockNavigate = vi.fn();
+const lobbySocket = vi.hoisted(() => ({
+  joinLobbyRoom: vi.fn(),
+  leaveLobbyRoom: vi.fn(),
+  subscribeToLobbyUpdates: vi.fn(() => vi.fn()),
+}));
+
+vi.mock("../services/gameSocket", () => lobbySocket);
 
 type LobbyFixture = {
   id?: string;
@@ -137,10 +144,9 @@ describe("LobbyPage", () => {
     await screen.findByText("AI_RED");
     fireEvent.click(screen.getByRole("button", { name: /Start Game/i }));
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game?gameId=game-1"));
     expect(localStorage.getItem("joined-room")).toBe("game-1");
     expect(localStorage.getItem("player-count")).toBe("2");
-    expect(mockNavigate).toHaveBeenCalledWith(`/game?gameId=${roomCode}`);
   });
 
   it("joins the static online room and goes to the game board", () => {
@@ -226,6 +232,55 @@ describe("LobbyPage", () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(lobby.code));
     expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
+  });
+
+  it("updates the host lobby when another player joins", async () => {
+    localStorage.setItem("ludo-user", "Alice");
+    const lobby = createLobbyFixture();
+    storeLobby(lobby, true);
+    render(<LobbyPage />);
+
+    expect(lobbySocket.joinLobbyRoom).toHaveBeenCalledWith("lobby-1", "Alice");
+    const onUpdate = lobbySocket.subscribeToLobbyUpdates.mock.calls[0][0];
+    act(() => {
+      onUpdate(backendLobby({
+        code: "ABC123",
+        players: [
+          { id: "player-1", name: "Alice", isHost: true },
+          { id: "player-2", name: "Bob", isHost: false },
+        ],
+      }));
+    });
+
+    expect(await screen.findByText("Bob")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Game" })).toBeEnabled();
+  });
+
+  it("moves a joined player into the game when the host starts", async () => {
+    localStorage.setItem("ludo-user", "Bob");
+    const lobby = createLobbyFixture({
+      players: [
+        { id: "player-1", name: "Alice", avatar: "A", isAdmin: true },
+        { id: "player-2", name: "Bob", avatar: "B", isAdmin: false },
+      ],
+    });
+    storeLobby(lobby, true);
+    render(<LobbyPage />);
+
+    const onUpdate = lobbySocket.subscribeToLobbyUpdates.mock.calls[0][0];
+    act(() => {
+      onUpdate(backendLobby({
+        code: "ABC123",
+        status: "STARTED",
+        gameId: "game-1",
+        players: [
+          { id: "player-1", name: "Alice", isHost: true },
+          { id: "player-2", name: "Bob", isHost: false },
+        ],
+      }));
+    });
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game?gameId=game-1"));
   });
 
   it("shows feedback when copying the lobby code fails", async () => {

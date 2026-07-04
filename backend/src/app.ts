@@ -16,6 +16,7 @@ import { swaggerSpec } from "./config/swagger";
 import { LeaderboardController } from "./controllers/LeaderboardController";
 import { AuthController } from "./controllers/AuthController";
 import { AccountController } from "./controllers/AccountController";
+import { ILobbyRealtimePublisher } from "./ports/ILobbyRealtimePublisher";
 
 // ── App factory ───────────────────────────────────────────────────────────────
 
@@ -24,6 +25,7 @@ interface AppDependencies {
   lobbyService?: LobbyService;
   readinessService?: ReadinessService;
   realtimePublisher?: IGameRealtimePublisher;
+  lobbyRealtimePublisher?: ILobbyRealtimePublisher;
   leaderboardController?: LeaderboardController;
   authController?: AuthController;
   accountController?: AccountController;
@@ -44,6 +46,7 @@ export function createApp({
   lobbyService,
   readinessService,
   realtimePublisher,
+  lobbyRealtimePublisher,
   leaderboardController,
   authController,
   accountController,
@@ -87,7 +90,9 @@ export function createApp({
 
   // ── Controllers ───────────────────────────────────────────────────────────
   const gamesCtrl = new GamesController(gameService, realtimePublisher);
-  const lobbyCtrl = lobbyService ? new LobbyController(lobbyService) : undefined;
+  const lobbyCtrl = lobbyService
+    ? new LobbyController(lobbyService, lobbyRealtimePublisher)
+    : undefined;
 
   if (authController) {
     app.post("/api/auth/callback", asyncHandler(authController.callback.bind(authController)));
