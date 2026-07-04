@@ -183,7 +183,72 @@ docker compose down -v
 Notes:
 - Postgres data is stored in the `db_main_data` and `db_game_data` Docker volumes.
 - If a port is already in use, edit the `ports` section in `docker-compose.yml`.
-- The `dice-service` exists in the repository but is not part of the default Docker Compose stack yet.
+- The default development Compose file starts frontend, backend, and both databases. The production Compose file also starts the Dice service.
+
+## VM Deployment
+The university VM currently used for shared manual testing is:
+
+| Field | Value |
+|-------|-------|
+| Hostname | `jh-idsp-01` |
+| VM IP | `192.168.64.131` |
+| OS | Ubuntu 24.04.4 LTS |
+| Docker | 29.5.2 |
+| Docker Compose | v5.1.4 |
+| External Keycloak | `http://192.168.64.139:8080`, realm `isep-01` |
+
+The VM deployment uses `docker-compose.prod.yml`. It keeps PostgreSQL inside the Docker network and exposes only the browser-facing services by default:
+
+- Frontend: `http://192.168.64.131:5173`
+- Backend/API/Socket.IO: `http://192.168.64.131:3000`
+- Dice service: internal Docker URL `http://dice-service:3005`
+- Databases: internal Docker URLs `db-main:5432` and `db-game:5432`
+
+Prepare the VM:
+```
+git clone <repo-url>
+cd ludo-game-isep01
+git checkout <deployment-branch>
+cp .env.vm.example .env
+```
+
+Review `.env` before starting. `KEYCLOAK_ADMIN_CLIENT_SECRET` must stay empty unless the external Keycloak admin client is configured and the secret is available.
+
+Validate and start the VM stack:
+```
+docker compose -f docker-compose.prod.yml --env-file .env config
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+docker compose -f docker-compose.prod.yml --env-file .env ps
+```
+
+Check logs and readiness:
+```
+docker compose -f docker-compose.prod.yml --env-file .env logs --tail=100 backend frontend dice-service
+curl http://192.168.64.131:3000/health
+curl http://192.168.64.131:3000/ready
+```
+
+Optional seed for demo data:
+```
+docker compose -f docker-compose.prod.yml --env-file .env exec backend npx prisma db seed --schema prisma/main/schema.prisma
+```
+
+Stop the VM stack without deleting data:
+```
+docker compose -f docker-compose.prod.yml --env-file .env down
+```
+
+Do not use `down -v` on the VM unless the database data should be deleted.
+
+VM firewall recommendation:
+- allow `5173/tcp` for the frontend
+- allow `3000/tcp` for backend/API/Socket.IO
+- keep PostgreSQL ports closed externally
+- keep `3005/tcp` closed externally unless Dice service debugging is required
+
+Keycloak must allow the VM frontend URL in the `frontend` client:
+- redirect URI: `http://192.168.64.131:5173/auth/callback`
+- web origin: `http://192.168.64.131:5173`
 
 ## E2E Tests (Codeception)
 The minimal E2E setup uses Codeception + Selenium in Docker.
