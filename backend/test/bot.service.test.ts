@@ -34,7 +34,8 @@ const botSnapshot = {
 describe("BotService", () => {
   it("registers and executes one bot move without applying it twice", async () => {
     const makeSmartMove = jest.fn().mockResolvedValue({ figureId: 0, diceValue: 6 });
-    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove });
+    const makeMove = jest.fn().mockResolvedValue({ valid: true });
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove, makeMove });
 
     const afterRoll = { ...botSnapshot, lastDiceValue: 6 };
     const afterMove = {
@@ -65,6 +66,7 @@ describe("BotService", () => {
 
     expect(game.rollDice).toHaveBeenCalledTimes(1);
     expect(makeSmartMove).toHaveBeenCalledTimes(1);
+    expect(makeMove).not.toHaveBeenCalled();
     expect(game.skipMove).not.toHaveBeenCalled();
     expect(turns[0]).toMatchObject({
       playerName: "AI_1",
@@ -76,9 +78,47 @@ describe("BotService", () => {
     });
   });
 
+  it("does not issue a second move after makeSmartMove already executed one", async () => {
+    const makeSmartMove = jest.fn().mockResolvedValue({ figureId: 0, diceValue: 6 });
+    const makeMove = jest.fn().mockResolvedValue({ valid: true });
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove, makeMove });
+
+    const afterRoll = { ...botSnapshot, lastDiceValue: 6 };
+    const afterMove = {
+      ...humanSnapshot,
+      players: [
+        {
+          ...botSnapshot.players[0],
+          figures: [{ ...botSnapshot.players[0].figures[0], currentTileId: "TRACK_0" }],
+        },
+      ],
+    };
+    const game = {
+      getGameEngine: jest.fn().mockReturnValue({}),
+      getSnapshot: jest
+        .fn()
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(afterRoll)
+        .mockReturnValueOnce(afterMove)
+        .mockReturnValueOnce(afterMove),
+      rollDice: jest.fn().mockResolvedValue(6),
+      skipMove: jest.fn(),
+    } as any;
+    const service = new BotService({ roll: jest.fn() });
+
+    service.addBot("game-1", game);
+    const turns = await service.handleTurnChange("game-1");
+
+    expect(makeSmartMove).toHaveBeenCalledTimes(1);
+    expect(makeMove).not.toHaveBeenCalled();
+    expect(turns[0]).toMatchObject({ figureId: 0, skipped: false });
+  });
+
   it("reports a skipped bot turn when no move is available", async () => {
     const makeSmartMove = jest.fn().mockResolvedValue(null);
-    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove });
+    const makeMove = jest.fn().mockResolvedValue({ valid: true });
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove, makeMove });
 
     const afterRoll = { ...botSnapshot, lastDiceValue: 2 };
     const afterSkip = { ...humanSnapshot, currentPlayerName: "Alice" };
@@ -113,7 +153,8 @@ describe("BotService", () => {
       .fn()
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ figureId: 0, diceValue: 2 });
-    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove });
+    const makeMove = jest.fn().mockResolvedValue({ valid: true });
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove, makeMove });
 
     const afterRoll = { ...botSnapshot, lastDiceValue: 2 };
     const afterRecovery = { ...humanSnapshot, players: botSnapshot.players };
@@ -137,7 +178,8 @@ describe("BotService", () => {
     const turns = await service.handleTurnChange("game-1");
 
     expect(game.skipMove).toHaveBeenCalledWith("AI_1");
-    expect(makeSmartMove).toHaveBeenCalledTimes(2);
+    expect(makeSmartMove).toHaveBeenCalledTimes(1);
+    expect(makeMove).toHaveBeenCalledWith("AI_1", 2, 0);
     expect(turns).toEqual([
       expect.objectContaining({
         playerName: "AI_1",
@@ -148,12 +190,56 @@ describe("BotService", () => {
     ]);
   });
 
+  it("forces a legal move when skipMove is rejected", async () => {
+    const makeSmartMove = jest.fn().mockResolvedValue(null);
+    const makeMove = jest.fn().mockResolvedValue({ valid: true });
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove, makeMove });
+
+    const afterRoll = { ...botSnapshot, lastDiceValue: 4 };
+    const afterMove = {
+      ...humanSnapshot,
+      players: [
+        {
+          ...botSnapshot.players[0],
+          figures: [{ ...botSnapshot.players[0].figures[0], currentTileId: "TRACK_19" }],
+        },
+      ],
+    };
+    const snapshots = [botSnapshot, botSnapshot, afterRoll, afterRoll, afterMove, afterMove, afterMove, afterMove];
+    let snapshotIndex = 0;
+    const game = {
+      getGameEngine: jest.fn().mockReturnValue({}),
+      getSnapshot: jest.fn().mockImplementation(() => {
+        const snapshot = snapshots[snapshotIndex] ?? afterMove;
+        snapshotIndex += 1;
+        return snapshot;
+      }),
+      rollDice: jest.fn().mockResolvedValue(4),
+      skipMove: jest.fn().mockImplementation(() => {
+        throw new Error("Cannot skip — a valid move exists. You must move a piece.");
+      }),
+    } as any;
+    const service = new BotService({ roll: jest.fn() });
+
+    service.addBot("game-1", game);
+    const turns = await service.handleTurnChange("game-1");
+
+    expect(game.skipMove).toHaveBeenCalledWith("AI_1");
+    expect(makeMove).toHaveBeenCalledWith("AI_1", 4, 0);
+    expect(turns[0]).toMatchObject({
+      playerName: "AI_1",
+      diceValue: 4,
+      skipped: false,
+      figureId: 0,
+    });
+  });
+
   it("does nothing when the current player is human", async () => {
     const game = {
       getGameEngine: jest.fn().mockReturnValue({}),
       getSnapshot: jest.fn().mockReturnValueOnce(botSnapshot).mockReturnValue(humanSnapshot),
     } as any;
-    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove: jest.fn() });
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove: jest.fn(), makeMove: jest.fn() });
     const service = new BotService({ roll: jest.fn() });
 
     service.addBot("game-1", game);

@@ -257,8 +257,7 @@ export class SimpleBot {
       return null;
     }
 
-    const shuffledFigures = this.shuffleFigures(candidateFigures);
-    return this.tryFiguresInOrder(playerName, diceValue, shuffledFigures);
+    return this.tryFiguresInOrder(playerName, diceValue, candidateFigures);
   }
 
   private async tryAllMovableFigures(playerName: string, diceValue: number): Promise<number | null> {

@@ -1,7 +1,7 @@
 import { Board }             from "./Board";
 import { Player }            from "./Player";
 import { RuleContext, RuleEngine }        from "./RuleEngine";
-import { PlayerColor }       from "./types";
+import { PlayerColor, TileType }       from "./types";
 import { IDiceService }      from "../ports/IDiceService";
 import { IGameRepository }   from "../ports/IGameRepository";
 import { MoveRequest,  MoveResponse, MoveDelta }      from "./Move";
@@ -210,127 +210,129 @@ public async rollDice(playerName: string): Promise<number> {
 
   // Step 2 — Player selects a piece (Move Request)
   // Format: { currentPlayerTurn: playerName, diceValue, pieceId }
-public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
-  this.assertCurrentPlayer(request.currentPlayerTurn);
-  this.assertDiceRolled(request.diceValue);
+  public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
+    this.assertCurrentPlayer(request.currentPlayerTurn);
+    this.assertDiceRolled(request.diceValue);
 
-  const player = this.currentPlayer();
-  const figure = player.figures.find(f => f.id === request.pieceId);
+    const player = this.currentPlayer();
+    const figure = player.figures.find((f) => f.id === request.pieceId);
 
-  if (!figure) {
-    return { valid: false, reason: "WRONG_PIECE_SELECTED" };
-  }
+    if (!figure) {
+      return { valid: false, reason: "WRONG_PIECE_SELECTED" };
+    }
 
-  // Capture fromTileId BEFORE move is applied
-  const fromTileId = figure.currentTileId;
-
+    const fromTileId = figure.currentTileId;
     const fromTile = this.board.getTile(fromTileId);
     if (fromTile?.type === TileType.Finish) {
       return { valid: false, reason: "PIECE_ALREADY_FINISHED" };
     }
 
-  const result = isTraversal
-    ? this.ruleEngine.validateTraversal(figure, toCellId, request.diceValue, context)
-    : this.ruleEngine.validateCapture(figure, toCellId, occupants, request.diceValue, context)
+    const toCellId = this.board.computeDestination(
+      figure.currentTileId,
+      request.diceValue,
+      player.color,
+    );
 
-  if (!result.valid) {
-    return { valid: false, reason: result.reason };
-  }
+    if (toCellId === null) {
+      return { valid: false, reason: "EXCEEDS_HOME_COLUMN" };
+    }
 
-  // --- Apply move ---
-  this.board.moveFigure(figure, fromTileId, toCellId);
-  this.lastMovedFigureId = figure.id;
+    const occupants = this.board.getOccupants(toCellId);
+    const isTraversal = occupants.length === 0;
+    const context = this.buildRuleContext(figure, toCellId, request.diceValue);
 
-  if (this.config.restrictedMovements) {
-    this.movedPieceIdsThisCycle.add(figure.id);
-  }
+    const result = isTraversal
+      ? this.ruleEngine.validateTraversal(figure, toCellId, request.diceValue, context)
+      : this.ruleEngine.validateCapture(figure, toCellId, occupants, request.diceValue, context);
 
-  if (result.restrictedReset) {
-    this.movedPieceIdsThisCycle.clear();
-  }
+    if (!result.valid) {
+      return { valid: false, reason: result.reason };
+    }
 
-   // --- Build delta AFTER move is applied ---
-  const delta: MoveDelta = {
-    movedFigure: {
-      playerName: player.name,
-      figureId:   figure.id,
-      fromTileId,              // captured before move
-      toTileId:   toCellId,    // destination
-    },
-    nextPlayerName:  "",       // filled after turn logic below
-    grantsExtraRoll: result.grantsExtraRoll ?? false,
-    formsBarricade:  result.formsBarricade  ?? false,
-  };
+    this.board.moveFigure(figure, fromTileId, toCellId);
+    this.lastMovedFigureId = figure.id;
 
-    // --- Handle capture ---
-  if (result.capturedFigure) {
-    const captured  = result.capturedFigure;
-    const homeSlot  = `${captured.color}_BASE_${captured.id}`;
+    if (this.config.restrictedMovements) {
+      this.movedPieceIdsThisCycle.add(figure.id);
+    }
 
-    this.board.moveFigure(captured, captured.currentTileId, homeSlot);
+    if (result.restrictedReset) {
+      this.movedPieceIdsThisCycle.clear();
+    }
 
-    delta.capturedFigure = {
-      playerName:  this.getPlayerByColor(captured.color)?.name ?? "",
-      figureId:    captured.id,
-      sentToTileId: homeSlot,
+    const delta: MoveDelta = {
+      movedFigure: {
+        playerName: player.name,
+        figureId: figure.id,
+        fromTileId,
+        toTileId: toCellId,
+      },
+      nextPlayerName: "",
+      grantsExtraRoll: result.grantsExtraRoll ?? false,
+      formsBarricade: result.formsBarricade ?? false,
     };
-  }
 
-    // --- Score ---
-  const scoreEvent: ScoreEvent = {
-    capturedEnemy:    !!result.capturedFigure &&
-                      result.capturedFigure.color !== player.color,
-    broughtPieceHome: toCellId.includes("FINISH"),
-    wonGame:          this.hasPlayerWon(player),
-  };
-  this.scoreCalculator.recordMoveScore(player.name, scoreEvent);
+    if (result.capturedFigure) {
+      const captured = result.capturedFigure;
+      const homeSlot = `${captured.color}_BASE_${captured.id}`;
 
+      this.board.moveFigure(captured, captured.currentTileId, homeSlot);
 
-  if (this.hasPlayerWon(player)) {
-    this.isGameOver = true;
-    this.winnerId   = player.name;
-    this.challengeTracker.evaluateEndGame(this.players.map(p => p.name));
-    this.onGameEnd(); // triggers Game.endGame()
+      delta.capturedFigure = {
+        playerName: this.getPlayerByColor(captured.color)?.name ?? "",
+        figureId: captured.id,
+        sentToTileId: homeSlot,
+      };
+    }
+
+    const scoreEvent: ScoreEvent = {
+      capturedEnemy: !!result.capturedFigure && result.capturedFigure.color !== player.color,
+      broughtPieceHome: toCellId.includes("FINISH"),
+      wonGame: this.hasPlayerWon(player),
+    };
+    this.scoreCalculator.recordMoveScore(player.name, scoreEvent);
+
+    if (this.hasPlayerWon(player)) {
+      this.isGameOver = true;
+      this.winnerId = player.name;
+      this.challengeTracker.evaluateEndGame(this.players.map((p) => p.name));
+      this.onGameEnd();
+      return {
+        valid: true,
+        delta,
+        snapshot: this.buildSnapshot(),
+      };
+    }
+
+    const moveContext: MoveContext = {
+      movingPlayerName: player.name,
+      capturedPlayerName: result.capturedFigure
+        ? this.getPlayerByColor(result.capturedFigure.color)?.name ?? null
+        : null,
+      capturedFigureId: result.capturedFigure?.id ?? null,
+      figureReachedHome: toCellId.includes("FINISH"),
+      allFiguresHome: this.hasPlayerWon(player),
+      enemyOneTileBehind: this.isEnemyOneTileBehind(player, toCellId),
+    };
+    this.challengeTracker.evaluate(moveContext, this.players.map((p) => p.name));
+
+    this.expireShields();
+    if (!result.grantsExtraRoll) {
+      this.advanceTurn();
+    } else {
+      this.lastDiceValue = null;
+    }
+
+    delta.nextPlayerName = this.currentPlayer().name;
+
+    await this.gameRepo.saveStateAfterMove(this.buildSnapshot());
+
     return {
-      valid:    true,
+      valid: true,
       delta,
       snapshot: this.buildSnapshot(),
     };
   }
-
-  // --- Challenges ---
-  const moveContext: MoveContext = {
-    movingPlayerName:   player.name,
-    capturedPlayerName: result.capturedFigure
-      ? this.getPlayerByColor(result.capturedFigure.color)?.name ?? null
-      : null,
-    capturedFigureId:   result.capturedFigure?.id ?? null,
-    figureReachedHome:  toCellId.includes("FINISH"),
-    allFiguresHome:     this.hasPlayerWon(player),
-    enemyOneTileBehind: this.isEnemyOneTileBehind(player, toCellId),
-  };
-  this.challengeTracker.evaluate(moveContext, this.players.map(p => p.name));
-
-  // --- Shield expiry --- expire shields after each turn
-  this.expireShields();
-  // --- Advance turn or grant extra roll ---
-  if (!result.grantsExtraRoll) {
-    this.advanceTurn();
-  } else {
-    this.lastDiceValue = null;
-  }
-
-  // Fill nextPlayerName AFTER turn has advanced
-  delta.nextPlayerName = this.currentPlayer().name;
-
-  await this.gameRepo.saveStateAfterMove(this.buildSnapshot());
-
-  return {
-    valid:    true,
-    delta,
-    snapshot: this.buildSnapshot(),
-  };
-}
 
   public getFinalScores(): PlayerScore[] {
   return this.scoreCalculator.getFinalScores();

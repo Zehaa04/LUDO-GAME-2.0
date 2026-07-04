@@ -183,6 +183,60 @@ describe("GameService", () => {
     expect(botService.handleTurnChange).toHaveBeenCalledTimes(1);
   });
 
+  it("returns the post-bot-turn state after a move when bot turns are processed", async () => {
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const gameDb = buildGameDb();
+    const botService = {
+      addBot: jest.fn(),
+      handleTurnChange: jest.fn().mockResolvedValue([{
+        playerName: "AI_1",
+        diceValue: 2,
+        skipped: true,
+        snapshot: {
+          gameId: "game-1",
+          currentPlayerName: "AI_1",
+          lastDiceValue: 2,
+          consecutiveSixes: 0,
+          isGameOver: false,
+          winnerId: null,
+          players: [],
+        },
+      }]),
+    };
+    const service = new GameService(
+      buildGameRepository(),
+      buildEventRepository({ saveEvent }),
+      buildEventPublisher(),
+      buildMainDb() as any,
+      gameDb as any,
+      { roll: jest.fn() },
+      botService as any,
+    );
+
+    const humanSnapshot = {
+      gameId: "game-1",
+      currentPlayerName: "Alice",
+      lastDiceValue: 6,
+      consecutiveSixes: 0,
+      isGameOver: false,
+      winnerId: null,
+      players: [],
+    };
+    const game = {
+      handleMoveRequest: jest.fn().mockResolvedValue({ valid: true, delta: undefined }),
+      getSnapshot: jest.fn().mockReturnValue(humanSnapshot),
+      level: 0,
+    } as any;
+
+    (service as any).games.set("game-1", game);
+    (service as any).gameMetadata.set("game-1", { level: 0 });
+
+    const response = await service.movePiece("game-1", { playerName: "Alice", pieceId: 0, diceValue: 6 });
+
+    expect(response.snapshot.currentTurn).toBe("AI_1");
+    expect(botService.handleTurnChange).toHaveBeenCalledWith("game-1");
+  });
+
   it("persists skipped bot turns and publishes the updated game", async () => {
     const gameDb = buildGameDb();
     const saveEvent = jest.fn().mockResolvedValue(undefined);

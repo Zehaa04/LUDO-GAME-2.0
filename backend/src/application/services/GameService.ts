@@ -204,14 +204,16 @@ export class GameService {
           to: result.delta?.movedFigure.toTileId ?? "",
         }),
       );
-      this.startBotTurns(gameId);
+      await this.startBotTurns(gameId);
     }
+
+    const finalSnapshot = game.getSnapshot();
 
     return {
       valid: result.valid,
       reason: result.reason,
       delta: result.delta,
-      snapshot: this._toGameState(gameId, snapshot, game.level),
+      snapshot: this._toGameState(gameId, finalSnapshot, game.level),
     };
   }
 
@@ -219,9 +221,9 @@ export class GameService {
     const game = this._requireGame(gameId);
     const snapshot = game.skipMove(playerName);
     await this.coreGameRepo.saveStateAfterMove(snapshot);
-    this.startBotTurns(gameId);
+    await this.startBotTurns(gameId);
 
-    return this._toGameState(gameId, snapshot, game.level);
+    return this._toGameState(gameId, game.getSnapshot(), game.level);
   }
 
   async getMoveHistory(gameId: string): Promise<MoveHistoryEntry[]> {
@@ -272,23 +274,21 @@ export class GameService {
     return game;
   }
 
-  private startBotTurns(gameId: string): Promise<BotTurnResult[]> {
+  private async startBotTurns(gameId: string): Promise<BotTurnResult[]> {
     if (!this.botService) {
-      return Promise.resolve([]);
+      return [];
     }
 
     console.log(`[GameService] startBotTurns requested for game=${gameId}`);
-    return this.botService
-      .handleTurnChange(gameId)
-      .then(async (turns) => {
-        console.log(`[GameService] bot turns completed for game=${gameId} count=${turns.length}`);
-        await this.recordBotTurns(gameId, turns);
-        return turns;
-      })
-      .catch((error) => {
-        console.error(`[GameService] Bot turn failed for game ${gameId}`, error);
-        return [];
-      });
+    try {
+      const turns = await this.botService.handleTurnChange(gameId);
+      console.log(`[GameService] bot turns completed for game=${gameId} count=${turns.length}`);
+      await this.recordBotTurns(gameId, turns);
+      return turns;
+    } catch (error) {
+      console.error(`[GameService] Bot turn failed for game ${gameId}`, error);
+      return [];
+    }
   }
 
   private resolveGameFormat(humanPlayers: number, botPlayers: number): GameFormat {

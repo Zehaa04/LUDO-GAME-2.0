@@ -84,6 +84,11 @@ export class BotService {
     try {
       for (let turn = 0; turn < 20; turn += 1) {
         const beforeRoll = game.getSnapshot();
+        if (!beforeRoll) {
+          console.warn(`[BotService] correlation=${gameId}-${Date.now()} game=${gameId} received no snapshot; stopping bot loop`);
+          break;
+        }
+
         const correlationId = `${gameId}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         console.log(`[BotService] correlation=${correlationId} game=${gameId} turn=${turn} currentPlayer=${beforeRoll.currentPlayerName} lastDiceValue=${beforeRoll.lastDiceValue}`);
 
@@ -102,6 +107,10 @@ export class BotService {
         const diceValue = beforeRoll.lastDiceValue ?? await game.rollDice(bot.playerName);
         console.log(`[BotService] game=${gameId} bot=${bot.playerName} rolled ${diceValue}`);
         const afterRoll = game.getSnapshot();
+        if (!afterRoll) {
+          console.warn(`[BotService] correlation=${correlationId} game=${gameId} received no post-roll snapshot; stopping bot loop`);
+          break;
+        }
 
         if (
           afterRoll.currentPlayerName !== bot.playerName ||
@@ -129,25 +138,10 @@ export class BotService {
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             if (message.includes("Cannot skip — a valid move exists")) {
-              console.warn(`[BotService] correlation=${correlationId} bot=${bot.playerName} skipMove failed because a valid move exists; retrying exhaustive bot decision`);
-              const recoveryDecision = await bot.instance.makeSmartMove(bot.playerName, diceValue);
-              if (recoveryDecision) {
-                console.log(`[BotService] correlation=${correlationId} game=${gameId} bot=${bot.playerName} recovered with move figure ${recoveryDecision.figureId}`);
-                const afterRecovery = game.getSnapshot();
-                const figureBeforeMove = playerBeforeMove?.figures.find((figure) => figure.id === recoveryDecision.figureId);
-                const figureAfterMove = afterRecovery.players
-                  .find((player) => player.name === bot.playerName)
-                  ?.figures.find((figure) => figure.id === recoveryDecision.figureId);
-
-                results.push({
-                  playerName: bot.playerName,
-                  diceValue,
-                  skipped: false,
-                  figureId: recoveryDecision.figureId,
-                  fromTileId: figureBeforeMove?.currentTileId,
-                  toTileId: figureAfterMove?.currentTileId,
-                  snapshot: afterRecovery,
-                });
+              console.warn(`[BotService] correlation=${correlationId} bot=${bot.playerName} skipMove failed because a valid move exists; forcing a legal move`);
+              const forcedMove = await this.forceBotMove(game, gameId, bot, diceValue, playerBeforeMove, correlationId);
+              if (forcedMove) {
+                results.push(forcedMove);
                 continue;
               }
             }
@@ -200,12 +194,12 @@ export class BotService {
 
         const afterMove = game.getSnapshot();
         const figureBeforeMove = decision
-          ? playerBeforeMove?.figures.find((figure) => figure.id === decision.figureId)
+          ? playerBeforeMove?.figures.find((figure: { id: number }) => figure.id === decision.figureId)
           : undefined;
         const figureAfterMove = decision
           ? afterMove.players
               .find((player) => player.name === bot.playerName)
-              ?.figures.find((figure) => figure.id === decision.figureId)
+              ?.figures.find((figure: { id: number }) => figure.id === decision.figureId)
           : undefined;
 
         results.push({
@@ -227,6 +221,43 @@ export class BotService {
 
     console.log(`[BotService] handleTurnChange completed for game=${gameId} turns=${results.length}`);
     return results;
+  }
+
+  private async forceBotMove(
+    game: Game,
+    gameId: string,
+    bot: BotInstance,
+    diceValue: number,
+    playerBeforeMove: any,
+    correlationId: string,
+  ): Promise<BotTurnResult | null> {
+    const playerSnapshot = game.getSnapshot().players.find((player) => player.name === bot.playerName);
+    const candidateFigures = (playerSnapshot?.figures ?? []).filter((figure) => !figure.currentTileId.includes("FINISH"));
+
+    for (const figure of candidateFigures) {
+      const moveResponse = await bot.instance.makeMove(bot.playerName, diceValue, figure.id);
+      if (moveResponse.valid) {
+        const afterMove = game.getSnapshot();
+        const figureBeforeMove = playerBeforeMove?.figures.find((candidate: { id: number }) => candidate.id === figure.id);
+        const figureAfterMove = afterMove.players
+          .find((player) => player.name === bot.playerName)
+          ?.figures.find((candidate: { id: number }) => candidate.id === figure.id);
+
+        console.log(`[BotService] correlation=${correlationId} game=${gameId} bot=${bot.playerName} forced move figure ${figure.id}`);
+        return {
+          playerName: bot.playerName,
+          diceValue,
+          skipped: false,
+          figureId: figure.id,
+          fromTileId: figureBeforeMove?.currentTileId,
+          toTileId: figureAfterMove?.currentTileId,
+          snapshot: afterMove,
+        };
+      }
+    }
+
+    console.warn(`[BotService] correlation=${correlationId} bot=${bot.playerName} could not force a legal move after skip rejection`);
+    return null;
   }
 
   unregisterGame(gameId: string): void {
