@@ -7,6 +7,10 @@ const CODE_VERIFIER_KEY = "ludo-auth-code-verifier";
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type LoginMode = "login" | "register" | "reset";
+type CodeChallenge = {
+  challenge: string;
+  method: "S256" | "plain";
+};
 
 interface SessionUser {
   id: string;
@@ -42,9 +46,18 @@ function createRandomString(byteLength = 32) {
 }
 
 async function createCodeChallenge(verifier: string) {
+  if (!window.crypto?.subtle) {
+    // University VM demos may run via http://<ip>:5173, where WebCrypto subtle
+    // is unavailable. Keep PKCE active with the standards-defined plain method.
+    return { challenge: verifier, method: "plain" } satisfies CodeChallenge;
+  }
+
   const data = new TextEncoder().encode(verifier);
   const digest = await window.crypto.subtle.digest("SHA-256", data);
-  return encodeBase64Url(new Uint8Array(digest));
+  return {
+    challenge: encodeBase64Url(new Uint8Array(digest)),
+    method: "S256",
+  } satisfies CodeChallenge;
 }
 
 function storeProfile(user: SessionUser) {
@@ -163,7 +176,7 @@ export async function logoutFromKeycloak() {
 export async function startKeycloakRedirect(mode: LoginMode) {
   const state = createRandomString(16);
   const verifier = createRandomString(64);
-  const challenge = await createCodeChallenge(verifier);
+  const { challenge, method } = await createCodeChallenge(verifier);
   const endpoint = mode === "register"
     ? "registrations"
     : mode === "reset"
@@ -179,7 +192,7 @@ export async function startKeycloakRedirect(mode: LoginMode) {
   url.searchParams.set("redirect_uri", getRedirectUri());
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
-  url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("code_challenge_method", method);
   window.location.assign(url.toString());
 }
 

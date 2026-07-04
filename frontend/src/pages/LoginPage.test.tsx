@@ -81,7 +81,7 @@ describe("LoginPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Login with Keycloak" }));
 
     expect(
-      await screen.findByText("Keycloak is not reachable. Please try again later.")
+      await screen.findByText("Keycloak login could not be started. Please try again later.")
     ).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });

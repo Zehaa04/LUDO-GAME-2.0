@@ -20,7 +20,7 @@ function LoginPage() {
     } catch (err) {
       console.error(err);
       setRedirecting(null);
-      setError("Keycloak is not reachable. Please try again later.");
+      setError("Keycloak login could not be started. Please try again later.");
     }
   };
 
