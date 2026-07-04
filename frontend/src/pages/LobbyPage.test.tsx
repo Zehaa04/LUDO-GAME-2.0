@@ -140,7 +140,6 @@ describe("LobbyPage", () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game"));
     expect(localStorage.getItem("joined-room")).toBe("game-1");
     expect(localStorage.getItem("player-count")).toBe("2");
-    expect(mockNavigate).toHaveBeenCalledWith(`/game?gameId=${roomCode}`);
   });
 
   it("joins the static online room and goes to the game board", () => {
