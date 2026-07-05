@@ -590,13 +590,17 @@ Other:
             print("Usage: bot <add|player remove <name>>")
 
     def _bot_add(self):
-        """Add bot to current lobby"""
-        if not self.state.admin_id:
-            print("[ERROR] Host ID not found. Try refreshing lobby info with 'lobby info'")
+        """Add bot to current lobby (host only)"""
+        if not self.state.player_name:
+            print("[ERROR] Player name not found")
+            return
+        
+        if not self.state.is_host:
+            print("[ERROR] Only host can add bots")
             return
         
         try:
-            result = self.api.add_bot(self.state.lobby_id, self.state.admin_id)
+            result = self.api.add_bot(self.state.lobby_id, self.state.player_name)
             players = result.get("players", [])
             bot_player = None
             

@@ -254,9 +254,12 @@ export class LobbyController {
       return;
     }
 
-    const playerId = getActorId(req, parsed.data.adminId);
-    if (!playerId) {
-      res.status(400).json({ error: "Validation error" });
+    // Get player name from JWT auth or fall back to provided playerName
+    const authName = getAuthenticatedIdentity(req)?.name;
+    const playerName = authName || parsed.data.playerName;
+
+    if (!playerName) {
+      res.status(400).json({ error: "Player name required" });
       return;
     }
 

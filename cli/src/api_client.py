@@ -63,9 +63,9 @@ class LudoAPIClient:
     def start_lobby(self, lobby_id: str, admin_id: str) -> Dict[str, Any]:
         return self._request("POST", f"/api/lobby/{lobby_id}/start", {"adminId": admin_id})
 
-    def add_bot(self, lobby_id: str, admin_id: str) -> Dict[str, Any]:
-        """Add AI bot to lobby"""
-        return self._request("POST", f"/api/lobby/{lobby_id}/add-bot", {"adminId": admin_id})
+    def add_bot(self, lobby_id: str, player_name: str) -> Dict[str, Any]:
+        """Add AI bot to lobby (host only)"""
+        return self._request("POST", f"/api/lobby/{lobby_id}/add-bot", {"playerName": player_name})
 
     def remove_player(self, lobby_id: str, player_name: str, admin_id: str) -> Dict[str, Any]:
         """Remove player/bot from lobby (host only)"""

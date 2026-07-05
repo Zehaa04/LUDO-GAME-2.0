@@ -98,14 +98,14 @@ export class LobbyService {
     return updatedLobby;
   }
 
-  async addBotToLobby(lobbyId: string, hostPlayerId: string): Promise<LobbyState> {
+  async addBotToLobby(lobbyId: string, playerName: string): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const lobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
       if (!lobby) throw new Error("Lobby not found");
       if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
       if (lobby.players.length >= 4) throw new Error("Lobby is full");
 
-      const host = lobby.players.find((p) => p.id === hostPlayerId);
+      const host = lobby.players.find((p) => p.name === playerName);
       if (!host?.isHost) throw new Error("Only host can add bots");
 
       const usedColors = lobby.players
