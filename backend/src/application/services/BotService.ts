@@ -2,6 +2,7 @@ import { SimpleBot } from "@core/bot/SimpleBot";
 import { Game } from "@core/models/Game";
 import { GameSnapshot } from "@core/models/GameEngine";
 import { PlayerColor } from "@core/models/types";
+import { GameState } from "@core/game.types";
 import { IDiceService } from "@core/ports/IDiceService";
 import { IGameRealtimePublisher } from "../../ports/IGameRealtimePublisher";
 import { IGameEventRepository } from "../../ports/IGameEventRepository";
@@ -11,6 +12,7 @@ import { GameEventType } from "@core/domain/GameEventType";
 
 interface BotInstance {
   playerName: string;
+  playerColor: PlayerColor | string;
   instance: SimpleBot;
 }
 
@@ -55,6 +57,7 @@ export class BotService {
 
     registeredBots.set(player.name, {
       playerName: player.name,
+      playerColor: player.color as any,
       instance: SimpleBot.createForGame(
         game.getGameEngine(),
         player.color as PlayerColor,
@@ -149,6 +152,14 @@ export class BotService {
             game.skipMove(bot.playerName);
           }
           
+          // Persist dice roll to database
+          await this.eventRepository.saveEvent(
+            createGameEvent(gameId, GameEventType.DICE_ROLLED, {
+              playerId: bot.playerName,
+              diceValue,
+            })
+          );
+          
           // Persist to database
           await this.eventRepository.saveEvent(
             createGameEvent(gameId, GameEventType.TURN_SKIPPED, {
@@ -168,6 +179,18 @@ export class BotService {
             skipped: true,
             snapshot: afterRoll,
           });
+          
+          // Emit state update immediately after bot skip completes
+          this.realtimePublisher?.gameUpdated({
+            id: gameId,
+            status: afterRoll.isGameOver ? "FINISHED" : "ACTIVE",
+            players: afterRoll.players.map((p) => p.name),
+            pawnPositions: this._snapshotToPawnPositions(afterRoll),
+            currentTurn: afterRoll.currentPlayerName,
+            level: 0,
+            piecesOnBoard: this._getPiecesOnBoard(afterRoll),
+          });
+          
           continue;
         }
 
@@ -200,6 +223,15 @@ export class BotService {
 
           if (!decision) {
             console.log(`[BotService] Decision was NULL, skipping move for ${bot.playerName}`);
+            
+            // Persist dice roll to database
+            await this.eventRepository.saveEvent(
+              createGameEvent(gameId, GameEventType.DICE_ROLLED, {
+                playerId: bot.playerName,
+                diceValue,
+              })
+            );
+            
             game.skipMove(bot.playerName);
             
             // Persist to database
@@ -221,6 +253,19 @@ export class BotService {
               skipped: true,
               snapshot: game.getSnapshot(),
             });
+            
+            // Emit state update immediately after bot skip completes (NULL decision case)
+            const afterSkipSnapshot = game.getSnapshot();
+            this.realtimePublisher?.gameUpdated({
+              id: gameId,
+              status: afterSkipSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
+              players: afterSkipSnapshot.players.map((p) => p.name),
+              pawnPositions: this._snapshotToPawnPositions(afterSkipSnapshot),
+              currentTurn: afterSkipSnapshot.currentPlayerName,
+              level: 0,
+              piecesOnBoard: this._getPiecesOnBoard(afterSkipSnapshot),
+            });
+            
             continue;
           }
 
@@ -275,7 +320,12 @@ export class BotService {
           });
 
           if (decision) {
-            const toTileDisplay = formatTileDisplay(figureAfterMove?.currentTileId ?? "");
+            const toTileId = figureAfterMove?.currentTileId ?? "";
+            const fromTileId = figureBeforeMove?.currentTileId ?? "";
+            const toTileDisplay = formatTileDisplay(toTileId, {
+              fromTileId,
+              playerColor: bot.playerColor as any,
+            });
             const actionMessage = `${bot.playerName} moved piece ${decision.figureId} to tile ${toTileDisplay}`;
             
             // Persist to database
@@ -283,19 +333,32 @@ export class BotService {
               createGameEvent(gameId, GameEventType.PIECE_MOVED, {
                 playerId: bot.playerName,
                 pieceId: decision.figureId,
-                from: figureBeforeMove?.currentTileId,
-                to: figureAfterMove?.currentTileId,
+                from: fromTileId,
+                to: toTileId,
               })
             );
             
             this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
               playerId: bot.playerName,
               pieceId: decision.figureId,
-              from: figureBeforeMove?.currentTileId,
-              to: figureAfterMove?.currentTileId,
+              from: fromTileId,
+              to: toTileId,
+              playerColor: bot.playerColor,
               actionMessage,
             });
           }
+          
+          // Emit state update immediately after bot move completes
+          const afterMoveSnapshot = game.getSnapshot();
+          this.realtimePublisher?.gameUpdated({
+            id: gameId,
+            status: afterMoveSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
+            players: afterMoveSnapshot.players.map((p) => p.name),
+            pawnPositions: this._snapshotToPawnPositions(afterMoveSnapshot),
+            currentTurn: afterMoveSnapshot.currentPlayerName,
+            level: 0,
+            piecesOnBoard: this._getPiecesOnBoard(afterMoveSnapshot),
+          });
         } catch (error: any) {
           // Log the actual error for debugging
           console.error(`[BotService] ERROR for ${bot.playerName}:`, error?.message || error);
@@ -316,6 +379,18 @@ export class BotService {
             playerId: bot.playerName,
             actionMessage,
           });
+          
+          // Emit state update immediately after bot skip completes (error case)
+          const afterSkipSnapshot = game.getSnapshot();
+          this.realtimePublisher?.gameUpdated({
+            id: gameId,
+            status: afterSkipSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
+            players: afterSkipSnapshot.players.map((p) => p.name),
+            pawnPositions: this._snapshotToPawnPositions(afterSkipSnapshot),
+            currentTurn: afterSkipSnapshot.currentPlayerName,
+            level: 0,
+            piecesOnBoard: this._getPiecesOnBoard(afterSkipSnapshot),
+          });
         }
       }
     } finally {
@@ -330,4 +405,42 @@ export class BotService {
     this.bots.delete(gameId);
     this.runningGames.delete(gameId);
   }
+  
+  private _snapshotToPawnPositions(snapshot: GameSnapshot): Record<string, number> {
+    const pawnPositions: Record<string, number> = {};
+    
+    for (const player of snapshot.players) {
+      for (const figure of player.figures) {
+        const pieceId = figure.id;
+        const position = figure.currentTileId?.includes("_FINISH") ? 
+          parseInt(figure.currentTileId.split("_").pop() || "0") : 
+          0;
+        
+        if (!figure.currentTileId?.includes("_BASE_") && !figure.currentTileId?.includes("_FINISH")) {
+          pawnPositions[`piece_${pieceId}`] = position;
+        }
+      }
+    }
+    
+    return pawnPositions;
+  }
+  
+  private _getPiecesOnBoard(snapshot: GameSnapshot): string[] {
+    const piecesOnBoard: string[] = [];
+    
+    for (const player of snapshot.players) {
+      for (const figure of player.figures) {
+        const tileId = figure.currentTileId;
+        const isOnBase = tileId?.includes("_BASE_");
+        const isOnFinish = tileId?.endsWith("_FINISH");
+        
+        if (!isOnBase && !isOnFinish) {
+          piecesOnBoard.push(`${player.name}_piece_${figure.id}`);
+        }
+      }
+    }
+    
+    return piecesOnBoard;
+  }
 }
+

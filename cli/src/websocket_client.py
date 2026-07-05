@@ -44,8 +44,10 @@ class SocketIOClient:
         @self.sio.on("game:state")
         def on_game_state(data):
             if self._state_callback:
-                self._state_callback(data)
-                self._last_state = data
+                # Backend sends: { ok: true, gameId, game: {...} }
+                game_data = data.get("game") if isinstance(data, dict) else data
+                self._state_callback(game_data or data)
+                self._last_state = game_data or data
         
         @self.sio.on("game:updated")
         def on_game_updated(data):
@@ -67,6 +69,15 @@ class SocketIOClient:
         @self.sio.on("game:error")
         def on_game_error(data):
             print(f"[ERROR] Game event error: {data}")
+        
+        @self.sio.on("game:joined")
+        def on_game_joined(data):
+            # Backend sends join confirmation with game state
+            if self._state_callback and isinstance(data, dict):
+                game_data = data.get("game")
+                if game_data:
+                    self._state_callback(game_data)
+                    self._last_state = game_data
     
     def connect(self, timeout: int = 5) -> bool:
         try:

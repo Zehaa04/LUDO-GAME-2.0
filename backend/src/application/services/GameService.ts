@@ -264,13 +264,18 @@ export class GameService {
 
     if (result.valid) {
       const toTileId = result.delta?.movedFigure.toTileId ?? "";
-      const toTileDisplay = formatTileDisplay(toTileId);
+      const fromTileId = result.delta?.movedFigure.fromTileId ?? "";
+      const player = game.getSnapshot().players.find((p: any) => p.name === request.playerName);
+      const toTileDisplay = formatTileDisplay(toTileId, {
+        fromTileId,
+        playerColor: player?.color as any,
+      });
       
       await this.eventRepository.saveEvent(
         createGameEvent(gameId, GameEventType.PIECE_MOVED, {
           playerId: request.playerName,
           pieceId: request.pieceId,
-          from: result.delta?.movedFigure.fromTileId ?? "",
+          from: fromTileId,
           to: toTileId,
         }),
       );
@@ -279,8 +284,9 @@ export class GameService {
       this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
         playerId: request.playerName,
         pieceId: request.pieceId,
-        from: result.delta?.movedFigure.fromTileId,
+        from: fromTileId,
         to: toTileId,
+        playerColor: player?.color,
         actionMessage,
       });
       
@@ -343,7 +349,6 @@ export class GameService {
     });
     
     await this.coreGameRepo.saveStateAfterMove(snapshot);
-    console.log(`[GameService] Calling startBotTurns from skipTurn`);
     this.startBotTurns(gameId);
 
     return { 
@@ -436,37 +441,20 @@ export class GameService {
     for (const turn of turns) {
       if (turn.skipped) {
         await this.coreGameRepo.saveStateAfterMove(turn.snapshot);
-        
-        // Publish skip event via WebSocket
-        const skipMessage = `${turn.playerName} skipped turn`;
-        this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", {
-          playerId: turn.playerName,
-          actionMessage: skipMessage,
-        });
+        // Skip event already published by BotService.handleTurnChange
         continue;
       }
 
-      // Publish dice roll
-      await this.eventRepository.saveEvent(
-        createGameEvent(gameId, GameEventType.DICE_ROLLED, {
-          playerId: turn.playerName,
-          diceValue: turn.diceValue,
-        }),
-      );
+      // BotService already published DICE_ROLLED and saved to database
+      // Just save the snapshot for skipped turns (handled above)
       
-      const diceMessage = `${turn.playerName} rolled ${turn.diceValue}`;
-      this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", {
-        playerId: turn.playerName,
-        diceValue: turn.diceValue,
-        actionMessage: diceMessage,
-      });
-
       if (
         turn.figureId !== undefined &&
         turn.fromTileId !== undefined &&
         turn.toTileId !== undefined &&
         turn.fromTileId !== turn.toTileId
       ) {
+        // Persist to database only (events already published by BotService)
         await this.eventRepository.saveEvent(
           createGameEvent(gameId, GameEventType.PIECE_MOVED, {
             playerId: turn.playerName,
@@ -476,19 +464,8 @@ export class GameService {
           }),
         );
         
-        const toTileDisplay = formatTileDisplay(turn.toTileId);
-        const moveMessage = `${turn.playerName} moved piece ${turn.figureId} to tile ${toTileDisplay}`;
-        this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
-          playerId: turn.playerName,
-          pieceId: turn.figureId,
-          to: turn.toTileId,
-          actionMessage: moveMessage,
-        });
-        
-        // Check for capture
+        // Check for capture - persist to database only (already published by BotService)
         if (turn.capturedPlayerName !== undefined && turn.capturedPieceId !== undefined) {
-          const captureMessage = `${turn.playerName} captured ${turn.capturedPlayerName}'s piece ${turn.capturedPieceId} on tile ${toTileDisplay}`;
-          
           await this.eventRepository.saveEvent(
             createGameEvent(gameId, GameEventType.PIECE_CAPTURED, {
               playerId: turn.playerName,
@@ -497,20 +474,10 @@ export class GameService {
               tileId: turn.toTileId,
             })
           );
-          
-          this.realtimePublisher?.gameAction(gameId, "PIECE_CAPTURED", {
-            playerId: turn.playerName,
-            capturedPlayerName: turn.capturedPlayerName,
-            capturedPieceId: turn.capturedPieceId,
-            tile: turn.toTileId,
-            actionMessage: captureMessage,
-          });
         }
       }
 
-      this.realtimePublisher?.gameUpdated(
-        this._toGameState(gameId, turn.snapshot, this.gameMetadata.get(gameId)?.level ?? 0),
-      );
+      // State update already emitted by BotService after each turn
     }
   }
 

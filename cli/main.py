@@ -548,6 +548,7 @@ Other:
             print(f"  First turn: {self.state.current_turn}")
             
             self._last_history_id = -1
+            self._seen_event_ids = set()
             self._websocket_available = False
             self.save_session()
             self._connect_websocket()
@@ -1007,28 +1008,41 @@ Other:
                     self._polling_active = False
                     break
 
-                self._check_for_new_actions()
-                
-                if current_turn != last_known_turn:
+                # Only check for new actions via polling when WebSocket is NOT connected
+                # WebSocket handles real-time action events without polling
+                if not self.state.websocket_connected:
+                    self._check_for_new_actions()
                     consecutive_same_turn = 0
                     last_known_turn = current_turn
                     self.state.current_turn = current_turn
                     self.save_session()
 
+                    # Notify about turn changes
+                    # When WebSocket is disconnected: show all turn notifications via polling
+                    # When WebSocket is connected: only show "YOUR TURN" notification (WebSocket shows other messages)
                     import time as time_module
                     current_time = time_module.time()
-
+                    show_delay = 0.5
+                    
+                    should_notify = False
                     if not self.state.websocket_connected:
-                        if current_time - self._last_turn_notification_time > 0.5:
-                            self._last_turn_notification_time = current_time
-                            if current_turn == self.state.player_name:
-                                print(f"\n>>> YOUR TURN! <<<")
-                            elif current_turn and str(current_turn).lower() != "none":
-                                print(f"\n[{current_turn}'s turn]")
+                        # WebSocket not connected - show all turn notifications
+                        should_notify = True
+                    elif current_turn == self.state.player_name:
+                        # Turn changed to human player - must notify since backend doesn't send this event
+                        should_notify = True
+                    
+                    if should_notify and current_time - self._last_turn_notification_time > show_delay:
+                        self._last_turn_notification_time = current_time
+                        if current_turn == self.state.player_name:
+                            print(f"\n>>> YOUR TURN! <<<")
+                        elif current_turn and str(current_turn).lower() != "none":
+                            print(f"\n[{current_turn}'s turn]")
                 else:
                     consecutive_same_turn += 1
                     if consecutive_same_turn >= 3:
                         consecutive_same_turn = 0
+                    
                 
                 if pawn_positions != last_pawn_positions:
                     last_pawn_positions = pawn_positions.copy()
@@ -1038,6 +1052,10 @@ Other:
 
     def _check_for_new_actions(self):
         """Check move history for new bot actions (polling fallback when WebSocket unavailable)"""
+        # Only use polling if WebSocket is not available
+        if self.state.websocket_connected:
+            return
+        
         if not self.state.game_id or not self.api:
             return
             
@@ -1054,6 +1072,28 @@ Other:
                     continue
                 
                 event_type = entry.get("eventType", "")
+                
+                # Use counter-based deduplication matching WebSocket handler
+                if not hasattr(self, '_event_counters'):
+                    self._event_counters = {}
+                if not hasattr(self, '_seen_event_ids'):
+                    self._seen_event_ids = set()
+                
+                player_key = f"{player}_{event_type}"
+                if player_key not in self._event_counters:
+                    self._event_counters[player_key] = 0
+                
+                # Generate current event key based on counter (before incrementing)
+                current_counter = self._event_counters[player_key]
+                event_id = f"{player}_{event_type}_{current_counter}"
+                
+                # If we've already seen this exact event, skip it
+                if event_id in self._seen_event_ids:
+                    continue
+                
+                # Mark as seen and increment counter for next event
+                self._seen_event_ids.add(event_id)
+                self._event_counters[player_key] += 1
 
                 if event_type == "DICE_ROLLED":
                     dice_value = entry.get("diceValue")
@@ -1061,7 +1101,8 @@ Other:
                 elif event_type == "PIECE_MOVED":
                     piece_id = entry.get("pieceId")
                     to_tile = entry.get("to", "")
-                    tile_display = self._format_tile_for_display(to_tile)
+                    from_tile = entry.get("from", "")
+                    tile_display = self._format_tile_for_display(to_tile, from_tile)
                     print(f"{player} moved piece {piece_id} to tile {tile_display}")
                 elif event_type == "PIECE_CAPTURED":
                     captured_player = entry.get("capturedPlayerName")
@@ -1076,7 +1117,7 @@ Other:
         except Exception:
             pass
 
-    def _format_tile_for_display(self, tile_id: str) -> str:
+    def _format_tile_for_display(self, tile_id: str, from_tile_id: str = None, player_color: str = None) -> str:
         """Format tile ID for display (same logic as backend formatTileDisplay)"""
         if not tile_id:
             return "?"
@@ -1098,6 +1139,14 @@ Other:
         elif tile_id.startswith("TRACK_"):
             is_safe = (num % 13 == 0 or num % 13 == 8)
             label = "SAFE SPACE" if is_safe else "BOARD"
+            
+            # Special case: exiting BASE onto own entry tile shows BOARD
+            ENTRY_POINTS = {"Blue": 0, "Red": 13, "Green": 26, "Yellow": 39}
+            if from_tile_id and "_BASE_" in from_tile_id and player_color:
+                entry_tile = ENTRY_POINTS.get(player_color)
+                if entry_tile is not None and num == entry_tile:
+                    label = "BOARD"
+            
             return f"{num}({label})"
         else:
             return str(num)
@@ -1113,74 +1162,95 @@ Other:
             return
         
         def notify():
-            current_time = time_module.time()
-            if current_time - self._last_action_time >= 0.5:
-                if player_name == self.state.player_name:
-                    print(f"\n>>> YOUR TURN! <<<")
-                else:
-                    print(f"\n[{player_name}'s turn]")
-
-        self._turn_notification_timer = threading.Timer(0.4, notify)
+            if self.state.current_turn == self.state.player_name:
+                print(f"\n>>> YOUR TURN! <<<", flush=True)
+            elif self.state.current_turn and str(self.state.current_turn).lower() != "none":
+                print(f"\n[{self.state.current_turn}'s turn]", flush=True)
+        
+        delay = 0.1 if player_name == self.state.player_name else 0.3
+        self._turn_notification_timer = threading.Timer(delay, notify)
         self._turn_notification_timer.start()
 
     def _on_game_state_update(self, state: Dict[str, Any]):
         current_turn = state.get("currentTurn")
+        
         if current_turn != self.state.current_turn:
             self.state.current_turn = current_turn
-            
-            import time as time_module
-            current_time = time_module.time()
-
-            if current_time - self._last_turn_notification_time > 0.5:
-                self._last_turn_notification_time = current_time
-                self._schedule_turn_notification(current_turn)
+            if self._turn_notification_timer and self._turn_notification_timer.is_alive():
+                self._turn_notification_timer.cancel()
+            self._schedule_turn_notification(current_turn)
 
     def _on_game_action(self, event: Dict[str, Any]):
         """Handle real-time action events from backend"""
         import time as time_module
         
-        event_type = event.get("event")
-        data = event.get("data", {})
+        # Backend sends: {type: "DICE_ROLLED", gameId: "...", playerId: "...", ...}
+        # NOT wrapped in {"event": "...", "data": {...}}
+        action_type = event.get("type")
+        player = event.get("playerId")
         
-        if event_type == "game:event":
-            action_type = data.get("type")
-            player = data.get("playerId")
+        if not action_type or not player:
+            return
 
-            if player == self.state.player_name:
-                return
+        if player == self.state.player_name:
+            return
+        
+        # Use counter-based deduplication to prevent duplicate event messages
+        # Key insight: increment counter ONLY after confirming this is a new event
+        if not hasattr(self, '_event_counters'):
+            self._event_counters = {}
+        if not hasattr(self, '_seen_event_ids'):
+            self._seen_event_ids = set()
+        
+        player_key = f"{player}_{action_type}"
+        if player_key not in self._event_counters:
+            self._event_counters[player_key] = 0
+        
+        # Generate current event key based on counter (before incrementing)
+        current_counter = self._event_counters[player_key]
+        event_key = f"{player}_{action_type}_{current_counter}"
+        
+        # If we've already seen this exact event, skip it
+        if event_key in self._seen_event_ids:
+            return
+        
+        # Mark as seen and increment counter for next event
+        self._seen_event_ids.add(event_key)
+        self._event_counters[player_key] += 1
 
-            self._last_action_time = time_module.time()
-            
-            action_message = data.get("actionMessage")
-            printed_message = False
-            
-            if action_message:
-                print(action_message)
-                printed_message = True
-            elif action_type == "DICE_ROLLED":
-                dice_value = data.get("diceValue")
-                print(f"{player} rolled {dice_value}")
-                printed_message = True
-            elif action_type == "PIECE_MOVED":
-                piece_id = data.get("pieceId")
-                to_tile = data.get("to")
-                tile_display = self._format_tile_for_display(to_tile)
-                print(f"{player} moved piece {piece_id} to tile {tile_display}")
-                printed_message = True
-            elif action_type == "PIECE_CAPTURED":
-                captured_player = data.get("capturedPlayerName")
-                captured_piece = data.get("capturedPieceId")
-                tile = data.get("tile")
-                tile_display = self._format_tile_for_display(tile)
-                capture_msg = f"{player} captured {captured_player}'s piece {captured_piece} on tile {tile_display}"
-                print(capture_msg)
-                printed_message = True
-            elif action_type == "TURN_SKIPPED":
-                print(f"{player} skipped turn")
-                printed_message = True
-
-            if printed_message and self._turn_notification_timer:
-                self._turn_notification_timer.cancel()
+        self._last_action_time = time_module.time()
+        
+        action_message = event.get("actionMessage")
+        printed_message = False
+        
+        if action_message:
+            print(action_message)
+            printed_message = True
+        elif action_type == "DICE_ROLLED":
+            dice_value = event.get("diceValue")
+            print(f"{player} rolled {dice_value}")
+            printed_message = True
+        elif action_type == "PIECE_MOVED":
+            piece_id = event.get("pieceId")
+            to_tile = event.get("to")
+            from_tile = event.get("from")
+            tile_display = self._format_tile_for_display(to_tile, from_tile, event.get("playerColor"))
+            print(f"{player} moved piece {piece_id} to tile {tile_display}")
+            printed_message = True
+        elif action_type == "PIECE_CAPTURED":
+            captured_player = event.get("capturedPlayerName")
+            captured_piece = event.get("capturedPieceId")
+            tile = event.get("tile")
+            tile_display = self._format_tile_for_display(tile)
+            capture_msg = f"{player} captured {captured_player}'s piece {captured_piece} on tile {tile_display}"
+            print(capture_msg)
+            printed_message = True
+        elif action_type == "TURN_SKIPPED":
+            print(f"{player} skipped turn")
+            printed_message = True
+        
+        # State update will arrive shortly after action event via WebSocket
+        # _on_game_state_update will handle turn notifications
 
     def _connect_websocket(self):
         if not self.state.game_id:
@@ -1199,6 +1269,7 @@ Other:
                 self.ws.set_state_callback(self._on_game_state_update)
                 self.ws.set_event_callback(self._on_game_action)
                 self.ws.join_game(self.state.game_id, self.state.player_name or "Player")
+                
                 print("[INFO] Real-time updates enabled via WebSocket")
                 started_any = True
             else:
