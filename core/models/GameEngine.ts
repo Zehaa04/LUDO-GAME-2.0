@@ -206,6 +206,7 @@ public async rollDice(playerName: string): Promise<number> {
 
   if (this.consecutiveSixes === 3) {
     this.handleThreeSixes();
+    this.lastDiceValue = null;
     await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
     return 0;
   }
@@ -434,13 +435,25 @@ public skipMove(playerName: string): GameSnapshot {
 }
 
   private handleThreeSixes(): void {
+    const player = this.currentPlayer();
+    
+    // Try to reset the last-moved piece first
+    let figure: Figure | undefined;
     if (this.lastMovedFigureId !== null) {
-      const player = this.currentPlayer();
-      const figure = player.figures.find(f => f.id === this.lastMovedFigureId);
-      if (figure) {
-        const homeSlot = `${player.color}_BASE_${figure.id}`;
-        this.board.moveFigure(figure, figure.currentTileId, homeSlot);
-      }
+      figure = player.figures.find(f => f.id === this.lastMovedFigureId);
+    }
+    
+    // If no last-moved piece, find any piece on the board (not in base/finish)
+    if (!figure) {
+      figure = player.figures.find(f => 
+        !f.currentTileId.includes("BASE") && !f.currentTileId.includes("FINISH")
+      );
+    }
+    
+    // Reset the piece to base
+    if (figure) {
+      const homeSlot = `${player.color}_BASE_${figure.id}`;
+      this.board.moveFigure(figure, figure.currentTileId, homeSlot);
     }
     this.advanceTurn();
   }

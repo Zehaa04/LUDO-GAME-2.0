@@ -693,14 +693,22 @@ Other:
 
         try:
             result = self.api.roll_dice(self.state.game_id, self.state.player_name or "Player")
-            self.state.dice_value = result.get("diceValue")
-            self.state.has_rolled = True
+            dice_value = result.get("diceValue")
+            
+            # Handle three consecutive sixes penalty
+            if dice_value == 0:
+                print(f"[PENALTY] Three consecutive sixes! Piece reset to base and turn lost.")
+                self.state.dice_value = None
+                self.state.has_rolled = False
+            else:
+                self.state.dice_value = dice_value
+                self.state.has_rolled = True
             
             action_message = result.get("actionMessage")
             if action_message:
                 print(action_message)
-            else:
-                print(f"Dice: {self.state.dice_value}")
+            elif dice_value != 0:
+                print(f"Dice: {dice_value}")
             
             game_state = result.get("gameState")
             if game_state:
@@ -867,31 +875,35 @@ Other:
 
         piece_key = f"{player_name}-{piece_id}" if player_name is not None and piece_id is not None else None
 
+        # Check if piece is on the main board (not in BASE/FINISH)
         if piece_key and pieces_on_board and piece_key in pieces_on_board:
-            if pos <= 3:
-                return f"{pos}(BASE)"
-            elif pos <= 51:
-                is_safe = (pos % 13 == 0 or pos % 13 == 8)
+            # Piece is on board - show BOARD/SAFE/HOME tags
+            if pos <= 51:
+                # Safe spaces are at indices where (pos % 13 === 0 || pos % 13 === 8)
+                # This includes entry points (0, 13, 26, 39) and star tiles (8, 21, 34)
+                is_safe = pos % 13 == 0 or pos % 13 == 8
                 label = "SAFE SPACE" if is_safe else "BOARD"
                 return f"{pos}({label})"
             elif 52 <= pos <= 998:
                 return f"{pos}(HOME)"
             elif pos == 999:
                 return "FINISHED"
-
-        if pos <= 3:
-            return f"{pos}(BASE)"
-        elif pos == 999:
-            return "FINISHED"
-        
-        if 4 <= pos <= 51:
-            is_safe = (pos % 13 == 0 or pos % 13 == 8)
-            label = "SAFE SPACE" if is_safe else "BOARD"
-            return f"{pos}({label})"
-        elif 52 <= pos <= 998:
-            return f"{pos}(HOME)"
+            else:
+                return str(pos)
         else:
-            return str(pos)
+            # Piece is in BASE or FINISH (not in piecesOnBoard)
+            if pos <= 3:
+                return f"{pos}(BASE)"
+            elif pos == 999:
+                return "FINISHED"
+            elif 4 <= pos <= 51:
+                is_safe = (pos % 13 == 0 or pos % 13 == 8)
+                label = "SAFE SPACE" if is_safe else "BOARD"
+                return f"{pos}({label})"
+            elif 52 <= pos <= 998:
+                return f"{pos}(HOME)"
+            else:
+                return str(pos)
 
     def cmd_history(self, args: list[str]):
         if not self.state.game_id:

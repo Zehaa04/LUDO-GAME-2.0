@@ -110,3 +110,11 @@ class LudoAPIClient:
             raise APIError(error_body or f"HTTP {e.code}", e.code)
         except urllib.error.URLError as e:
             raise APIError(f"Connection failed: {e.reason}")
+
+    def trigger_three_sixes(self, game_id: str, player_name: str) -> Dict[str, Any]:
+        """Debug endpoint to trigger three consecutive sixes penalty"""
+        return self._request(
+            "POST",
+            f"/api/games/{game_id}/debug/three-sixes",
+            {"playerName": player_name}
+        )

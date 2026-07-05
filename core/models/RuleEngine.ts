@@ -277,7 +277,7 @@ export class RuleEngine {
     if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
     return {
       valid:           true,
-      grantsExtraRoll: true,
+      grantsExtraRoll: diceValue === 6 || (this.friendlyFire && this.noSafeSpace),
       capturedFigure:  target,
       restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
     };

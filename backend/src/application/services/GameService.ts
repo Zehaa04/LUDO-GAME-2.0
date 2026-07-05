@@ -234,15 +234,22 @@ export class GameService {
     );
 
     const hasExtraTurn = diceValue === 6;
-    const actionMessage = hasExtraTurn 
-      ? `${playerName} rolled ${diceValue} - extra turn!`
-      : `${playerName} rolled ${diceValue}`;
+    const hasThreeSixesPenalty = diceValue === 0;
+    const actionMessage = hasThreeSixesPenalty
+      ? `${playerName} rolled three sixes - piece reset and turn lost!`
+      : hasExtraTurn 
+        ? `${playerName} rolled ${diceValue} - extra turn!`
+        : `${playerName} rolled ${diceValue}`;
     
     this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", { 
       playerId: playerName, 
       diceValue,
       actionMessage,
     });
+
+    if (!hasExtraTurn) {
+      this.startBotTurns(gameId);
+    }
 
     return { 
       diceValue, 

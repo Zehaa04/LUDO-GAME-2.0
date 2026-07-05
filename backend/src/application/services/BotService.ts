@@ -128,9 +128,12 @@ export class BotService {
         console.log(`[BotService] Rolled ${diceValue} for ${bot.playerName}`);
         
         const hasExtraTurn = diceValue === 6;
-        const actionMessage = hasExtraTurn
-          ? `${bot.playerName} rolled ${diceValue} - extra turn!`
-          : `${bot.playerName} rolled ${diceValue}`;
+        const hasThreeSixesPenalty = diceValue === 0;
+        const actionMessage = hasThreeSixesPenalty
+          ? `${bot.playerName} rolled three sixes - piece reset and turn lost!`
+          : hasExtraTurn
+            ? `${bot.playerName} rolled ${diceValue} - extra turn!`
+            : `${bot.playerName} rolled ${diceValue}`;
           
         console.log(`[BotService] Publishing DICE_ROLLED event`);
         this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", { 
@@ -326,26 +329,50 @@ export class BotService {
               fromTileId,
               playerColor: bot.playerColor as any,
             });
-            const actionMessage = `${bot.playerName} moved piece ${decision.figureId} to tile ${toTileDisplay}`;
             
-            // Persist to database
-            await this.eventRepository.saveEvent(
-              createGameEvent(gameId, GameEventType.PIECE_MOVED, {
+            // Check if this move resulted in a capture
+            if (capturedPlayerName !== undefined && capturedPieceId !== undefined) {
+              // Publish ONLY the capture message (not the move message)
+              const captureMessage = `${bot.playerName} captured ${capturedPlayerName}'s piece ${capturedPieceId} on tile ${toTileDisplay}`;
+              
+              await this.eventRepository.saveEvent(
+                createGameEvent(gameId, GameEventType.PIECE_CAPTURED, {
+                  playerId: bot.playerName,
+                  capturedPlayerName,
+                  capturedPieceId,
+                  tileId: toTileId,
+                })
+              );
+              
+              this.realtimePublisher?.gameAction(gameId, "PIECE_CAPTURED", {
+                playerId: bot.playerName,
+                capturedPlayerName,
+                capturedPieceId,
+                tile: toTileId,
+                actionMessage: captureMessage,
+              });
+            } else {
+              // No capture - publish normal move message
+              const actionMessage = `${bot.playerName} moved piece ${decision.figureId} to tile ${toTileDisplay}`;
+              
+              await this.eventRepository.saveEvent(
+                createGameEvent(gameId, GameEventType.PIECE_MOVED, {
+                  playerId: bot.playerName,
+                  pieceId: decision.figureId,
+                  from: fromTileId,
+                  to: toTileId,
+                })
+              );
+              
+              this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
                 playerId: bot.playerName,
                 pieceId: decision.figureId,
                 from: fromTileId,
                 to: toTileId,
-              })
-            );
-            
-            this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
-              playerId: bot.playerName,
-              pieceId: decision.figureId,
-              from: fromTileId,
-              to: toTileId,
-              playerColor: bot.playerColor,
-              actionMessage,
-            });
+                playerColor: bot.playerColor,
+                actionMessage,
+              });
+            }
           }
           
           // Emit state update immediately after bot move completes
@@ -412,13 +439,30 @@ export class BotService {
     for (const player of snapshot.players) {
       for (const figure of player.figures) {
         const pieceId = figure.id;
-        const position = figure.currentTileId?.includes("_FINISH") ? 
-          parseInt(figure.currentTileId.split("_").pop() || "0") : 
-          0;
+        const tileId = figure.currentTileId;
         
-        if (!figure.currentTileId?.includes("_BASE_") && !figure.currentTileId?.includes("_FINISH")) {
-          pawnPositions[`piece_${pieceId}`] = position;
+        // Skip BASE and FINISH tiles - they're tracked separately via piecesOnBoard
+        if (!tileId || tileId.includes("_BASE_") || tileId.endsWith("_FINISH")) {
+          continue;
         }
+        
+        // Extract position from tile ID
+        let position: number;
+        if (tileId.startsWith("TRACK_")) {
+          // TRACK_40 -> 40
+          position = parseInt(tileId.split("_")[1] || "0");
+        } else if (tileId.includes("_COLUMN_")) {
+          // Red_COLUMN_2 -> 52 + 2 = 54 (home column positions start at 52)
+          const columnNum = parseInt(tileId.split("_COLUMN_")[1] || "0");
+          position = 52 + columnNum;
+        } else {
+          // Fallback
+          position = 0;
+        }
+        
+        // Use format expected by CLI: "PlayerName-pieceId"
+        const key = `${player.name}-${pieceId}`;
+        pawnPositions[key] = position;
       }
     }
     
@@ -435,7 +479,7 @@ export class BotService {
         const isOnFinish = tileId?.endsWith("_FINISH");
         
         if (!isOnBase && !isOnFinish) {
-          piecesOnBoard.push(`${player.name}_piece_${figure.id}`);
+          piecesOnBoard.push(`${player.name}-${figure.id}`);
         }
       }
     }
