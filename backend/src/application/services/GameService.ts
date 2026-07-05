@@ -50,6 +50,7 @@ export interface MoveHistoryEntry {
   to?: string;
   capturedPlayerName?: string;
   capturedPieceId?: number;
+  tile?: string;
 }
 
 export class GameService {
@@ -384,6 +385,7 @@ export class GameService {
           to: event.type === GameEventType.PIECE_MOVED ? (payload.to as string) : undefined,
           capturedPlayerName: event.type === GameEventType.PIECE_CAPTURED ? (payload.capturedPlayerName as string) : undefined,
           capturedPieceId: event.type === GameEventType.PIECE_CAPTURED ? (payload.capturedPieceId as number) : undefined,
+          tile: event.type === GameEventType.PIECE_CAPTURED ? (payload.tileId as string) : undefined,
         };
       });
   }
