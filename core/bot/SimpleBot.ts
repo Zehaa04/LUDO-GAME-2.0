@@ -65,6 +65,8 @@ export class SimpleBot {
 
 
   async makeSmartMove(playerName: string, diceValue: number): Promise<{ figureId: number; diceValue: number } | null> {
+    const myFigures = this.getMyFigures();
+    
     let figureId: number | null = null;
 
     // Priority 1: Capture enemy
@@ -135,6 +137,9 @@ export class SimpleBot {
       const tile = this.boardReader.getTile(destination);
       if (!tile) continue;
 
+      // Skip if destination is full (barricade)
+      if (tile.currentFigures.length >= 2) continue;
+
       // Cannot capture on safe spaces
       if (this.isTileSafe(destination)) {
         continue;
@@ -162,10 +167,13 @@ export class SimpleBot {
         const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
         if (!destination) continue;
 
-        // Check if move lands on safe space
         const tile = this.boardReader.getTile(destination);
         if (!tile) continue;
 
+        // Skip if destination is full (barricade)
+        if (tile.currentFigures.length >= 2) continue;
+
+        // Check if move lands on safe space
         if (this.isTileSafe(destination)) {
           return figure.id;
         }
@@ -198,7 +206,17 @@ export class SimpleBot {
       const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
       if (!destination) continue;
 
-      if (this.isTileSafe(destination)) {
+      const tile = this.boardReader.getTile(destination);
+      if (!tile) continue;
+
+      // Skip if destination is full (barricade)
+      if (tile.currentFigures.length >= 2) {
+        continue;
+      }
+
+      const isSafe = this.isTileSafe(destination);
+      
+      if (isSafe) {
         return figure.id;
       }
     }
@@ -233,6 +251,9 @@ export class SimpleBot {
       const tile = this.boardReader.getTile(destination);
       if (!tile) continue;
 
+      // Skip if destination is full (barricade)
+      if (tile.currentFigures.length >= 2) continue;
+
       // Check if we can form blockage (2+ own figures on same tile)
       const ownFiguresOnTile = tile.currentFigures.filter(f => f.color === this.botColor);
       if (ownFiguresOnTile.length === 1) {
@@ -258,9 +279,18 @@ export class SimpleBot {
       }
 
       const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
-      if (destination) {
-        movableFigures.push(figure);
+      
+      if (!destination) continue;
+
+      const tile = this.boardReader.getTile(destination);
+      if (!tile) continue;
+
+      // Skip if destination is full (barricade)
+      if (tile.currentFigures.length >= 2) {
+        continue;
       }
+
+      movableFigures.push(figure);
     }
     
     if (movableFigures.length === 0) {

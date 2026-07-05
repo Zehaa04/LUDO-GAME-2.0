@@ -40,7 +40,7 @@ export class BotService {
   ) {}
 
   addBot(gameId: string, game: Game): void {
-    console.log(`[BotService] addBot called for game ${gameId}`);
+
     
     this.games.set(gameId, game);
 
@@ -49,7 +49,7 @@ export class BotService {
       .getSnapshot()
       .players.find((candidate) => candidate.isAI && !registeredBots.has(candidate.name));
 
-    console.log(`[BotService] Found AI player: ${player?.name || 'NONE'}`);
+
 
     if (!player) {
       throw new Error("No unregistered AI player found in game");
@@ -66,7 +66,7 @@ export class BotService {
     });
     this.bots.set(gameId, registeredBots);
     
-    console.log(`[BotService] Bot registered successfully. Total bots for game: ${registeredBots.size}`);
+
   }
 
   removeBot(gameId: string, playerName: string): void {
@@ -82,10 +82,10 @@ export class BotService {
   }
 
   async handleTurnChange(gameId: string): Promise<BotTurnResult[]> {
-    console.log(`[BotService] handleTurnChange called for game ${gameId}`);
-    console.log(`[BotService] runningGames has ${gameId}: ${this.runningGames.has(gameId)}`);
-    console.log(`[BotService] games Map has ${gameId}: ${this.games.has(gameId)}`);
-    console.log(`[BotService] bots Map has ${gameId}: ${this.bots.has(gameId)}`);
+
+
+
+
     
     if (this.runningGames.has(gameId)) {
       return [];
@@ -93,8 +93,8 @@ export class BotService {
 
     const game = this.games.get(gameId);
     const gameBots = this.bots.get(gameId);
-    console.log(`[BotService] game object: ${game ? 'FOUND' : 'MISSING'}`);
-    console.log(`[BotService] gameBots object: ${gameBots ? 'FOUND' : 'MISSING'}, size: ${gameBots?.size || 0}`);
+
+
     
     if (!game || !gameBots) {
       return [];
@@ -106,7 +106,7 @@ export class BotService {
     try {
       for (let turn = 0; turn < 20; turn += 1) {
         const beforeRoll = game.getSnapshot();
-        console.log(`[BotService] Loop iteration ${turn}: currentPlayer=${beforeRoll.currentPlayerName}, isGameOver=${beforeRoll.isGameOver}`);
+
         
         if (beforeRoll.isGameOver) {
           this.unregisterGame(gameId);
@@ -114,7 +114,7 @@ export class BotService {
         }
 
         const bot = gameBots.get(beforeRoll.currentPlayerName);
-        console.log(`[BotService] Looking for bot: ${beforeRoll.currentPlayerName}, found: ${bot ? 'YES' : 'NO'}`);
+
         
         if (!bot) {
           break;
@@ -123,9 +123,9 @@ export class BotService {
         // Small delay to allow polling to detect events individually
         await new Promise(resolve => setTimeout(resolve, 900));
 
-        console.log(`[BotService] Rolling dice for ${bot.playerName}`);
+
         const diceValue = beforeRoll.lastDiceValue ?? await game.rollDice(bot.playerName);
-        console.log(`[BotService] Rolled ${diceValue} for ${bot.playerName}`);
+
         
         const hasExtraTurn = diceValue === 6;
         const hasThreeSixesPenalty = diceValue === 0;
@@ -135,7 +135,7 @@ export class BotService {
             ? `${bot.playerName} rolled ${diceValue} - extra turn!`
             : `${bot.playerName} rolled ${diceValue}`;
           
-        console.log(`[BotService] Publishing DICE_ROLLED event`);
+
         this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", { 
           playerId: bot.playerName, 
           diceValue,
@@ -143,7 +143,7 @@ export class BotService {
         });
         
         const afterRoll = game.getSnapshot();
-        console.log(`[BotService] After roll: currentPlayer=${afterRoll.currentPlayerName}, lastDiceValue=${afterRoll.lastDiceValue}`);
+
 
         if (
           afterRoll.currentPlayerName !== bot.playerName ||
@@ -197,7 +197,7 @@ export class BotService {
           continue;
         }
 
-        console.log(`[BotService] Preparing to make move decision for ${bot.playerName}`);
+
         
         const playerBeforeMove = afterRoll.players.find(
           (player) => player.name === bot.playerName,
@@ -218,14 +218,14 @@ export class BotService {
           }
         }
         
-        console.log(`[BotService] Calling makeSmartMove for ${bot.playerName} with dice=${diceValue}`);
+
         
         try {
           const decision = await bot.instance.makeSmartMove(bot.playerName, diceValue);
-          console.log(`[BotService] makeSmartMove returned: ${decision ? `pieceId=${decision.figureId}` : 'NULL'}`);
+
 
           if (!decision) {
-            console.log(`[BotService] Decision was NULL, skipping move for ${bot.playerName}`);
+
             
             // Persist dice roll to database
             await this.eventRepository.saveEvent(
@@ -272,16 +272,16 @@ export class BotService {
             continue;
           }
 
-          console.log(`[BotService] Getting snapshot after move for ${bot.playerName}`);
+
           const afterMove = game.getSnapshot();
-          console.log(`[BotService] Got afterMove snapshot`);
+
           
           const figureBeforeMove = playerBeforeMove?.figures.find((figure) => figure.id === decision.figureId);
           const figureAfterMove = afterMove.players
             .find((player) => player.name === bot.playerName)
             ?.figures.find((figure) => figure.id === decision.figureId);
           
-          console.log(`[BotService] Figure before: ${figureBeforeMove?.currentTileId}, after: ${figureAfterMove?.currentTileId}`);
+
           
           // Detect capture: check if any enemy piece returned to BASE that wasn't there before
           let capturedPlayerName: string | undefined;

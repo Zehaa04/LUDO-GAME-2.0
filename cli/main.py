@@ -760,11 +760,26 @@ Other:
             )
 
             if result.get("valid"):
-                action_message = result.get("actionMessage")
-                if action_message:
-                    print(action_message)
+                # Check if capture occurred by inspecting delta
+                delta = result.get("delta", {})
+                captured_figure = delta.get("capturedFigure")
+                
+                if captured_figure:
+                    # Capture occurred - construct and display capture message
+                    captured_player = captured_figure.get("playerName", "unknown")
+                    captured_piece_id = captured_figure.get("figureId", "?")
+                    # Use movedFigure's destination tile (where capture occurred)
+                    to_tile_id = delta.get("movedFigure", {}).get("toTileId", "")
+                    tile_display = self._format_tile_for_display(to_tile_id)
+                    print(f"{self.state.player_name} captured {captured_player}'s piece {captured_piece_id} on tile {tile_display}")
                 else:
-                    print(f"[OK] Moved piece {piece_id}")
+                    # No capture - show normal move message
+                    action_message = result.get("actionMessage")
+                    if action_message:
+                        print(action_message)
+                    else:
+                        print(f"[OK] Moved piece {piece_id}")
+                
                 self.state.dice_value = None
                 self.state.has_rolled = False
                 
@@ -920,10 +935,21 @@ Other:
             for i, move in enumerate(history[-10:], 1):
                 ts = move.get("timestamp", "")[:19].replace("T", " ")
                 player = move.get("playerId", "Unknown")
-                piece = move.get("pieceId", "?")
-                from_pos = move.get("from", "?")
-                to_pos = move.get("to", "?")
-                print(f"  {i}. [{ts}] {player}: piece {piece} {from_pos} -> {to_pos}")
+                event_type = move.get("eventType", "")
+                
+                if event_type == "PIECE_CAPTURED":
+                    captured_player = move.get("capturedPlayerName", "?")
+                    captured_piece = move.get("capturedPieceId", "?")
+                    tile = move.get("tile", "?")
+                    print(f"  {i}. [{ts}] {player}: captured {captured_player}'s piece {captured_piece} on {tile}")
+                elif event_type == "DICE_ROLLED":
+                    dice_value = move.get("diceValue", "?")
+                    print(f"  {i}. [{ts}] {player}: rolled {dice_value}")
+                else:
+                    piece = move.get("pieceId", "?")
+                    from_pos = move.get("from", "?")
+                    to_pos = move.get("to", "?")
+                    print(f"  {i}. [{ts}] {player}: piece {piece} {from_pos} -> {to_pos}")
         except APIError as e:
             print(f"[ERROR] Failed to get history: {e}")
 
@@ -1123,7 +1149,7 @@ Other:
                 elif event_type == "PIECE_CAPTURED":
                     captured_player = entry.get("capturedPlayerName")
                     captured_piece = entry.get("capturedPieceId")
-                    tile = entry.get("to", "")
+                    tile = entry.get("tile", "")
                     tile_display = self._format_tile_for_display(tile)
                     print(f"{player} captured {captured_player}'s piece {captured_piece} on tile {tile_display}")
                 elif event_type == "TURN_SKIPPED":

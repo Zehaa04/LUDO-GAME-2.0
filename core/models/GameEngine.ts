@@ -119,8 +119,15 @@ export class GameEngine {
     
     for (let i = 0; i < config.numOfAiPlayers; i++) {
       const colorIndex = config.playerNames.length + i;
+      const assignedColor = shuffledColors[colorIndex];
+      
+      // Override AI name to match actual color assignment (e.g., "AI_RED" → "AI_YELLOW")
+      const finalAiName = aiNames[i].startsWith("AI_") 
+        ? `AI_${assignedColor}` 
+        : aiNames[i];
+      
       this.players.push(
-        new Player(true, aiNames[i], shuffledColors[colorIndex])
+        new Player(true, finalAiName, assignedColor)
       );
     }
 
