@@ -225,6 +225,23 @@ export class GamesController {
   }
 
   /**
+   * POST /api/games/:id/activate
+   * Loads a game from database into memory if it exists but isn't loaded
+   */
+  async activateGame(req: Request, res: Response): Promise<void> {
+    try {
+      const state = await this.gameService.activateGame(req.params.id);
+      if (!state) {
+        res.status(404).json({ error: "Game not found in database" });
+        return;
+      }
+      res.json({ message: "Game activated", gameState: state });
+    } catch (err: any) {
+      throw err;
+    }
+  }
+
+  /**
    * GET /api/games/:id/history
    */
   async getMoveHistory(req: Request, res: Response): Promise<void> {

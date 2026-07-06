@@ -716,7 +716,11 @@ Other:
             self.save_session()
         except APIError as e:
             error_msg = str(e)
-            if "not this player's turn" in error_msg.lower():
+            if "not loaded in memory" in error_msg.lower() or "game not found" in error_msg.lower():
+                print("[INFO] Game session lost. Attempting to restore...")
+                self.cmd_restore([self.state.game_id])
+                return
+            elif "not this player's turn" in error_msg.lower():
                 self._refresh_game_state()
                 print(f"[USER ERROR] It's not your turn yet. Current: {self.state.current_turn}")
             elif "already rolled" in error_msg.lower():
@@ -801,7 +805,11 @@ Other:
             print("[USER ERROR] Invalid piece ID. Must be a number 0-3.")
         except APIError as e:
             error_msg = str(e)
-            if "not this player's turn" in error_msg.lower():
+            if "not loaded in memory" in error_msg.lower() or "game not found" in error_msg.lower():
+                print("[INFO] Game session lost. Attempting to restore...")
+                self.cmd_restore([self.state.game_id])
+                return
+            elif "not this player's turn" in error_msg.lower():
                 self._refresh_game_state()
                 print(f"[SYSTEM ERROR] The server says it's not your turn. Current: {self.state.current_turn}")
             else:
@@ -834,7 +842,11 @@ Other:
             self._update_game_state(gameState)
         except APIError as e:
             error_msg = str(e)
-            if "not this player's turn" in error_msg.lower():
+            if "not loaded in memory" in error_msg.lower() or "game not found" in error_msg.lower():
+                print("[INFO] Game session lost. Attempting to restore...")
+                self.cmd_restore([self.state.game_id])
+                return
+            elif "not this player's turn" in error_msg.lower():
                 self._refresh_game_state()
                 print(f"[USER ERROR] It's not your turn to skip. Current: {self.state.current_turn}")
             else:
@@ -851,6 +863,35 @@ Other:
             self._print_state(result)
         except APIError as e:
             print(f"[ERROR] Failed to get status: {e}")
+
+    def cmd_restore(self, args: list[str]):
+        """Restore a game from database by ID or use current session game ID"""
+        game_id = args[0] if args else self.state.game_id
+        
+        if not game_id:
+            print("[ERROR] No game ID provided and no active game in session.")
+            print("Usage: restore <game-id>")
+            return
+        
+        try:
+            print(f"[INFO] Attempting to restore game: {game_id}...")
+            result = self.api.activate_game(game_id)
+            
+            self.state.game_id = game_id
+            game_state = result.get("gameState")
+            if game_state:
+                self._update_game_state(game_state)
+            
+            print(f"[OK] Game restored successfully!")
+            self._refresh_game_state()
+            game = self.api.get_game(game_id)
+            self._print_state(game)
+        except APIError as e:
+            error_msg = str(e)
+            if "not found" in error_msg.lower():
+                print(f"[ERROR] Game not found in database: {game_id}")
+            else:
+                print(f"[ERROR] Restore failed: {error_msg}")
 
     def _print_state(self, game: dict):
         level = game.get('level', 0)

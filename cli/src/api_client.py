@@ -91,6 +91,10 @@ class LudoAPIClient:
     def skip_turn(self, game_id: str, player_name: str) -> Dict[str, Any]:
         return self._request("POST", f"/api/games/{game_id}/skip", {"playerName": player_name})
 
+    def activate_game(self, game_id: str) -> Dict[str, Any]:
+        """Activate a game from database into memory"""
+        return self._request("POST", f"/api/games/{game_id}/activate")
+
     def get_history(self, game_id: str) -> list:
         return self._request("GET", f"/api/games/{game_id}/history")
 

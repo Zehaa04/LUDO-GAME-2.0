@@ -120,6 +120,7 @@ export function createApp({
   app.post("/api/games/:id/roll", asyncHandler(gamesCtrl.rollDice.bind(gamesCtrl)));
   app.post("/api/games/:id/move", asyncHandler(gamesCtrl.movePiece.bind(gamesCtrl)));
   app.post("/api/games/:id/skip", asyncHandler(gamesCtrl.skipTurn.bind(gamesCtrl)));
+  app.post("/api/games/:id/activate", asyncHandler(gamesCtrl.activateGame.bind(gamesCtrl)));
   app.get("/api/games/:id/history", asyncHandler(gamesCtrl.getMoveHistory.bind(gamesCtrl)));
   app.get("/api/games/:id/text-state", asyncHandler(gamesCtrl.getTextState.bind(gamesCtrl)));
 

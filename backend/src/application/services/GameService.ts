@@ -113,6 +113,15 @@ export class GameService {
     return snapshot ? { ...state, snapshot } : state;
   }
 
+  async activateGame(id: string): Promise<GameState | null> {
+    try {
+      await this._requireGame(id);
+      return await this.getGameById(id);
+    } catch (e) {
+      return null;
+    }
+  }
+
   async createGame(
     playerNamesOrLevel?: string[] | GameLevel,
     level: GameLevel = 0,
@@ -223,7 +232,7 @@ export class GameService {
   }
 
   async rollDice(gameId: string, playerName: string): Promise<RollResult & { actionMessage: string }> {
-    const game = this._requireGame(gameId);
+    const game = await this._requireGame(gameId);
     const diceValue = await game.rollDice(playerName);
     const snapshot = game.getSnapshot();
 
@@ -260,7 +269,7 @@ export class GameService {
   }
 
   async movePiece(gameId: string, request: MoveRequest): Promise<MoveResult & { actionMessage?: string }> {
-    const game = this._requireGame(gameId);
+    const game = await this._requireGame(gameId);
 
     const result = await game.handleMoveRequest({
       currentPlayerTurn: request.playerName,
@@ -342,7 +351,7 @@ export class GameService {
   async skipTurn(gameId: string, playerName: string): Promise<GameState & { actionMessage: string }> {
     console.log(`[GameService] skipTurn called for ${playerName} in game ${gameId}`);
     
-    const game = this._requireGame(gameId);
+    const game = await this._requireGame(gameId);
     const snapshot = game.skipMove(playerName);
     await this.eventRepository.saveEvent(
       createGameEvent(gameId, GameEventType.TURN_SKIPPED, {
@@ -414,9 +423,37 @@ export class GameService {
     ].join("\n");
   }
 
-  private _requireGame(gameId: string): Game {
-    const game = this.games.get(gameId);
+  private async _requireGame(gameId: string): Promise<Game> {
+    let game = this.games.get(gameId);
+    
     if (!game) {
+      const metadata = await this.gameManagementRepository.getGameById(gameId);
+      if (metadata) {
+        const snapshot = await this.coreGameRepo.loadLatestState(gameId);
+        if (snapshot) {
+          const humanPlayers = metadata.players.filter(p => !p.startsWith("AI_"));
+          const aiPlayers = metadata.players.filter(p => p.startsWith("AI_"));
+          
+          const config = {
+            noSafeSpace: metadata.level >= 2,
+            friendlyFire: metadata.level >= 3,
+            restrictedMovements: metadata.level >= 4,
+            randomEvents: metadata.level === 1 || metadata.level >= 2,
+            playerNames: humanPlayers,
+            numOfAiPlayers: aiPlayers.length,
+            aiPlayerNames: aiPlayers,
+            gameFormat: this.resolveGameFormat(humanPlayers.length, aiPlayers.length),
+            mode: Mode.Online,
+            level: metadata.level,
+          };
+
+          game = new Game(config, this.diceService, this.coreGameRepo);
+          this.games.set(gameId, game);
+          this.gameMetadata.set(gameId, { level: metadata.level });
+          return game;
+        }
+      }
+      
       throw new Error("Game not found or not loaded in memory");
     }
     return game;
