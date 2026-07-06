@@ -710,6 +710,10 @@ function LudoBoard() {
   const [isBusy, setIsBusy] = useState(false);
   const [recentEvent, setRecentEvent] = useState<{ message: string; timestamp: number } | null>(null);
 
+  // Refs used by realtime handlers and AI loop
+  const backendSnapshotRef = useRef<GameSnapshot | null>(null);
+  const eventTimeoutRef = useRef<number | null>(null);
+
   // Determine if safe spaces should be inactive based on level settings
   const noSafeSpacesActive = useMemo(() => {
     const levelSettings = getLevelSettings(selectedLevelNumber);
@@ -1037,6 +1041,11 @@ function LudoBoard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Keep a ref mirror of backendSnapshot for realtime handler comparisons
+  useEffect(() => {
+    backendSnapshotRef.current = backendSnapshot;
+  }, [backendSnapshot]);
+
   useEffect(() => {
     if (!backendGameId) return;
     const unsubscribeUpdates = subscribeToGameUpdates((game) => {
@@ -1279,6 +1288,133 @@ function LudoBoard() {
       setIsBusy(false);
     }
   };
+
+  // -----------------------
+  // Client-side AI turn runner
+  // -----------------------
+  const aiRunningRef = useRef(false);
+  const aiErrorCooldownRef = useRef<number | null>(null);
+
+  async function runAiTurnsLoop() {
+    if (aiRunningRef.current) return;
+    // respect cooldown after a failed AI server action
+    if (aiErrorCooldownRef.current && Date.now() < aiErrorCooldownRef.current) return;
+    aiRunningRef.current = true;
+
+    try {
+      // Loop while current player is an AI
+      while (
+        backendSnapshot &&
+        backendSnapshot.currentPlayerName &&
+        backendSnapshot.players.some((p) => p.name === backendSnapshot.currentPlayerName && p.isAI) &&
+        !backendSnapshot.isGameOver
+      ) {
+        const aiName = backendSnapshot.currentPlayerName;
+
+        // small delay so UI can update between AI actions
+        await new Promise((r) => setTimeout(r, 300));
+
+        // 1) Attempt to roll dice for AI
+        try {
+          const rolled = await rollDice(backendGameId, aiName);
+          const normalized = normalizeGameSnapshot(rolled, backendGameId);
+          setBackendSnapshot(normalized);
+          playGameSound("roll");
+        } catch (err) {
+          console.error("AI roll failed", err);
+          // set short cooldown to avoid retry storms
+          aiErrorCooldownRef.current = Date.now() + 5000;
+          break;
+        }
+
+        // small delay to allow server to process
+        await new Promise((r) => setTimeout(r, 300));
+
+        // Refresh snapshot from state after roll
+        let snapshotAfterRoll: GameSnapshot | null = backendSnapshot;
+        try {
+          const refetched = await getGame(backendGameId);
+          snapshotAfterRoll = normalizeGameSnapshot(refetched, backendGameId);
+          setBackendSnapshot(snapshotAfterRoll);
+        } catch (e) {
+          console.error("Failed to refetch game after AI roll", e);
+        }
+
+        // 2) If a move is possible, pick the first movable piece and move it
+        const movablePieces = allPieces.filter((piece) => {
+          if (!snapshotAfterRoll) return false;
+          // piece belongs to current AI player
+          if (piece.playerName !== snapshotAfterRoll.currentPlayerName) return false;
+          // needs a dice value present
+          if (snapshotAfterRoll.lastDiceValue === null) return false;
+          // cannot move finished pieces
+          if (piece.isFinished) return false;
+          // base piece requires a six
+          if (isPieceInBase(piece) && snapshotAfterRoll.lastDiceValue !== 6) return false;
+          return true;
+        });
+
+        if (movablePieces.length === 0) {
+          // No valid move — skip
+          try {
+            const skipped = await skipMove(backendGameId, aiName);
+            const normalized = normalizeGameSnapshot(skipped, backendGameId);
+            setBackendSnapshot(normalized);
+            playGameSound("move");
+            // continue loop to check next player
+            continue;
+          } catch (err) {
+            console.error("AI skip failed", err);
+            aiErrorCooldownRef.current = Date.now() + 5000;
+            break;
+          }
+        }
+
+        // Try moving the first movable piece
+        const chosen = movablePieces[0];
+        try {
+          const moveResult = await movePiece(backendGameId, {
+            currentPlayerTurn: snapshotAfterRoll?.currentPlayerName ?? aiName,
+            diceValue: snapshotAfterRoll?.lastDiceValue ?? 0,
+            pieceId: chosen.pieceId ?? 0,
+            playerName: aiName,
+          });
+
+          if (moveResult.snapshot) {
+            const normalized = normalizeGameSnapshot(moveResult.snapshot, backendGameId);
+            setBackendSnapshot(normalized);
+          } else {
+            const refetched = await getGame(backendGameId);
+            setBackendSnapshot(normalizeGameSnapshot(refetched, backendGameId));
+          }
+
+          // play sound for move
+          playGameSound("move");
+        } catch (err) {
+          console.error("AI move failed", err);
+          aiErrorCooldownRef.current = Date.now() + 5000;
+          break;
+        }
+
+        // small delay between AI moves
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    } finally {
+      aiRunningRef.current = false;
+    }
+  }
+
+  // Trigger AI loop whenever backend snapshot updates and it's an AI's turn
+  useEffect(() => {
+    if (!backendSnapshot || !backendGameId) return;
+    const currentIsAi = backendSnapshot.players.some(
+      (p) => p.name === backendSnapshot.currentPlayerName && p.isAI
+    );
+    if (currentIsAi) {
+      void runAiTurnsLoop();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendSnapshot?.gameId, backendSnapshot?.currentPlayerName, backendGameId]);
 
   const handleNewGame = async () => {
     localStorage.removeItem("game-id");
