@@ -267,14 +267,34 @@ Game Commands:
   text                    Show accessible text state (screen reader friendly)
   history                 Show move history
 
-Position Numbers (in status output):
-  0           = Base (starting area, needs roll of 6 to exit)
-  1-40        = Main track (circular path around board)
-  41-50       = Safety zone (cannot be captured here)
-  51-56       = Final stretch (racing to finish)
-  HOME        = Finished! (piece reached the end)
+Position Numbers Explained:
+  BASE (0-3)      = Starting area - pieces wait here for a roll of 6 to exit
+                    Each player has 4 base slots (0, 1, 2, 3)
   
-Safe tiles: 0, 8, 13, 21, 26, 34, 39, 47 (immune to capture)
+  BOARD (0-51)    = Main circular track - 52 tiles shared by all players
+                    Danger zone: pieces can be captured here (except on safe spaces)
+                    Position 0 = Blue entry point, 13 = Red entry, 
+                    26 = Green entry, 39 = Yellow entry
+  
+  SAFE SPACE      = Protected board tiles where capture is NOT allowed
+                    Located at positions: 0, 8, 13, 21, 26, 34, 39, 47
+                    Pattern: every 13th tile (entry points + star tiles)
+  
+  HOME (0-5)      = Safety zone column - cannot be captured once entered
+                    Each player has their own home column
+                    6 steps from track entry to finish
+  
+  FINISHED        = Piece reached the goal! (all 4 pieces must finish to win)
+
+Important: Position numbers reuse the same range (0-51) for different areas:
+  - BASE position 0 = First slot in your starting area (waiting to enter)
+  - BOARD position 0 = Blue's entry tile on main track (a SAFE SPACE)
+  - HOME position 0 = First step inside your home column
+  
+  The game shows context tags like "(BASE)", "(BOARD)", "(SAFE SPACE)", or "(HOME)"
+  to clarify which area the piece is in.
+
+Safe tiles: 0, 8, 13, 21, 26, 34, 39, 47 (marked as "SAFE SPACE" in status)
 
 Game Levels (0-4):
   Level 0 *: Basic rules only - RECOMMENDED FOR ACCESSIBILITY
@@ -927,7 +947,19 @@ Other:
             print(f"Last roll: {self.state.dice_value}")
 
     def _describe_piece_position(self, pos: int, player_name: str = None, piece_id: int = None, pieces_on_board: set = None) -> str:
-        """Return position with status tag using piecesOnBoard from server."""
+        """
+        Return position with status tag using piecesOnBoard from server.
+        
+        Position ranges (context-dependent):
+        - BASE (0-3): Starting area slots
+        - BOARD (0-51): Main track tiles (can be captured unless safe space)
+        - SAFE SPACE: Protected board tiles at positions 0,8,13,21,26,34,39,47
+        - HOME (0-5): Home column (safe from capture)
+        - FINISHED: Piece reached goal
+        
+        Note: Same numeric range (0-51) is reused for BASE/BOARD/HOME, so context
+        tags are essential for disambiguation.
+        """
 
         piece_key = f"{player_name}-{piece_id}" if player_name is not None and piece_id is not None else None
 
