@@ -1,6 +1,5 @@
 ﻿import "./Lobby.css";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   clearKeycloakSession,
   hasKeycloakSessionHint,
@@ -104,7 +103,6 @@ function readLobbies(): Record<string, LobbyRoom> {
     return {};
   }
 }
-
 function saveLobby(lobby: LobbyRoom) {
   const lobbies = readLobbies();
   lobbies[lobby.code] = lobby;
@@ -143,7 +141,7 @@ function mapBackendLobby(
       id: player.id,
       name: player.name,
       avatar: player.name.startsWith("AI_")
-        ? "\u{1F916}"
+        ? "🤖"
         : player.name.slice(0, 2).toUpperCase(),
       isAdmin: player.isHost,
       isBot: player.name.startsWith("AI_"),
@@ -152,9 +150,9 @@ function mapBackendLobby(
 }
 
 function getPlayerAvatar(player: LobbyPlayer | null): string {
-  if (!player) return "+";
-  if (player.isBot) return "\u{1F916}";
-  return player.avatar || "+";
+  if (!player) return "＋";
+  if (player.isBot) return "🤖";
+  return player.avatar || "＋";
 }
 
 function getPlayerClass(player: LobbyPlayer | null): string {
@@ -170,7 +168,6 @@ function getBotLabel(player: LobbyPlayer | null): string {
 }
 
 export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
-  const navigate = useNavigate();
   const user = localStorage.getItem("ludo-user") || "Guest";
 
   const [showCreateRoom, setShowCreateRoom] = useState(false);
@@ -181,8 +178,6 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
   const [selectedLevel, setSelectedLevel] = useState(getSavedLevel);
 
   const [joinCode, setJoinCode] = useState("");
-
-  const [botActionLoading, setBotActionLoading] = useState<string | null>(null);
   const [activeLobby, setActiveLobby] = useState<LobbyRoom | null>(() => {
     const savedCode = localStorage.getItem(ACTIVE_LOBBY_KEY);
     return savedCode ? getLobby(savedCode) : null;
@@ -269,9 +264,8 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       });
 
       const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(data.error || data.message || "Failed to create lobby");
+        throw new Error(data.error || "Failed to create lobby");
       }
 
       const newLobby = mapBackendLobby(
@@ -292,11 +286,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       setShowCreateRoom(false);
       setSuccessMessage(`Lobby ${newLobby.code} created.`);
     } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Failed to create lobby",
-      );
+      setError(requestError instanceof Error ? requestError.message : "Failed to create lobby");
     }
   };
 
@@ -317,34 +307,22 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         credentials: "include",
         body: JSON.stringify({ playerName: user }),
       });
-
       const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(data.error || data.message || "Invalid Code");
+        throw new Error(data.error || "Invalid Code");
       }
 
       const updatedLobby = mapBackendLobby(data, `Lobby ${data.code}`, 4);
-
-      if (updatedLobby.status === "running") {
-        setError("Game Running");
-        return;
-      }
-
       saveLobby(updatedLobby);
       localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
       localStorage.setItem("room-name", updatedLobby.name);
       localStorage.setItem("room-code", updatedLobby.code);
       localStorage.setItem("ludo-level", String(updatedLobby.level));
       localStorage.setItem("game-mode", "private-room");
-      localStorage.setItem("joined-room", updatedLobby.code);
-      localStorage.setItem("player-count", String(updatedLobby.players.length));
 
       setActiveLobby(updatedLobby);
       setJoinCode("");
       setSuccessMessage(`Joined lobby ${updatedLobby.code}.`);
-
-      onJoinGame(updatedLobby.code, updatedLobby.level, updatedLobby.players.length);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Invalid Code");
     }
@@ -368,32 +346,22 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
 
     clearMessages();
 
-    if (activeLobby.status !== "waiting") {
-      setError("Bots can only be added while the lobby is waiting.");
-      return;
-    }
-
     if (activeLobby.players.length >= activeLobby.maxPlayers) {
       setError("Lobby Full");
       return;
     }
 
-    setBotActionLoading("add");
-
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/lobby/${activeLobby.id}/add-bot`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-        },
-      );
+      const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/add-bot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ adminId: activeLobby.hostId }),
+      });
 
       const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(data.error || data.message || "Failed to add bot");
+        throw new Error(data.error || "Failed to add bot");
       }
 
       const updatedLobby = mapBackendLobby(
@@ -404,73 +372,8 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
 
       saveLobby(updatedLobby);
       setActiveLobby(updatedLobby);
-      setSuccessMessage("Bot added to lobby.");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Failed to add bot");
-    } finally {
-      setBotActionLoading(null);
-    }
-  };
-
-  const handleRemoveBot = async (player: LobbyPlayer) => {
-    if (!activeLobby || !player.isBot) return;
-
-    clearMessages();
-
-    const currentUser = activeLobby.players.find(
-      (candidate) => candidate.name === user,
-    );
-
-    if (!currentUser?.isAdmin) {
-      setError("Only the lobby admin can remove bots.");
-      return;
-    }
-
-    if (activeLobby.status !== "waiting") {
-      setError("Bots can only be removed while the lobby is waiting.");
-      return;
-    }
-
-    const confirmed = window.confirm(`Remove ${player.name} from the lobby?`);
-
-    if (!confirmed) return;
-
-    setBotActionLoading(player.id);
-
-    try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/lobby/${activeLobby.id}/player/${player.id}`,
-        {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ adminId: currentUser.id }),
-        },
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || data.message || "Failed to remove bot");
-      }
-
-      const updatedLobby = mapBackendLobby(
-        data,
-        activeLobby.name,
-        activeLobby.maxPlayers,
-      );
-
-      saveLobby(updatedLobby);
-      setActiveLobby(updatedLobby);
-      setSuccessMessage("Bot removed from lobby.");
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Failed to remove bot",
-      );
-    } finally {
-      setBotActionLoading(null);
     }
   };
 
@@ -500,46 +403,37 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     }
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/lobby/${activeLobby.id}/start`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ adminId: activeLobby.hostId }),
-        },
-      );
-
+      const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ adminId: activeLobby.hostId }),
+      });
       const game = await response.json();
-
       if (!response.ok) {
-        throw new Error(game.error || game.message || "Failed to start game");
+        throw new Error(game.error || "Failed to start game");
       }
 
       const updatedLobby: LobbyRoom = { ...activeLobby, status: "running" };
-
       saveLobby(updatedLobby);
       setActiveLobby(updatedLobby);
 
-      localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
-      localStorage.setItem("joined-room", game.id);
-      localStorage.setItem("room-code", updatedLobby.code);
-      localStorage.setItem("room-name", updatedLobby.name);
-      localStorage.setItem("player-count", String(updatedLobby.players.length));
-      localStorage.setItem("ludo-level", String(updatedLobby.level));
-      localStorage.setItem("game-mode", "private-room");
-      localStorage.setItem(
-        "lobby-player-names",
-        JSON.stringify(updatedLobby.players.map((player) => player.name)),
-      );
+    localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
+    localStorage.setItem("joined-room", updatedLobby.code);
+    localStorage.setItem("room-code", updatedLobby.code);
+    localStorage.setItem("room-name", updatedLobby.name);
+    localStorage.setItem("player-count", String(updatedLobby.players.length));
+    localStorage.setItem("ludo-level", String(updatedLobby.level));
+    localStorage.setItem("game-mode", "private-room");
+    // Store lobby player names so LudoBoard can use them
+    localStorage.setItem(
+      "lobby-player-names",
+      JSON.stringify(updatedLobby.players.map((p) => p.name))
+    );
 
-      navigate("/game");
+      onJoinGame(game.id, updatedLobby.level, updatedLobby.players.length);
     } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Failed to start game",
-      );
+      setError(requestError instanceof Error ? requestError.message : "Failed to start game");
     }
   };
 
@@ -563,7 +457,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     <div className="lobby-page">
       {!isOnline && (
         <div className="network-banner">
-          Network error - reconnecting...
+          Network error — reconnecting...
         </div>
       )}
 
@@ -574,7 +468,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         <div className="brand-row">
           <div className="ludo-logo">
             <div className="logo-ring" />
-            <div className="logo-dice">{"\u{1F3B2}"}</div>
+            <div className="logo-dice">🎲</div>
           </div>
 
           <div>
@@ -589,23 +483,14 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         <div className="header-actions">
           <button
             className="small-btn instruction-btn"
-            onClick={() => {
-              window.location.href = "/rules";
-            }}
+            onClick={() => { window.location.href = "/rules"; }}
           >
-            {"\u{1F4D8} Instructions"}
+            📘 Instructions
           </button>
-
           <button className="small-btn" onClick={handleLogout}>
             Sign out
           </button>
-
-          <button
-            className="small-btn"
-            onClick={() => {
-              window.location.href = "/settings";
-            }}
-          >
+          <button className="small-btn" onClick={() => { window.location.href = "/settings"; }}>
             Settings
           </button>
         </div>
@@ -654,7 +539,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               <span className="tile tile-green" />
               <span className="tile tile-blue" />
               <span className="tile tile-yellow" />
-              <div className="board-center">{"\u{1F451}"}</div>
+              <div className="board-center">♛</div>
             </div>
           </div>
         </section>
@@ -673,7 +558,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               }}
               className="mode-item"
             >
-              <span className="mode-icon">{"\u2726"}</span>
+              <span className="mode-icon">✦</span>
               <div>
                 <strong>1 vs AI</strong>
                 <p>Play instantly against an AI opponent.</p>
@@ -684,7 +569,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               onClick={() => handleJoinStaticRoom(rooms[0])}
               className="mode-item"
             >
-              <span className="mode-icon">{"\u{1F310}"}</span>
+              <span className="mode-icon">◉</span>
               <div>
                 <strong>Online Match</strong>
                 <p>Join a ready online room and start quickly.</p>
@@ -695,7 +580,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               onClick={() => setShowCreateRoom(true)}
               className="mode-item"
             >
-              <span className="mode-icon">{"\u2795"}</span>
+              <span className="mode-icon">◆</span>
               <div>
                 <strong>Create Lobby</strong>
                 <p>Create a private lobby with an invite code.</p>
@@ -710,8 +595,8 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
                   <span className="room-label">Admin Lobby</span>
                   <h4>{activeLobby.name}</h4>
                   <p>
-                    {activeLobby.players.length}/{activeLobby.maxPlayers} players joined{" "}
-                    {"\u00B7"} Level {activeLobby.level}
+                    {activeLobby.players.length}/{activeLobby.maxPlayers} players joined · Level{" "}
+                    {activeLobby.level}
                   </p>
                 </div>
 
@@ -727,40 +612,20 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               <div className="players-list">
                 {Array.from({ length: activeLobby.maxPlayers }, (_, index) => {
                   const player = activeLobby.players[index];
-                  const canRemoveBot =
-                    Boolean(player?.isBot) &&
-                    activeLobby.status === "waiting" &&
-                    activeLobby.players.some(
-                      (candidate) => candidate.name === user && candidate.isAdmin,
-                    );
 
                   return (
                     <div
+                      className={getPlayerClass(player)}
                       key={index}
-                      className={getPlayerClass(player ?? null)}
                     >
-                      <div className="player-slot-content">
-                        <span className="player-avatar">
-                          {getPlayerAvatar(player ?? null)}
-                        </span>
+                      <span className="player-avatar">
+                        {getPlayerAvatar(player)}
+                      </span>
 
-                        <div className="player-copy">
-                          <strong>{player ? player.name : "Waiting..."}</strong>
-                          <p>{getBotLabel(player ?? null)}</p>
-                        </div>
+                      <div>
+                        <strong>{player ? player.name : "Waiting..."}</strong>
+                        <p>{getBotLabel(player)}</p>
                       </div>
-
-                      {player && canRemoveBot && (
-                        <button
-                          type="button"
-                          className="kick-bot-btn"
-                          onClick={() => handleRemoveBot(player)}
-                          disabled={botActionLoading === player.id}
-                          title="Remove bot from lobby"
-                        >
-                          {botActionLoading === player.id ? "..." : "\u00D7"}
-                        </button>
-                      )}
                     </div>
                   );
                 })}
@@ -770,18 +635,9 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
                 <button
                   className="ghost-btn"
                   onClick={handleAddBot}
-                  disabled={
-                    activeLobby.status !== "waiting" ||
-                    activeLobby.players.length >= activeLobby.maxPlayers ||
-                    botActionLoading === "add"
-                  }
-                  title={
-                    activeLobby.players.length >= activeLobby.maxPlayers
-                      ? "Lobby is full"
-                      : "Add bot to lobby"
-                  }
+                  disabled={activeLobby.players.length >= activeLobby.maxPlayers}
                 >
-                  {botActionLoading === "add" ? "Adding..." : "+ Add Bot"}
+                  + Add Bot
                 </button>
 
                 <button className="ghost-btn" onClick={handleLeaveLobby}>
@@ -840,7 +696,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       {showRules && (
         <div className="modal-overlay">
           <div className="rules-modal">
-            <h2>{"\u{1F4D8} Ludo Instructions"}</h2>
+            <h2>📘 Ludo Instructions</h2>
 
             <p className="rules-intro">
               Move all four pieces from your base to your home area before the
@@ -943,5 +799,3 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     </div>
   );
 }
-
-

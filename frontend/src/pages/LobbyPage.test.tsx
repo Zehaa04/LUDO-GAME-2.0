@@ -1,4 +1,4 @@
-﻿import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LobbyPage from "./LobbyPage";
 
@@ -144,7 +144,7 @@ describe("LobbyPage", () => {
     await screen.findByText("AI_RED");
     fireEvent.click(screen.getByRole("button", { name: /Start Game/i }));
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game?gameId=game-1"));
     expect(localStorage.getItem("joined-room")).toBe("game-1");
     expect(localStorage.getItem("player-count")).toBe("2");
   });
@@ -299,12 +299,12 @@ describe("LobbyPage", () => {
     vi.stubGlobal("navigator", { onLine: false });
     render(<LobbyPage />);
 
-    expect(screen.getByText("Network error - reconnecting...")).toBeInTheDocument();
+    expect(screen.getByText("Network error — reconnecting...")).toBeInTheDocument();
 
     fireEvent(window, new Event("online"));
 
     await waitFor(() => {
-      expect(screen.queryByText("Network error - reconnecting...")).not.toBeInTheDocument();
+      expect(screen.queryByText("Network error — reconnecting...")).not.toBeInTheDocument();
     });
   });
 
@@ -340,5 +340,3 @@ describe("LobbyPage", () => {
     expect(screen.queryByText(lobby.name)).not.toBeInTheDocument();
   });
 });
-
-
