@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 
 const gameApi = vi.hoisted(() => ({
@@ -59,6 +59,10 @@ describe("LudoBoard", () => {
     gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("creates a game with the selected players and joins its socket room", async () => {
     render(<LudoBoard />);
 
@@ -79,6 +83,25 @@ describe("LudoBoard", () => {
     await waitFor(() => expect(gameApi.getGame).toHaveBeenCalledWith("lobby-game"));
     expect(gameApi.createGame).not.toHaveBeenCalled();
     expect(localStorage.getItem("game-id")).toBe("lobby-game");
+  });
+
+  it("polls persisted game state when a realtime update is missed", async () => {
+    vi.useFakeTimers();
+    render(<LudoBoard />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    gameApi.getGame.mockClear();
+    gameApi.getGame.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    expect(gameApi.getGame).toHaveBeenCalledWith("game-1");
+    expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
   });
 
   it("rolls and skips through the backend with the current player name", async () => {

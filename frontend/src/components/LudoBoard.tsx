@@ -999,6 +999,26 @@ function LudoBoard() {
     };
   }, [backendGameId]);
 
+  useEffect(() => {
+    if (!backendGameId || isBusy) return;
+
+    let stopped = false;
+    const pollingTimer = window.setInterval(() => {
+      void getGame(backendGameId)
+        .then((game) => {
+          if (!stopped) {
+            setBackendSnapshot(normalizeGameSnapshot(game, backendGameId));
+          }
+        })
+        .catch(() => undefined);
+    }, 3000);
+
+    return () => {
+      stopped = true;
+      window.clearInterval(pollingTimer);
+    };
+  }, [backendGameId, isBusy]);
+
   const handleRollDice = async () => {
     if (!backendSnapshot || !backendGameId || isBusy) return;
 
