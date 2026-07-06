@@ -1,0 +1,20 @@
+﻿groups:
+  - name: ludo_alerts
+    rules:
+      - alert: BackendDown
+        expr: up{job="ludo-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend is down"
+          description: "The Ludo backend has been down for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High error rate"
+          description: "Error rate is above 5% for the last 2 minutes."
