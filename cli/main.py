@@ -4,13 +4,14 @@ import os
 import re
 import time
 import threading
+import base64
+import json
 from typing import Dict, Any, Optional
 from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 
 from src.config import BACKEND_URL, TOKEN_PATH, get_session_path
-import json
 
 
 def is_valid_jwt_format(token: str) -> bool:
@@ -21,6 +22,41 @@ def is_valid_jwt_format(token: str) -> bool:
         return False
     base64url_pattern = re.compile(r'^[A-Za-z0-9_-]*={0,2}$')
     return all(base64url_pattern.match(part) for part in parts)
+
+
+def decode_jwt_claims(token: str) -> dict | None:
+    """Decode JWT payload to extract claims (username, etc.)."""
+    try:
+        parts = token.split('.')
+        if len(parts) != 3:
+            return None
+        payload = parts[1]
+        # Add padding for base64 decoding
+        padded = payload + '=' * (4 - len(payload) % 4)
+        decoded = base64.urlsafe_b64decode(padded)
+        return json.loads(decoded)
+    except Exception:
+        return None
+
+
+def extract_username_from_token(token: str) -> str:
+    """Extract username from JWT token claims.
+    
+    Priority:
+    1. preferred_username (Keycloak standard)
+    2. name (full name)
+    3. given_name (first name)
+    4. "Player" (fallback)
+    """
+    claims = decode_jwt_claims(token)
+    if claims:
+        return (
+            claims.get('preferred_username') or
+            claims.get('name') or
+            claims.get('given_name') or
+            "Player"
+        )
+    return "Player"
 from src.api_client import LudoAPIClient, APIError
 from src.websocket_client import SocketIOClient
 
@@ -245,8 +281,12 @@ Ludo CLI - Accessibility Interface
 
 Login Commands:
   guest <name>            Play as guest (no login required)
-  login --token <jwt>     Login with Keycloak token
-  logout                  Clear saved token
+  login                   Authenticate with Keycloak (manual token entry)
+  logout                  Clear session token and all session data
+                          (automatically clears token when you quit)
+  clear-guest             Show saved guest sessions
+  clear-guest <name>      Clear specific guest session
+  clear-guest --all       Clear all guest sessions
 
 Lobby Commands:
   lobby create [--level N]  Create a new lobby (level 0-4, default 0)
@@ -345,7 +385,44 @@ Other:
         print(f"[OK] Playing as guest: {name}")
         print("  You can create or join lobbies without an account")
 
+    def cmd_clear_guest(self, args: list[str]):
+        """Clear saved guest session files."""
+        if not SESSIONS_DIR.exists():
+            print("[INFO] No guest sessions found")
+            return
+        
+        if len(args) == 0:
+            # Show available guest sessions
+            sessions = list(SESSIONS_DIR.glob("*.json"))
+            if not sessions:
+                print("[INFO] No guest sessions saved")
+                return
+            
+            print("Saved guest sessions:")
+            for session_file in sessions:
+                session_name = session_file.stem
+                print(f"  - {session_name}")
+            print()
+            print("Usage: clear-guest <name>  - Clear specific guest session")
+            print("       clear-guest --all   - Clear all guest sessions")
+        elif args[0] == "--all":
+            deleted = 0
+            for session_file in SESSIONS_DIR.glob("*.json"):
+                session_file.unlink()
+                deleted += 1
+            print(f"[OK] Cleared {deleted} guest session(s)")
+        else:
+            name = " ".join(args)
+            session_path = get_session_path(name)
+            if session_path.exists():
+                session_path.unlink()
+                print(f"[OK] Cleared guest session for '{name}'")
+            else:
+                print(f"[INFO] No guest session found for '{name}'")
+
     def cmd_login(self, args: list[str]):
+        """Login with manual token entry."""
+        # Check for --token flag first (for backward compatibility)
         token = None
         i = 0
         while i < len(args):
@@ -355,28 +432,96 @@ Other:
             else:
                 i += 1
 
-        if not token:
-            print("Usage: login --token <jwt-token>")
-            print("Get token from Keycloak or backend /protected endpoint")
+        if token:
+            # Token provided via flag
+            old_logged_in = self.state.logged_in
+            
+            # Delete old token to force fresh name extraction
+            if TOKEN_PATH.exists():
+                TOKEN_PATH.unlink()
+            
+            self.save_token(token)
+            
+            # Extract username from JWT claims
+            player_name = extract_username_from_token(token)
+            
+            if self.state.logged_in:
+                self.state.is_guest = False
+                self.state.player_name = player_name
+                print(f"[OK] Logged in successfully as '{player_name}'!")
+            elif not old_logged_in:
+                pass
             return
 
-        old_logged_in = self.state.logged_in
-        self.save_token(token)
-        if self.state.logged_in:
+        # Interactive token entry
+        print("\n" + "="*70)
+        print("LUDO CLI - MANUAL LOGIN")
+        print("="*70)
+        print()
+        print("To get your access token:")
+        print()
+        print("  Option 1: Quick Helper (Recommended)")
+        print("    python login_helper.py")
+        print("    -> Opens browser automatically")
+        print()
+        print("  Option 2: Manual Steps")
+        print("    1. Open: http://192.168.64.131:5173")
+        print("    2. Click 'Login' and authenticate")
+        print("    3. Press F12 to open DevTools")
+        print("    4. Go to: Application -> Cookies -> http://192.168.64.131:5173")
+        print("    5. Copy the 'accessToken' value (starts with 'eyJ')")
+        print()
+        
+        try:
+            token = input("Paste your access token here: ").strip()
+            
+            if not token:
+                print("\n[ERROR] No token provided")
+                return
+            
+            if not token.startswith("eyJ"):
+                print("\n[WARNING] Token doesn't look like a JWT (should start with 'eyJ')")
+                confirm = input("Continue anyway? (y/n): ").strip().lower()
+                if confirm != 'y':
+                    print("\n[INFO] Login cancelled")
+                    return
+            
+            # Delete old token to force fresh name extraction
+            if TOKEN_PATH.exists():
+                TOKEN_PATH.unlink()
+            
+            self.save_token(token)
+            
+            # Extract username from JWT claims
+            player_name = extract_username_from_token(token)
+            
             self.state.is_guest = False
-            self.state.player_name = "Player"
-            print("[OK] Logged in successfully")
-        elif not old_logged_in:
-            pass
+            self.state.player_name = player_name
+            print(f"\n[OK] Logged in successfully as '{player_name}'!")
+            print("  Token will be cleared when you use 'logout' or 'quit'")
+            
+        except KeyboardInterrupt:
+            print("\n\n[INFO] Login cancelled")
+        except EOFError:
+            print("\n[INFO] Login cancelled")
 
     def cmd_logout(self, args: list[str]):
+        # Clear token file
         if TOKEN_PATH.exists():
             TOKEN_PATH.unlink()
+        
+        # Also clear guest session if it exists
+        if self.state.player_name:
+            guest_session = get_session_path(self.state.player_name)
+            if guest_session.exists():
+                guest_session.unlink()
+                print("[INFO] Guest session cleared")
+        
         self.clear_session()
         self._disconnect_websocket()
         self.state = SessionState()
         self.api = None
-        print("[OK] Logged out")
+        print("[OK] Logged out - all session data cleared")
 
     def cmd_lobby(self, args: list[str]):
         if not self.state.logged_in:
@@ -1406,12 +1551,26 @@ Other:
         self._stop_turn_polling()
         self.state.websocket_connected = False
 
-    def cmd_quit(self, args: list[str]):
+    def _cleanup_token(self):
+        """Delete saved token file on exit."""
+        if TOKEN_PATH.exists():
+            TOKEN_PATH.unlink()
+    
+    def cmd_quit(self, args: list[str], clear_token: bool = True):
         self._disconnect_websocket()
+        
+        # Clear token on quit (ephemeral authentication)
+        if clear_token:
+            self._cleanup_token()
+        
         if not self.state.lobby_code and not self.state.game_id:
             self.clear_session()
         else:
             self.save_session()
+        
+        if clear_token and TOKEN_PATH.exists() is False:
+            print("[INFO] Session token cleared")
+        
         print("Goodbye!")
         sys.exit(0)
 
@@ -1419,10 +1578,22 @@ Other:
         print("Ludo CLI - Accessibility Interface")
         print("Use 'help' for available commands")
         print()
+        
+        # Show login hint
+        print("Quick Start:")
+        print("  guest <name>   - Play without login (no account needed)")
+        print("  login          - Authenticate with Keycloak")
+        print("  logout         - Clear session token and exit")
+        print()
+        print("Note: Tokens are cleared when you use 'logout' or 'quit'")
+        print()
 
         loaded_token = self.load_token()
         if loaded_token:
-            print("[OK] Loaded saved token")
+            # Extract username from saved token
+            player_name = extract_username_from_token(loaded_token)
+            print(f"[INFO] Logged in as '{player_name}'")
+            print("  Type 'logout' to clear token and logout")
         
         print()
 
@@ -1443,6 +1614,8 @@ Other:
                 elif command == "guest":
                     self.cmd_guest(args)
                     self.state.hint_shown = True
+                elif command == "clear-guest" or command == "clearguest":
+                    self.cmd_clear_guest(args)
                 elif command == "login":
                     self.cmd_login(args)
                     self.state.hint_shown = True
@@ -1475,10 +1648,13 @@ Other:
                     self.hint_shown = True
 
             except KeyboardInterrupt:
-                print("\nUse 'quit' to exit")
+                print("\n[INFO] Session token cleared on exit")
+                self._cleanup_token()
+                print("Goodbye!")
+                sys.exit(0)
             except EOFError:
                 print()
-                self.cmd_quit([])
+                self.cmd_quit([], clear_token=True)
 
 
 if __name__ == "__main__":
