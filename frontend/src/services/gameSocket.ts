@@ -29,6 +29,33 @@ export function leaveGameRoom(gameId: string) {
   gameSocket.emit("game:leave", { gameId });
 }
 
+export function joinLobbyRoom(lobbyId: string, playerName: string) {
+  connectGameSocket();
+  gameSocket.emit("lobby:join", { lobbyId, playerName });
+}
+
+export function leaveLobbyRoom(lobbyId: string) {
+  if (!gameSocket.connected) return;
+  gameSocket.emit("lobby:leave", { lobbyId });
+}
+
+export function subscribeToLobbyUpdates(
+  onUpdate: (lobby: any) => void,
+  onDeleted: (lobbyId: string) => void,
+) {
+  const handleDeleted = (data: { lobbyId?: string }) => {
+    if (data?.lobbyId) onDeleted(data.lobbyId);
+  };
+
+  gameSocket.on("lobby:updated", onUpdate);
+  gameSocket.on("lobby:deleted", handleDeleted);
+
+  return () => {
+    gameSocket.off("lobby:updated", onUpdate);
+    gameSocket.off("lobby:deleted", handleDeleted);
+  };
+}
+
 export function subscribeToGameUpdates(onUpdate: (game: any) => void) {
   const handleGameState = (data: any) => {
     const game = unwrapGamePayload(data);

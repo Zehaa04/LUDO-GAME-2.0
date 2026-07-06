@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { z } from "zod";
 import { LobbyService } from "../application/services/LobbyService";
+import { ILobbyRealtimePublisher } from "../ports/ILobbyRealtimePublisher";
 
 // ── Zod schemas ──────────────────────────────────────────────────────────────
 
@@ -50,7 +51,10 @@ const getActorId = (req: Request, fallback?: string) =>
  * All methods must be used via asyncHandler in the app router.
  */
 export class LobbyController {
-  constructor(private readonly lobbyService: LobbyService) {}
+  constructor(
+    private readonly lobbyService: LobbyService,
+    private readonly realtimePublisher?: ILobbyRealtimePublisher,
+  ) {}
 
   /**
    * POST /api/lobby
@@ -106,6 +110,7 @@ export class LobbyController {
         identity?.name || parsed.data.playerName,
         identity?.id,
       );
+      this.realtimePublisher?.lobbyUpdated(lobby);
       res.json(lobby);
     } catch (err: any) {
       if (err.message === "Lobby not found") {
@@ -146,6 +151,7 @@ export class LobbyController {
         req.params.playerId,
         adminId,
       );
+      this.realtimePublisher?.lobbyUpdated(lobby);
       res.json(lobby);
     } catch (err: any) {
       if (
@@ -184,6 +190,12 @@ export class LobbyController {
         req.params.id,
         adminId,
       );
+      if (this.realtimePublisher) {
+        const lobby = await this.lobbyService.getLobbyById(req.params.id);
+        if (lobby) {
+          this.realtimePublisher.lobbyUpdated(lobby);
+        }
+      }
       res.status(201).json(game);
     } catch (err: any) {
       if (err.message === "Lobby not found") {
@@ -220,6 +232,7 @@ export class LobbyController {
 
     try {
       await this.lobbyService.deleteLobby(req.params.id, adminId);
+      this.realtimePublisher?.lobbyDeleted(req.params.id);
       res.status(204).send();
     } catch (err: any) {
       if (err.message === "Lobby not found") {
@@ -249,6 +262,7 @@ export class LobbyController {
 
     try {
       const lobby = await this.lobbyService.addBotToLobby(req.params.id, playerId);
+      this.realtimePublisher?.lobbyUpdated(lobby);
       res.json(lobby);
     } catch (err: any) {
       if (err.message === "Lobby not found") {

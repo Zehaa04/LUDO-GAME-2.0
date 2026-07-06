@@ -7,6 +7,11 @@ import {
   logoutFromKeycloak,
 } from "../auth/keycloak";
 import { API_BASE_URL } from "../config";
+import {
+  joinLobbyRoom,
+  leaveLobbyRoom,
+  subscribeToLobbyUpdates,
+} from "../services/gameSocket";
 
 type LobbyProps = {
   onJoinGame: (gameId: string, level: number, playerCount: number) => void;
@@ -205,6 +210,48 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!activeLobby) return;
+
+    const lobbyId = activeLobby.id;
+    joinLobbyRoom(lobbyId, user);
+
+    return subscribeToLobbyUpdates(
+      (backendLobby: BackendLobby) => {
+        if (backendLobby.id !== lobbyId) return;
+
+        const updatedLobby = mapBackendLobby(
+          backendLobby,
+          activeLobby.name,
+          activeLobby.maxPlayers,
+        );
+        saveLobby(updatedLobby);
+        setActiveLobby(updatedLobby);
+
+        const currentPlayer = updatedLobby.players.find((player) => player.name === user);
+        if (backendLobby.status === "STARTED" && backendLobby.gameId && !currentPlayer?.isAdmin) {
+          localStorage.setItem("joined-room", backendLobby.gameId);
+          localStorage.setItem("player-count", String(updatedLobby.players.length));
+          localStorage.setItem("lobby-player-names", JSON.stringify(updatedLobby.players.map((player) => player.name)));
+          onJoinGame(backendLobby.gameId, updatedLobby.level, updatedLobby.players.length);
+        }
+      },
+      (deletedLobbyId) => {
+        if (deletedLobbyId !== lobbyId) return;
+        localStorage.removeItem(ACTIVE_LOBBY_KEY);
+        localStorage.removeItem("room-code");
+        setActiveLobby(null);
+        setError("The lobby was closed.");
+      },
+    );
+  }, [activeLobby?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (activeLobby) leaveLobbyRoom(activeLobby.id);
+    };
+  }, [activeLobby?.id]);
+
   const clearMessages = () => {
     setError("");
     setSuccessMessage("");
@@ -301,6 +348,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Invalid Code");
     }
+
   };
 
   const handleCopyCode = async () => {
@@ -428,6 +476,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
 
   const handleLeaveLobby = () => {
     clearMessages();
+    if (activeLobby) leaveLobbyRoom(activeLobby.id);
     localStorage.removeItem(ACTIVE_LOBBY_KEY);
     localStorage.removeItem("room-code");
     setActiveLobby(null);
@@ -514,7 +563,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     <div className="lobby-page">
       {!isOnline && (
         <div className="network-banner">
-          Network error — reconnecting...
+          Network error - reconnecting...
         </div>
       )}
 
@@ -894,3 +943,5 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     </div>
   );
 }
+
+
