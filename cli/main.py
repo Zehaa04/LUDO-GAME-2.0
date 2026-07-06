@@ -1175,7 +1175,7 @@ Other:
         if "_BASE_" in tile_id:
             return f"{num}(BASE)"
         elif "_COLUMN_" in tile_id:
-            return f"{num}(COLUMN)"
+            return f"{num}(HOME)"
         elif tile_id.endswith("_FINISH"):
             return f"{num}(FINISH)"
         elif tile_id.startswith("TRACK_"):
