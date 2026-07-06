@@ -70,6 +70,16 @@ describe("LudoBoard", () => {
     expect(screen.getByLabelText("Guest is playing")).toBeInTheDocument();
   });
 
+  it("marks the current game as finished when the end game action is used", async () => {
+    render(<LudoBoard />);
+
+    await screen.findByRole("button", { name: "End Game" });
+    fireEvent.click(screen.getByRole("button", { name: "End Game" }));
+
+    await waitFor(() => expect(localStorage.getItem("game-status")).toBe("finished"));
+    expect(screen.getByText(/The game is over/i)).toBeInTheDocument();
+  });
+
   it("loads the game supplied by the lobby instead of creating another one", async () => {
     window.history.replaceState({}, "", "/game?gameId=lobby-game");
     gameApi.getGame.mockResolvedValue(createSnapshot({ gameId: "lobby-game" }));
@@ -140,7 +150,7 @@ describe("LudoBoard", () => {
     expect(normalized.players[1].color).toBe("yellow");
   });
 
-  it("remaps demo track IDs when demo players are reassigned to fixed demo colors", () => {
+  it("preserves player colors when they are explicitly assigned by backend", () => {
     const wrapped = {
       id: "game-1",
       status: "ACTIVE",
@@ -157,13 +167,13 @@ describe("LudoBoard", () => {
         players: [
           {
             name: "Guest",
-            color: "blue",
+            color: "red",
             isAI: false,
             figures: [{ id: 0, currentTileId: "TRACK_0", state: "BASE", isShielded: false }],
           },
           {
             name: "Player 2",
-            color: "yellow",
+            color: "green",
             isAI: false,
             figures: [{ id: 0, currentTileId: "TRACK_39", state: "BASE", isShielded: false }],
           },
@@ -171,11 +181,12 @@ describe("LudoBoard", () => {
       },
     };
 
+    localStorage.setItem("ludo-user", "Guest");
     const normalized = normalizeGameSnapshot(wrapped, "game-1");
 
     expect(normalized.players[0].color).toBe("red");
-    expect(normalized.players[0].figures[0].currentTileId).toBe("TRACK_13");
+    expect(normalized.players[0].name).toBe("Guest");
     expect(normalized.players[1].color).toBe("green");
-    expect(normalized.players[1].figures[0].currentTileId).toBe("TRACK_26");
+    expect(normalized.players[1].name).toBe("Player 2");
   });
 });

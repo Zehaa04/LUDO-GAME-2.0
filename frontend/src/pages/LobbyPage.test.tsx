@@ -183,15 +183,6 @@ describe("LobbyPage", () => {
     expect(screen.getByRole("button", { name: /Add Player/i })).toBeInTheDocument();
   });
 
-  it("focuses the join code flow when choosing to join a lobby", () => {
-    render(<LobbyPage />);
-
-    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Join a Lobby/i }));
-
-    expect(screen.getByLabelText("Join lobby with invite code")).toHaveFocus();
-  });
-
   it("stores selected player count when starting AI mode", () => {
     render(<LobbyPage />);
 

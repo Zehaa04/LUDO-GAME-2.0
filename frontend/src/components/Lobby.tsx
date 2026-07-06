@@ -126,6 +126,13 @@ function getSavedLevel() {
   return 0;
 }
 
+function resetGameSessionState() {
+  localStorage.removeItem("game-id");
+  localStorage.removeItem("joined-room");
+  localStorage.removeItem("game-status");
+  localStorage.removeItem("finished-game-id");
+}
+
 function mapBackendLobby(
   lobby: BackendLobby,
   name: string,
@@ -259,6 +266,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
 
   const handleCreateLobby = async () => {
     clearMessages();
+    resetGameSessionState();
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby`, {
@@ -332,6 +340,12 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
       setError(requestError instanceof Error ? requestError.message : "Invalid Code");
     }
 
+  };
+
+  const handleJoinFocus = () => {
+    clearMessages();
+    setJoinCode("");
+    setTimeout(() => document.getElementById("join-code")?.focus(), 0);
   };
 
   const handleCopyCode = async () => {
@@ -425,6 +439,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     if (!activeLobby) return;
 
     clearMessages();
+    resetGameSessionState();
 
     const currentUser = activeLobby.players.find((player) => player.name === user);
 
@@ -479,12 +494,6 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     onJoinGame(room.code, room.level, room.currentPlayers);
   };
 
-  const handleJoinLobbyOption = () => {
-    setShowPlayOptions(false);
-    setJoinCode("");
-    document.getElementById("join-code")?.focus();
-  };
-
   const handleLogout = async () => {
     if (hasKeycloakSessionHint()) {
       await logoutFromKeycloak();
@@ -514,6 +523,8 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
   };
 
   const handleStartOfflineLobby = () => {
+    resetGameSessionState();
+
     const cleanedPlayers = offlinePlayers.filter(Boolean).slice(0, 4);
     if (cleanedPlayers.length < 2) {
       setError("At least 2 players are required for an offline lobby.");
@@ -605,7 +616,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
                   }
                 />
 
-                <button className="primary-btn" onClick={handleJoinByCode}>
+                <button className="primary-btn" onClick={handleJoinFocus}>
                   Join
                 </button>
               </div>
@@ -777,10 +788,6 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
                 <strong>Create Lobby</strong>
                 <span>Generate a code and invite friends.</span>
               </button>
-              <button className="play-option-card" onClick={handleJoinLobbyOption}>
-                <strong>Join a Lobby</strong>
-                <span>Use a code shared by the host.</span>
-              </button>
               <button className="play-option-card" onClick={() => { setShowPlayOptions(false); setShowOfflineLobby(true); }}>
                 <strong>Offline Lobby</strong>
                 <span>Local players can play turn by turn on one device.</span>
@@ -805,7 +812,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
             <label>Players</label>
             <div className="offline-player-list">
               {offlinePlayers.map((player, index) => (
-                <div className="offline-player-card" key={`${player}-${index}`}>
+                <div className="offline-player-card" key={`offline-player-${index}`}>
                   <div className="offline-player-header">
                     <span className="offline-player-label">{player}</span>
                     <button className="player-action-btn" onClick={() => handleRemoveOfflinePlayer(index)}>
