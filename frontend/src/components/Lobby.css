@@ -458,6 +458,21 @@
   margin-top: 10px;
 }
 
+.player-meta {
+  flex: 1;
+}
+
+.player-action-btn {
+  padding: 8px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.14);
+  color: #fecaca;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .player-options button {
   padding: 14px;
   border-radius: 16px;
@@ -481,6 +496,73 @@
 
 .modal-actions button {
   flex: 1;
+}
+
+.play-option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.play-option-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 20px;
+  border-radius: 22px;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.play-option-card:hover {
+  transform: translateY(-2px);
+  background: rgba(255,255,255,0.11);
+}
+
+.play-option-card strong {
+  font-size: 18px;
+}
+
+.play-option-card span {
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.offline-player-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.offline-player-card {
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.06);
+}
+
+.offline-player-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.offline-player-label {
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.add-player-btn {
+  margin-top: 12px;
+  width: 100%;
 }
 
 /* =========================
@@ -547,7 +629,9 @@
   .actions,
   .header-actions,
   .modal-actions,
-  .player-options.three-options {
+  .player-options.three-options,
+  .play-option-grid,
+  .play-option-grid {
     display: flex;
     flex-direction: column;
     width: 100%;
