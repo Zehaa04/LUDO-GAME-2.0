@@ -64,51 +64,65 @@ export class SimpleBot {
   }
 
 
-  async makeSmartMove(playerName: string, diceValue: number): Promise<{ figureId: number; diceValue: number } | null> {
-    const myFigures = this.getMyFigures();
+  async makeSmartMove(playerName: string, diceValue: number, snapshot?: any): Promise<{ figureId: number; diceValue: number } | null> {
+    // Use snapshot if provided for freshest state, otherwise use board reader
+    const myFigures = snapshot 
+      ? this._getFiguresFromSnapshot(snapshot, this.botColor)
+      : this.getMyFigures();
     
     let figureId: number | null = null;
 
     // Priority 1: Capture enemy
-    figureId = this.findCaptureOpportunity(diceValue);
+    figureId = this._findCaptureOpportunity(diceValue, myFigures);
     if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 2: Escape vulnerable figure
-    figureId = this.findVulnerableEscape(diceValue);
+    figureId = this._findVulnerableEscape(diceValue, myFigures);
     if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 3: Land on safe space
-    figureId = this.findSafeSpaceMove(diceValue);
+    figureId = this._findSafeSpaceMove(diceValue, myFigures);
     if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 4: Exit BASE (only when dice=6)
     if (diceValue === 6) {
-      figureId = this.exitFromBase();
+      figureId = this._exitFromBase(myFigures);
       if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
         return { figureId, diceValue };
       }
     }
 
     // Priority 5: Create blockage
-    figureId = this.createBlockage(diceValue);
+    figureId = this._createBlockage(diceValue, myFigures);
     if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
     // Priority 6: Random fallback
-    figureId = this.chooseRandomFigure(diceValue);
+    figureId = this._chooseRandomFigure(diceValue, myFigures);
     if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
       return { figureId, diceValue };
     }
 
-    // No valid move available - turn is skipped
     return null;
+  }
+
+  private _getFiguresFromSnapshot(snapshot: any, color: PlayerColor): Figure[] {
+    const player = snapshot.players?.find((p: any) => p.color === color || p.name.includes(color));
+    if (!player) return [];
+    
+    return (player.figures || []).map((f: any, idx: number) => ({
+      id: f.id ?? idx,
+      color: color,
+      currentTileId: f.currentTileId,
+      isShielded: f.isShielded ?? false,
+    } as Figure));
   }
 
   private async tryMove(
@@ -122,9 +136,7 @@ export class SimpleBot {
 
   // ==================== STRATEGY METHODS ====================
 
-  private findCaptureOpportunity(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
-    
+  private _findCaptureOpportunity(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
       // Skip figures in BASE - they need separate exit logic
       if (figure.currentTileId.includes('BASE')) {
@@ -154,9 +166,7 @@ export class SimpleBot {
     return null;
   }
 
-  private findVulnerableEscape(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
-    
+  private _findVulnerableEscape(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
       // Skip figures in BASE - they're already safe
       if (figure.currentTileId.includes('BASE')) {
@@ -194,9 +204,7 @@ export class SimpleBot {
     return null;
   }
 
-  private findSafeSpaceMove(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
-    
+  private _findSafeSpaceMove(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
       // Skip figures in BASE - they're already safe
       if (figure.currentTileId.includes('BASE')) {
@@ -224,8 +232,7 @@ export class SimpleBot {
     return null;
   }
 
-  private exitFromBase(): number | null {
-    const myFigures = this.getMyFigures();
+  private _exitFromBase(myFigures: Figure[]): number | null {
     
     for (const figure of myFigures) {
       if (figure.currentTileId.includes('BASE')) {
@@ -236,9 +243,7 @@ export class SimpleBot {
     return null;
   }
 
-  private createBlockage(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
-    
+  private _createBlockage(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
       // Skip figures in BASE
       if (figure.currentTileId.includes('BASE')) {
@@ -267,9 +272,7 @@ export class SimpleBot {
     
     return null;
   }
-
-  private chooseRandomFigure(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
+  private _chooseRandomFigure(diceValue: number, myFigures: Figure[]): number | null {
     const movableFigures: Figure[] = [];
     
     for (const figure of myFigures) {

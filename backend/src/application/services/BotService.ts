@@ -221,7 +221,8 @@ export class BotService {
 
         
         try {
-          const decision = await bot.instance.makeSmartMove(bot.playerName, diceValue);
+          const afterRollSnapshot = game.getSnapshot();
+          const decision = await bot.instance.makeSmartMove(bot.playerName, diceValue, afterRollSnapshot);
 
 
           if (!decision) {

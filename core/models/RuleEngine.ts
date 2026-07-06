@@ -238,11 +238,10 @@ export class RuleEngine {
   ): ValidationResult {
 
     // Special case — piece exiting BASE landing on own entry tile
-    // Can always capture one enemy regardless of safe tile or occupant count
     const fromTile = context.board.getTile(fromCellId);
     const toTile   = context.board.getTile(toCellId);
 
-    if (fromTile?.type === TileType.Home && toTile?.type === TileType.Safe) {
+    if (fromTile?.type === TileType.Home && toTile?.type === TileType.Safe && this.noSafeSpace) {
       const target = occupants.find(o => o.color !== figure.color);
       if (target) {
         if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
