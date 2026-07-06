@@ -1,4 +1,4 @@
-﻿import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Lobby } from "../components/Lobby";
 import { getLevelSettings } from "../game/ludoRules";
 
@@ -30,3 +30,6 @@ function LobbyPage() {
 }
 
 export default LobbyPage;
+
+
+
