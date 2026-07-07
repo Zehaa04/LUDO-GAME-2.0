@@ -29,6 +29,7 @@ const deleteLobbySchema = z.object({
 
 const addBotSchema = z.object({
   adminId: z.string().min(1).optional(),
+  playerName: z.string().min(1).optional(),
 });
 
 const getAuthenticatedIdentity = (req: Request) => {
@@ -259,12 +260,12 @@ export class LobbyController {
     const playerName = authName || parsed.data.playerName;
 
     if (!playerName) {
-      res.status(400).json({ error: "Player name required" });
+      res.status(400).json({ error: "Validation error" });
       return;
     }
 
     try {
-      const lobby = await this.lobbyService.addBotToLobby(req.params.id, playerId);
+      const lobby = await this.lobbyService.addBotToLobby(req.params.id, playerName);
       this.realtimePublisher?.lobbyUpdated(lobby);
       res.json(lobby);
     } catch (err: any) {
