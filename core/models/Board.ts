@@ -84,16 +84,16 @@ export class Board implements IBoardReader{
         else figure.state = FigureState.Tile;
     }
 
-    public removeFigureFromTile(figureId: number, tileId: string): void {
+    public removeFigureFromTile(figure: Figure, tileId: string): void {
         const targetTile = this.getTile(tileId);
         if (!targetTile) throw new Error(`Board Configuration Error: Tile ID ${tileId} does not exist.`);
         targetTile.currentFigures = targetTile.currentFigures.filter(
-        f => f.id !== figureId
+        f => f !== figure
         );
     }
 
     public moveFigure(figure: Figure, fromTileId: string, toTileId: string): void {
-        this.removeFigureFromTile(figure.id, fromTileId);
+        this.removeFigureFromTile(figure, fromTileId);
         this.placeFigure(figure, toTileId);
     }
 

@@ -32,6 +32,16 @@ const getAuthenticatedName = (req: Request) => {
   return (auth?.preferred_username || auth?.name || auth?.email) as string | undefined;
 };
 
+const isGameActionConflict = (err: any) => {
+  const message = String(err?.message ?? "");
+  return (
+    message.startsWith("Not ") ||
+    message.includes("Dice") ||
+    message.includes("dice") ||
+    message.includes("Cannot skip")
+  );
+};
+
 // ── Controller ───────────────────────────────────────────────────────────────
 
 /**
@@ -151,10 +161,14 @@ export class GamesController {
       );
       const gameState = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
       this.realtimePublisher?.gameUpdated(gameState);
-      res.json({ diceValue: result.diceValue, gameState });
+      res.json({ diceValue: result.diceValue, autoSkipped: result.autoSkipped ?? false, gameState });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
+        return;
+      }
+      if (isGameActionConflict(err)) {
+        res.status(409).json({ error: err.message });
         return;
       }
       throw err;
@@ -185,6 +199,10 @@ export class GamesController {
         res.status(404).json({ error: err.message });
         return;
       }
+      if (isGameActionConflict(err)) {
+        res.status(409).json({ error: err.message });
+        return;
+      }
       throw err;
     }
   }
@@ -211,6 +229,10 @@ export class GamesController {
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
+        return;
+      }
+      if (isGameActionConflict(err)) {
+        res.status(409).json({ error: err.message });
         return;
       }
       throw err;

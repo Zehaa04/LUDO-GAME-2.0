@@ -17,7 +17,10 @@ import SettingsPage from "./pages/SettingsPage";
 import LeaderboardPage from "./pages/LeaderboardPage";
 
 function RequireSession({ children }: { children: ReactNode }) {
-  const isGuest = localStorage.getItem("ludo-user") === "Guest";
+  const storedUser = localStorage.getItem("ludo-user");
+  const isGuest =
+    localStorage.getItem("ludo-guest-session") === "true" ||
+    (storedUser === "Guest" && !hasKeycloakSessionHint());
   const [hasSession, setHasSession] = useState<boolean | null>(
     isGuest ? true : hasKeycloakSessionHint() ? null : false
   );

@@ -34,6 +34,7 @@ export interface MoveResult {
 export interface RollResult {
   diceValue: number;
   gameState: GameState;
+  autoSkipped?: boolean;
 }
 
 export type GameViewState = GameState & {
@@ -122,7 +123,7 @@ export class GameService {
       noSafeSpace: gameLevel >= 2,
       friendlyFire: gameLevel >= 3,
       restrictedMovements: gameLevel >= 4,
-      randomEvents: false,
+      randomEvents: gameLevel >= 1,
       playerNames,
       numOfAiPlayers,
       gameFormat,
@@ -166,7 +167,18 @@ export class GameService {
   async rollDice(gameId: string, playerName: string): Promise<RollResult> {
     const game = this._requireGame(gameId);
     const diceValue = await game.rollDice(playerName);
-    const snapshot = game.getSnapshot();
+    let snapshot = game.getSnapshot();
+    let autoSkipped = false;
+
+    if (
+      snapshot.lastDiceValue !== null &&
+      Array.isArray(snapshot.validMovePieceIds) &&
+      snapshot.validMovePieceIds.length === 0
+    ) {
+      snapshot = game.skipMove(playerName);
+      await this.coreGameRepo.saveStateAfterMove(snapshot);
+      autoSkipped = true;
+    }
 
     await this.eventRepository.saveEvent(
       createGameEvent(gameId, GameEventType.DICE_ROLLED, {
@@ -175,7 +187,15 @@ export class GameService {
       }),
     );
 
-    return { diceValue, gameState: this._toGameState(gameId, snapshot, game.level) };
+    if (autoSkipped || snapshot.currentPlayerName !== playerName) {
+      this.startBotTurns(gameId);
+    }
+
+    return {
+      diceValue,
+      autoSkipped,
+      gameState: this._toGameState(gameId, snapshot, game.level),
+    };
   }
 
   async movePiece(gameId: string, request: MoveRequest): Promise<MoveResult> {
@@ -319,9 +339,11 @@ export class GameService {
         );
       }
 
-      this.realtimePublisher?.gameUpdated(
-        this._toGameState(gameId, turn.snapshot, this.gameMetadata.get(gameId)?.level ?? 0),
-      );
+      const gameView: GameViewState = {
+        ...this._toGameState(gameId, turn.snapshot, this.gameMetadata.get(gameId)?.level ?? 0),
+        snapshot: turn.snapshot,
+      };
+      this.realtimePublisher?.gameUpdated(gameView);
     }
   }
 

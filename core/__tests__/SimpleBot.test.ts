@@ -118,6 +118,21 @@ describe("HARD-020 SimpleBot strategy", () => {
     expect(moveExecutor.executeMove).toHaveBeenCalledWith({ currentPlayerTurn: "Bot", diceValue: 4, pieceId: 1 });
     randomSpy.mockRestore();
   });
+
+  it("tries every fallback candidate before reporting no move", async () => {
+    const first = figure(0, PlayerColor.Red, "TRACK_4");
+    const second = figure(1, PlayerColor.Red, "TRACK_8");
+    const randomSpy = jest.spyOn(Math, "random").mockReturnValue(0.99);
+    const { bot, moveExecutor } = buildBot([first, second]);
+    moveExecutor.executeMove.mockImplementation(async (request) => ({
+      valid: request.pieceId === 1,
+    }));
+
+    await expect(bot.makeSmartMove("Bot", 4)).resolves.toEqual({ figureId: 1, diceValue: 4 });
+    expect(moveExecutor.executeMove).toHaveBeenNthCalledWith(1, { currentPlayerTurn: "Bot", diceValue: 4, pieceId: 0 });
+    expect(moveExecutor.executeMove).toHaveBeenNthCalledWith(2, { currentPlayerTurn: "Bot", diceValue: 4, pieceId: 1 });
+    randomSpy.mockRestore();
+  });
 });
 
 describe("HARD-020 bot adapters", () => {

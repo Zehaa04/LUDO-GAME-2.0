@@ -149,6 +149,7 @@ function storeProfile(user: SessionUser) {
   const displayName = user.username || user.name || user.email || "Player";
   localStorage.setItem(AUTHENTICATED_KEY, "true");
   localStorage.setItem("ludo-user", displayName);
+  localStorage.removeItem("ludo-guest-session");
   localStorage.setItem("ludo-keycloak-sub", user.id);
 
   if (user.username) localStorage.setItem("ludo-username", user.username);
@@ -185,6 +186,7 @@ export function clearKeycloakSession() {
   localStorage.removeItem(AUTHENTICATED_KEY);
   localStorage.removeItem(LAST_ACTIVITY_KEY);
   localStorage.removeItem("ludo-user");
+  localStorage.removeItem("ludo-guest-session");
   localStorage.removeItem("ludo-username");
   localStorage.removeItem("ludo-email");
   localStorage.removeItem("ludo-keycloak-sub");

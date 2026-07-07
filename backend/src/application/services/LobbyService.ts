@@ -2,9 +2,8 @@ import { randomUUID } from "crypto";
 import { IGameManagementRepository } from "../../ports/IGameManagementRepository";
 import { ILobbyRepository } from "../../ports/ILobbyRepository";
 import { IPlayerRepository } from "../../ports/IPlayerRepository";
-import { GameState } from "@core/game.types";
 import { PrismaClient as MainPrismaClient } from "@prisma/client-main";
-import { GameService } from "./GameService";
+import { GameService, GameViewState } from "./GameService";
 
 export interface LobbyPlayer {
   id: string;
@@ -134,7 +133,7 @@ export class LobbyService {
     });
   }
 
-  async startLobby(lobbyId: string, adminId: string): Promise<GameState> {
+  async startLobby(lobbyId: string, adminId: string): Promise<GameViewState> {
     const lobby = await this._requireLobby(lobbyId);
 
     const admin = lobby.players.find((p) => p.id === adminId);
@@ -161,7 +160,7 @@ export class LobbyService {
       await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED", game.id, tx);
     });
 
-    return game;
+    return await this.gameService.getGameViewById(game.id) ?? game;
   }
 
   async deleteLobby(lobbyId: string, adminId: string): Promise<void> {

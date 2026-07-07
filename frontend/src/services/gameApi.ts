@@ -30,6 +30,20 @@ function unwrapPayload(data: any) {
   return data?.gameState ?? data?.snapshot ?? data?.game ?? data?.data ?? data;
 }
 
+function hasOwnValue(source: any, key: string) {
+  return Boolean(source && Object.prototype.hasOwnProperty.call(source, key));
+}
+
+function getFirstExplicitValue(sources: Array<[any, string]>) {
+  for (const [source, key] of sources) {
+    if (hasOwnValue(source, key)) {
+      return source[key];
+    }
+  }
+
+  return undefined;
+}
+
 function normalizeColor(value: unknown, fallback: Color = "red"): Color {
   const normalized = String(value ?? "").toLowerCase();
 
@@ -124,20 +138,31 @@ export function normalizeGameSnapshot(data: any): GameSnapshot {
       "Fox"
   );
 
-  const lastDiceValue =
-    raw?.lastDiceValue ??
-    raw?.diceValue ??
-    container?.lastDiceValue ??
-    container?.diceValue ??
-    data?.lastDiceValue ??
-    data?.diceValue ??
-    null;
+  const lastDiceValue = getFirstExplicitValue([
+    [raw, "lastDiceValue"],
+    [raw, "diceValue"],
+    [container, "lastDiceValue"],
+    [container, "diceValue"],
+    [data, "lastDiceValue"],
+    [data, "diceValue"],
+  ]);
+  const rolledDiceValue = hasOwnValue(data, "diceValue") ? Number(data.diceValue) : undefined;
+  const validMovePieceIds = getFirstExplicitValue([
+    [raw, "validMovePieceIds"],
+    [container, "validMovePieceIds"],
+    [data, "validMovePieceIds"],
+  ]);
 
   return {
     gameId: String(raw?.gameId ?? raw?.id ?? raw?.gameID ?? data?.gameId ?? data?.id ?? ""),
     currentPlayerName,
     lastDiceValue:
       lastDiceValue === null || lastDiceValue === undefined ? null : Number(lastDiceValue),
+    rolledDiceValue:
+      rolledDiceValue === undefined || Number.isNaN(rolledDiceValue) ? undefined : rolledDiceValue,
+    validMovePieceIds: Array.isArray(validMovePieceIds)
+      ? validMovePieceIds.map(Number).filter((id) => Number.isInteger(id))
+      : undefined,
     consecutiveSixes: Number(raw?.consecutiveSixes ?? 0),
     isGameOver: Boolean(raw?.isGameOver ?? raw?.gameOver ?? false),
     winnerId: raw?.winnerId ?? raw?.winnerName ?? null,

@@ -11,22 +11,25 @@ function LoginPage() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
   const [redirecting, setRedirecting] = useState<LoginMode | null>(null);
+  const [guestName, setGuestName] = useState("Guest");
 
   const handleKeycloak = async (mode: LoginMode) => {
     try {
       setError("");
       setRedirecting(mode);
       await startKeycloakRedirect(mode);
-    } catch (err) {
-      console.error(err);
+    } catch {
       setRedirecting(null);
       setError("Keycloak login could not be started. Please try again later.");
     }
   };
 
   const handleGuest = async () => {
+    const cleanGuestName = guestName.trim() || "Guest";
+
     await clearBackendSession();
-    localStorage.setItem("ludo-user", "Guest");
+    localStorage.setItem("ludo-user", cleanGuestName.slice(0, 50));
+    localStorage.setItem("ludo-guest-session", "true");
 
     navigate("/lobby");
   };
@@ -76,6 +79,15 @@ function LoginPage() {
           >
             {redirecting === "register" ? "Opening Keycloak..." : "Register with Keycloak"}
           </button>
+
+          <label htmlFor="guest-name">Guest name</label>
+          <input
+            id="guest-name"
+            value={guestName}
+            maxLength={50}
+            onChange={(event) => setGuestName(event.target.value)}
+            placeholder="Guest"
+          />
 
           <button
             className="login-ghost-btn"

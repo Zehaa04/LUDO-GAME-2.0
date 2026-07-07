@@ -100,6 +100,38 @@ describe("GameEngine — rollDice", () => {
     expect(snapshot.consecutiveSixes).toBe(1);
   });
 
+  test("exposes valid move piece ids for the active rolled dice", async () => {
+    const engine = new GameEngine("game-1", baseConfig, makeDice(6), makeRepo(), () => {});
+    await engine.rollDice("Alice");
+
+    expect(engine.getSnapshot().validMovePieceIds).toEqual([0, 1, 2, 3]);
+  });
+
+  test("rejects rolling again before the current dice is resolved", async () => {
+    const engine = new GameEngine("game-1", baseConfig, makeDice(6), makeRepo(), () => {});
+    await engine.rollDice("Alice");
+
+    await expect(engine.rollDice("Alice")).rejects.toThrow(
+      "Dice has already been rolled. Move or skip before rolling again.",
+    );
+  });
+
+  test("rejects concurrent roll requests for the same turn", async () => {
+    let resolveRoll!: (value: number) => void;
+    const dice: IDiceService = {
+      roll: () => new Promise<number>((resolve) => {
+        resolveRoll = resolve;
+      }),
+    };
+    const engine = new GameEngine("game-1", baseConfig, dice, makeRepo(), () => {});
+
+    const firstRoll = engine.rollDice("Alice");
+    await expect(engine.rollDice("Alice")).rejects.toThrow("Dice roll already in progress.");
+
+    resolveRoll(6);
+    await expect(firstRoll).resolves.toBe(6);
+  });
+
   test("resets consecutiveSixes on non-six roll", async () => {
     const engine = new GameEngine("game-1", baseConfig, makeDice(6), makeRepo(), () => {});
     await engine.rollDice("Alice");

@@ -60,7 +60,7 @@ describe("API-020 game action endpoints", () => {
       .send({ playerName: "Alice" });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ diceValue: 6, gameState });
+    expect(res.body).toEqual({ diceValue: 6, autoSkipped: false, gameState });
     expect(gameService.rollDice).toHaveBeenCalledWith("game-1", "Alice");
     expect(realtimePublisher.gameUpdated).toHaveBeenCalledWith(gameState);
   });
@@ -140,6 +140,20 @@ describe("API-020 game action endpoints", () => {
     await expect(
       request(app).post("/api/games/missing/skip").send({ playerName: "Alice" }),
     ).resolves.toMatchObject({ status: 404, body: { error: notFound.message } });
+  });
+
+  it("returns 409 for turn and dice rule conflicts", async () => {
+    const conflict = new Error("Dice has already been rolled. Move or skip before rolling again.");
+    const { app } = buildApp({
+      rollDice: jest.fn().mockRejectedValue(conflict),
+    });
+
+    const res = await request(app)
+      .post("/api/games/game-1/roll")
+      .send({ playerName: "Alice" });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: conflict.message });
   });
 
   it("returns 404 when text-state cannot find the game", async () => {

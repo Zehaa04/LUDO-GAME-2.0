@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 
 const gameApi = vi.hoisted(() => ({
@@ -55,8 +55,17 @@ describe("LudoBoard", () => {
     localStorage.setItem("player-count", "2");
     gameApi.createGame.mockResolvedValue(createSnapshot());
     gameApi.getGame.mockResolvedValue(createSnapshot());
-    gameApi.rollDice.mockResolvedValue(createSnapshot({ lastDiceValue: 4 }));
+    gameApi.rollDice.mockResolvedValue(createSnapshot({
+      currentPlayerName: "Turtle",
+      lastDiceValue: null,
+      rolledDiceValue: 4,
+      validMovePieceIds: [],
+    }));
     gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("creates a game with the selected players and joins its socket room", async () => {
@@ -91,19 +100,18 @@ describe("LudoBoard", () => {
     expect(localStorage.getItem("game-id")).toBe("lobby-game");
   });
 
-  it("rolls and skips through the backend with the current player name", async () => {
+  it("uses the backend auto-skip result when a roll has no valid moves", async () => {
     render(<LudoBoard />);
 
     const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+
     fireEvent.click(rollButton);
 
-    await waitFor(() => expect(gameApi.rollDice).toHaveBeenCalledWith("game-1", "Guest"));
-    expect(screen.getByText("Guest: move")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-
-    await waitFor(() => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"));
-    expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(gameApi.rollDice).toHaveBeenCalledWith("game-1", "Guest");
+      expect(gameApi.skipMove).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
+    });
   });
 
   it("unwraps nested game state payloads from realtime updates", () => {
@@ -148,6 +156,23 @@ describe("LudoBoard", () => {
     expect(normalized.players[0].color).toBe("green");
     expect(normalized.players[0].figures[0].currentTileId).toBe("green_BASE_0");
     expect(normalized.players[1].color).toBe("yellow");
+  });
+
+  it("keeps an explicit null dice value from the backend snapshot", () => {
+    const normalized = normalizeGameSnapshot({
+      diceValue: 4,
+      gameState: {
+        id: "game-1",
+        snapshot: createSnapshot({
+          currentPlayerName: "Turtle",
+          lastDiceValue: null,
+        }),
+      },
+    }, "game-1");
+
+    expect(normalized.lastDiceValue).toBeNull();
+    expect(normalized.rolledDiceValue).toBe(4);
+    expect(normalized.currentPlayerName).toBe("Turtle");
   });
 
   it("preserves player colors when they are explicitly assigned by backend", () => {

@@ -58,17 +58,6 @@ type BackendLobby = {
 const LOBBIES_KEY = "ludo-lobbies";
 const ACTIVE_LOBBY_KEY = "ludo-active-lobby";
 
-const rooms = [
-  {
-    code: "CLASS1",
-    name: "Classic Room",
-    currentPlayers: 2,
-    maxPlayers: 4,
-    level: 0,
-    color: "blue",
-  },
-];
-
 const levelOptions = [
   {
     value: 0,
@@ -264,6 +253,9 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     setSuccessMessage("");
   };
 
+  const activeLobbyUser = activeLobby?.players.find((player) => player.name === user);
+  const canManageActiveLobby = Boolean(activeLobbyUser?.isAdmin);
+
   const handleCreateLobby = async () => {
     clearMessages();
     resetGameSessionState();
@@ -340,12 +332,6 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
       setError(requestError instanceof Error ? requestError.message : "Invalid Code");
     }
 
-  };
-
-  const handleJoinFocus = () => {
-    clearMessages();
-    setJoinCode("");
-    setTimeout(() => document.getElementById("join-code")?.focus(), 0);
   };
 
   const handleCopyCode = async () => {
@@ -469,29 +455,23 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
       saveLobby(updatedLobby);
       setActiveLobby(updatedLobby);
 
-    localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
-    localStorage.setItem("joined-room", updatedLobby.code);
-    localStorage.setItem("room-code", updatedLobby.code);
-    localStorage.setItem("room-name", updatedLobby.name);
-    localStorage.setItem("player-count", String(updatedLobby.players.length));
-    localStorage.setItem("ludo-level", String(updatedLobby.level));
-    localStorage.setItem("game-mode", "private-room");
-    // Store lobby player names so LudoBoard can use them
-    localStorage.setItem(
-      "lobby-player-names",
-      JSON.stringify(updatedLobby.players.map((p) => p.name))
-    );
+      localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
+      localStorage.setItem("joined-room", game.id);
+      localStorage.setItem("game-id", game.id);
+      localStorage.setItem("room-code", updatedLobby.code);
+      localStorage.setItem("room-name", updatedLobby.name);
+      localStorage.setItem("player-count", String(updatedLobby.players.length));
+      localStorage.setItem("ludo-level", String(updatedLobby.level));
+      localStorage.setItem("game-mode", "private-room");
+      localStorage.setItem(
+        "lobby-player-names",
+        JSON.stringify(updatedLobby.players.map((p) => p.name))
+      );
 
       onJoinGame(game.id, updatedLobby.level, updatedLobby.players.length);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Failed to start game");
     }
-  };
-
-  const handleJoinStaticRoom = (room: (typeof rooms)[number]) => {
-    localStorage.setItem("game-mode", "online");
-    localStorage.setItem("room-code", room.code);
-    onJoinGame(room.code, room.level, room.currentPlayers);
   };
 
   const handleLogout = async () => {
@@ -693,7 +673,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
                         <p>{getBotLabel(player)}</p>
                       </div>
 
-                      {player && !isHost && (
+                      {canManageActiveLobby && player && !isHost && (
                         <button
                           className="player-action-btn"
                           onClick={() => handleKickPlayer(player.id)}
@@ -707,13 +687,15 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
               </div>
 
               <div className="created-lobby-actions">
-                <button
-                  className="ghost-btn"
-                  onClick={handleAddBot}
-                  disabled={activeLobby.players.length >= activeLobby.maxPlayers}
-                >
-                  + Add Bot
-                </button>
+                {canManageActiveLobby && (
+                  <button
+                    className="ghost-btn"
+                    onClick={handleAddBot}
+                    disabled={activeLobby.players.length >= activeLobby.maxPlayers}
+                  >
+                    + Add Bot
+                  </button>
+                )}
 
                 <button className="ghost-btn" onClick={handleLeaveLobby}>
                   Leave Lobby

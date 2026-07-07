@@ -102,6 +102,19 @@ describe("Board — moveFigure", () => {
     board.moveFigure(figure, `${PlayerColor.Red}_BASE_0`, "TRACK_0");
     expect(figure.currentTileId).toBe("TRACK_0");
   });
+
+  test("moves only the selected figure when another color has the same local id", () => {
+    const red = new Figure(0, PlayerColor.Red, `${PlayerColor.Red}_BASE_0`);
+    const blue = new Figure(0, PlayerColor.Blue, `${PlayerColor.Blue}_BASE_0`);
+
+    board.placeFigure(red, "TRACK_8");
+    board.placeFigure(blue, "TRACK_8");
+
+    board.moveFigure(red, "TRACK_8", "TRACK_9");
+
+    expect(board.getOccupants("TRACK_8")).toEqual([blue]);
+    expect(board.getOccupants("TRACK_9")).toEqual([red]);
+  });
 });
 
 describe("Board — getOccupants", () => {

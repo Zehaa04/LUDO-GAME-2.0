@@ -157,6 +157,32 @@ describe("GameService", () => {
     expect(mainDb.game.create).toHaveBeenCalledTimes(1);
   });
 
+  it("starts bot turns after an automatic no-move skip reaches an AI player", async () => {
+    const botService = {
+      addBot: jest.fn(),
+      handleTurnChange: jest.fn().mockResolvedValue([]),
+    };
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const service = new GameService(
+      buildGameRepository(),
+      buildEventRepository({ saveEvent }),
+      buildEventPublisher(),
+      buildMainDb() as any,
+      buildGameDb() as any,
+      { roll: jest.fn().mockResolvedValue(4) },
+      botService as any,
+    );
+    const game = await service.createGame(["Alice"], 0, 1);
+    saveEvent.mockClear();
+
+    const result = await service.rollDice(game.id, "Alice");
+    await Promise.resolve();
+
+    expect(result.autoSkipped).toBe(true);
+    expect(result.gameState.currentTurn).toBe("AI_1");
+    expect(botService.handleTurnChange).toHaveBeenCalledWith(game.id);
+  });
+
   it("persists skipped bot turns and publishes the updated game", async () => {
     const gameDb = buildGameDb();
     const saveEvent = jest.fn().mockResolvedValue(undefined);
@@ -450,6 +476,19 @@ describe("GameService", () => {
     );
   });
 
+  it("rollDice automatically advances when the active player has no valid move", async () => {
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(4);
+    const { service, game, saveEvent, gameDb } = await buildLoadedGameService();
+
+    const result = await service.rollDice(game.id, "Alice");
+
+    expect(result.diceValue).toBe(4);
+    expect(result.autoSkipped).toBe(true);
+    expect(result.gameState.currentTurn).toBe("Bob");
+    expect(saveEvent).toHaveBeenCalledTimes(1);
+    expect(gameDb.gameState.create).toHaveBeenCalledTimes(2);
+  });
+
   it("movePiece saves a PIECE_MOVED event for a valid move", async () => {
     jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(6);
     const { service, game, saveEvent } = await buildLoadedGameService();
@@ -506,15 +545,15 @@ describe("GameService", () => {
   });
 
   it("movePiece does not save a PIECE_MOVED event for an invalid move", async () => {
-    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(1);
+    jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(6);
     const { service, game, saveEvent } = await buildLoadedGameService();
     await service.rollDice(game.id, "Alice");
     saveEvent.mockClear();
 
     const result = await service.movePiece(game.id, {
       playerName: "Alice",
-      pieceId: 0,
-      diceValue: 1,
+      pieceId: 99,
+      diceValue: 6,
     });
 
     expect(result.valid).toBe(false);
@@ -544,7 +583,8 @@ describe("GameService", () => {
   it("skipTurn advances the turn and persists the resulting snapshot", async () => {
     jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(1);
     const { service, game, saveEvent, gameDb } = await buildLoadedGameService();
-    await service.rollDice(game.id, "Alice");
+    const activeGame = (service as any).games.get(game.id);
+    await activeGame.rollDice("Alice");
     saveEvent.mockClear();
     gameDb.gameState.create.mockClear();
 

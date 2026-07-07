@@ -91,8 +91,12 @@ describe("RandomEventService — Fire Rescue", () => {
     });
 
     // Manually trigger fire on Alice's figure 0
-    const figuresOnFire = service["figuresOnFire"] as Map<number, any>;
-    figuresOnFire.set(0, { playerName: "Alice", saveRoll: 4 });
+    const figuresOnFire = service["figuresOnFire"] as Map<string, any>;
+    figuresOnFire.set(service["buildFireKey"]("Alice", 0), {
+      playerName: "Alice",
+      figureId: 0,
+      saveRoll: 4,
+    });
 
     const result = service.resolveFireRescue(0, 4, players, board);
     expect(result?.saved).toBe(true);
@@ -108,8 +112,12 @@ describe("RandomEventService — Fire Rescue", () => {
       p.figures.forEach((f, i) => board.placeFigure(f, `TRACK_${i + 1}`));
     });
 
-    const figuresOnFire = service["figuresOnFire"] as Map<number, any>;
-    figuresOnFire.set(0, { playerName: "Alice", saveRoll: 4 });
+    const figuresOnFire = service["figuresOnFire"] as Map<string, any>;
+    figuresOnFire.set(service["buildFireKey"]("Alice", 0), {
+      playerName: "Alice",
+      figureId: 0,
+      saveRoll: 4,
+    });
 
     const result = service.resolveFireRescue(0, 3, players, board); // wrong roll
     expect(result?.saved).toBe(false);

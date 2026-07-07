@@ -24,6 +24,8 @@ export type GameSnapshot = {
   gameId: string;
   currentPlayerName: string;
   lastDiceValue: number | null;
+  rolledDiceValue?: number | null;
+  validMovePieceIds?: number[];
   consecutiveSixes: number;
   isGameOver: boolean;
   winnerId: string | null;

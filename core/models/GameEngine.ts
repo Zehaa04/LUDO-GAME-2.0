@@ -1,6 +1,6 @@
 import { Board }             from "./Board";
 import { Player }            from "./Player";
-import { RuleContext, RuleEngine }        from "./RuleEngine";
+import { RejectionReason, RuleContext, RuleEngine, ValidationResult }        from "./RuleEngine";
 import { PlayerColor }       from "./types";
 import { IDiceService }      from "../ports/IDiceService";
 import { IGameRepository }   from "../ports/IGameRepository";
@@ -27,6 +27,7 @@ export interface GameSnapshot {
   currentPlayerName: string;
   lastDiceValue:     number | null;
   consecutiveSixes:  number;
+  validMovePieceIds?: number[];
   isGameOver:        boolean;
   winnerId:          string | null;
   lastRandomEvent?:  RandomEventResult | null;
@@ -61,6 +62,7 @@ export class GameEngine {
   private consecutiveSixes:       number       = 0;
   private lastMovedFigureId:      number | null = null;
   private movedPieceIdsThisCycle: Set<number>  = new Set();
+  private rollInProgress:         boolean      = false;
 
   private static readonly COLOR_POOL: PlayerColor[] = [
     PlayerColor.Red,
@@ -166,20 +168,31 @@ export class GameEngine {
 public async rollDice(playerName: string): Promise<number> {
   this.assertCurrentPlayer(playerName);
 
+  if (this.rollInProgress) {
+    throw new Error("Dice roll already in progress.");
+  }
+
+  if (this.lastDiceValue !== null) {
+    throw new Error("Dice has already been rolled. Move or skip before rolling again.");
+  }
+
+  this.rollInProgress = true;
+
+  try {
   const diceValue = await this.diceService.roll();
-  
-  
+
   this.lastDiceValue = diceValue;
 
   // Fire rescue check
   if (this.config.randomEvents && this.randomEventService.hasFiguresOnFire()) {
     const fireData = this.randomEventService.getFiguresOnFire();
 
-  for (const [figureId, data] of fireData) {
+  for (const [, data] of fireData) {
       if (data.playerName !== playerName) continue;
 
       const rescue = this.randomEventService.resolveFireRescue(
-        figureId,
+        data.figureId,
+        data.playerName,
         diceValue,
         this.players,
         this.board,
@@ -206,6 +219,9 @@ public async rollDice(playerName: string): Promise<number> {
 
   await this.gameRepo.saveStateAfterRoll(this.buildSnapshot());
   return diceValue;
+  } finally {
+    this.rollInProgress = false;
+  }
 }
 
   // Step 2 — Player selects a piece (Move Request)
@@ -221,30 +237,16 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
     return { valid: false, reason: "WRONG_PIECE_SELECTED" };
   }
 
+  const validation = this.validateMoveForFigure(player, figure, request.diceValue);
+
+  if (!validation.valid) {
+    return { valid: false, reason: validation.reason };
+  }
+
   // Capture fromTileId BEFORE move is applied
   const fromTileId = figure.currentTileId;
-
-  const toCellId = this.board.computeDestination(
-    figure.currentTileId,
-    request.diceValue,
-    player.color,
-  );
-
-  if (toCellId === null) {
-    return { valid: false, reason: "EXCEEDS_HOME_COLUMN" };
-  }
-
-  const occupants   = this.board.getOccupants(toCellId);
-  const isTraversal = occupants.length === 0;
-  const context = this.buildRuleContext(figure, toCellId, request.diceValue);
-
-  const result = isTraversal
-    ? this.ruleEngine.validateTraversal(figure, toCellId, request.diceValue, context)
-    : this.ruleEngine.validateCapture(figure, toCellId, occupants, request.diceValue, context)
-
-  if (!result.valid) {
-    return { valid: false, reason: result.reason };
-  }
+  const toCellId = validation.toCellId;
+  const result = validation.result;
 
   // --- Apply move ---
   this.board.moveFigure(figure, fromTileId, toCellId);
@@ -358,25 +360,7 @@ public skipMove(playerName: string): GameSnapshot {
   }
 
   // Verify no valid moves exist — cannot skip if a move is available
-  const player        = this.currentPlayer();
-  const hasValidMove  = player.figures.some(figure => {
-    const toCellId = this.board.computeDestination(
-      figure.currentTileId,
-      this.lastDiceValue!,
-      player.color,
-    );
-    if (toCellId === null) return false;
-
-    const occupants   = this.board.getOccupants(toCellId);
-    const isTraversal = occupants.length === 0;
-    const context     = this.buildRuleContext(figure, toCellId, this.lastDiceValue!);
-
-    const result = isTraversal
-      ? this.ruleEngine.validateTraversal(figure, toCellId, this.lastDiceValue!, context)
-      : this.ruleEngine.validateCapture(figure, toCellId, occupants, this.lastDiceValue!, context);
-
-    return result.valid;
-  });
+  const hasValidMove = this.getValidMovePieceIds().length > 0;
 
   if (hasValidMove) {
     throw new Error("Cannot skip — a valid move exists. You must move a piece.");
@@ -460,12 +444,54 @@ public skipMove(playerName: string): GameSnapshot {
 
   // PRIVATE — Snapshot builder
 
+  private validateMoveForFigure(
+    player: Player,
+    figure: Figure,
+    diceValue: number,
+  ):
+    | { valid: true; toCellId: string; result: ValidationResult & { valid: true } }
+    | { valid: false; reason: string } {
+    const toCellId = this.board.computeDestination(
+      figure.currentTileId,
+      diceValue,
+      player.color,
+    );
+
+    if (toCellId === null) {
+      return { valid: false, reason: RejectionReason.EXCEEDS_HOME_COLUMN };
+    }
+
+    const occupants = this.board.getOccupants(toCellId);
+    const context = this.buildRuleContext(figure, toCellId, diceValue);
+    const result = occupants.length === 0
+      ? this.ruleEngine.validateTraversal(figure, toCellId, diceValue, context)
+      : this.ruleEngine.validateCapture(figure, toCellId, occupants, diceValue, context);
+
+    if (!result.valid) {
+      return { valid: false, reason: result.reason ?? "INVALID_MOVE" };
+    }
+
+    return { valid: true, toCellId, result: result as ValidationResult & { valid: true } };
+  }
+
+  private getValidMovePieceIds(): number[] {
+    if (this.lastDiceValue === null || this.isGameOver) {
+      return [];
+    }
+
+    const player = this.currentPlayer();
+    return player.figures
+      .filter((figure) => this.validateMoveForFigure(player, figure, this.lastDiceValue!).valid)
+      .map((figure) => figure.id);
+  }
+
   private buildSnapshot(): GameSnapshot {
     return {
       gameId:            this.gameId,
       currentPlayerName: this.currentPlayer().name,
       lastDiceValue:     this.lastDiceValue,
       consecutiveSixes:  this.consecutiveSixes,
+      validMovePieceIds: this.getValidMovePieceIds(),
       isGameOver:        this.isGameOver,
       winnerId:          this.winnerId,
       players: this.players.map(p => ({
@@ -481,7 +507,7 @@ public skipMove(playerName: string): GameSnapshot {
       })),
       lastRandomEvent: this.lastRandomEvent,
       figuresOnFire:   [...this.randomEventService.getFiguresOnFire().entries()].map(
-        ([figureId, data]) => ({ figureId, saveRoll: data.saveRoll })
+        ([, data]) => ({ figureId: data.figureId, saveRoll: data.saveRoll })
       ),
       scores: this.scoreCalculator.getFinalScores(),
       };

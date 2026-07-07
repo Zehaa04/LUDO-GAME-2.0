@@ -99,10 +99,10 @@ export class SimpleBot {
       return { figureId, diceValue };
     }
 
-    // Priority 6: Random fallback
-    figureId = this.chooseRandomFigure(diceValue);
-    if (figureId !== null && await this.tryMove(playerName, diceValue, figureId)) {
-      return { figureId, diceValue };
+    // Priority 6: Exhaustive fallback. Try every plausible figure before skipping.
+    const fallbackMove = await this.tryAnyPotentialMove(playerName, diceValue);
+    if (fallbackMove) {
+      return fallbackMove;
     }
 
     // No valid move available - turn is skipped
@@ -248,20 +248,7 @@ export class SimpleBot {
   }
 
   private chooseRandomFigure(diceValue: number): number | null {
-    const myFigures = this.getMyFigures();
-    const movableFigures: Figure[] = [];
-    
-    for (const figure of myFigures) {
-      // Skip figures in BASE unless dice is 6
-      if (figure.currentTileId.includes('BASE') && diceValue !== 6) {
-        continue;
-      }
-
-      const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
-      if (destination) {
-        movableFigures.push(figure);
-      }
-    }
+    const movableFigures = this.getPotentialFigures(diceValue);
     
     if (movableFigures.length === 0) {
       return null;
@@ -269,6 +256,47 @@ export class SimpleBot {
     
     const randomIndex = Math.floor(Math.random() * movableFigures.length);
     return movableFigures[randomIndex].id;
+  }
+
+  private async tryAnyPotentialMove(
+    playerName: string,
+    diceValue: number,
+  ): Promise<{ figureId: number; diceValue: number } | null> {
+    const candidates = this.shuffleFigures(this.getPotentialFigures(diceValue));
+
+    for (const figure of candidates) {
+      if (await this.tryMove(playerName, diceValue, figure.id)) {
+        return { figureId: figure.id, diceValue };
+      }
+    }
+
+    return null;
+  }
+
+  private getPotentialFigures(diceValue: number): Figure[] {
+    return this.getMyFigures().filter((figure) => {
+      const tileId = figure.currentTileId.toUpperCase();
+      if (tileId.includes("FINISH")) {
+        return false;
+      }
+      if (tileId.includes("BASE") && diceValue !== 6) {
+        return false;
+      }
+
+      return Boolean(
+        this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor),
+      );
+    });
+  }
+
+  private shuffleFigures(figures: Figure[]): Figure[] {
+    const shuffled = [...figures];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
+
+    return shuffled;
   }
 
   // ==================== HELPER METHODS ====================

@@ -86,6 +86,23 @@ describe("LoginPage", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+
+  it("stores a custom guest name before entering the lobby", async () => {
+    authMocks.clearBackendSession.mockResolvedValue(undefined);
+
+    render(<LoginPage />);
+
+    fireEvent.change(screen.getByLabelText("Guest name"), {
+      target: { value: "Isaac" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue as Guest" }));
+
+    await waitFor(() => {
+      expect(localStorage.getItem("ludo-user")).toBe("Isaac");
+    });
+    expect(mockNavigate).toHaveBeenCalledWith("/lobby");
+  });
+
   it("continues as Guest, clears the backend session, and navigates to the lobby", async () => {
     authMocks.clearBackendSession.mockResolvedValue(undefined);
     localStorage.setItem("ludo-user", "Previous User");

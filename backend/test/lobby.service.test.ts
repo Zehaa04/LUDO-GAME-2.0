@@ -48,6 +48,7 @@ const buildService = (initialLobby = lobby()) => {
       board: {},
       level: 2,
     }),
+    getGameViewById: jest.fn().mockResolvedValue(null),
   } as unknown as jest.Mocked<GameService>;
 
   const service = new LobbyService(

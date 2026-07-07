@@ -119,7 +119,9 @@ const app = createApp({
 const httpServer = createServer(app);
 const realtimeServer = configureRealtimeServer(httpServer, {
   corsOrigins: config.corsOrigins,
-  gameStateReader: gameService,
+  gameStateReader: {
+    getGameById: (gameId) => gameService.getGameViewById(gameId),
+  },
 });
 realtimePublisher.bind(realtimeServer);
 lobbyRealtimePublisher.bind(realtimeServer);
