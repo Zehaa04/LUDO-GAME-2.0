@@ -1,0 +1,88 @@
+﻿{
+  "title": "🎲 Ludo Backend Monitoring",
+  "uid": "ludo-main",
+  "tags": ["ludo", "game", "monitoring"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active Players",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+      "targets": [
+        {"expr": "ludo_active_players", "legendFormat": "Players"}
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {"color": "green", "value": 0},
+              {"color": "yellow", "value": 10},
+              {"color": "red", "value": 50}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Active Games",
+      "type": "stat",
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+      "targets": [
+        {"expr": "ludo_active_games", "legendFormat": "Games"}
+      ]
+    },
+    {
+      "id": 3,
+      "title": "HTTP Requests",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "rate(http_requests_total[1m])", "legendFormat": "{{method}} {{route}}"}
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "req/s"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Node.js Memory Usage",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "nodejs_heap_size_total_bytes / 1024 / 1024", "legendFormat": "Heap Total (MB)"},
+        {"expr": "nodejs_heap_size_used_bytes / 1024 / 1024", "legendFormat": "Heap Used (MB)"}
+      ]
+    },
+    {
+      "id": 5,
+      "title": "WebSocket Connections",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 6},
+      "targets": [
+        {"expr": "ludo_websocket_connections", "legendFormat": "Connections"}
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Active Lobbies",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 6},
+      "targets": [
+        {"expr": "ludo_active_lobbies", "legendFormat": "Lobbies"}
+      ]
+    }
+  ],
+  "time": {"from": "now-6h", "to": "now"},
+  "timepicker": {
+    "refresh_intervals": ["30s", "1m", "5m", "15m", "30m", "1h"]
+  }
+}

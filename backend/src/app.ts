@@ -1,4 +1,4 @@
-import cors from "cors";
+﻿import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
 try {
   require("dotenv/config");
@@ -18,7 +18,8 @@ import { AuthController } from "./controllers/AuthController";
 import { AccountController } from "./controllers/AccountController";
 import { ILobbyRealtimePublisher } from "./ports/ILobbyRealtimePublisher";
 
-// ── App factory ───────────────────────────────────────────────────────────────
+import { metricsMiddleware } from "./metrics-middleware";
+import { MetricsController } from "./metrics-controller";
 
 interface AppDependencies {
   gameService: GameService;
@@ -55,7 +56,6 @@ export function createApp({
 }: AppDependencies) {
   const app = express();
 
-  // ── Security headers ──────────────────────────────────────────────────────
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -68,13 +68,14 @@ export function createApp({
   }));
   app.use(express.json({ limit: "1mb" }));
 
-  // ── Request logging ───────────────────────────────────────────────────────
+  const metricsController = new MetricsController();
+  app.use(metricsMiddleware());
+
   app.use((req, _res, next) => {
     console.log(`${new Date().toISOString()} ${req.method} ${req.path}`);
     next();
   });
 
-  // ── Infrastructure endpoints ──────────────────────────────────────────────
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "ludo-backend" });
   });
@@ -88,7 +89,8 @@ export function createApp({
     return res.status(report.status === "ready" ? 200 : 503).json(report);
   }));
 
-  // ── Controllers ───────────────────────────────────────────────────────────
+  app.get("/metrics", asyncHandler(metricsController.getMetrics.bind(metricsController)));
+
   const gamesCtrl = new GamesController(gameService, realtimePublisher);
   const lobbyCtrl = lobbyService
     ? new LobbyController(lobbyService, lobbyRealtimePublisher)
@@ -113,7 +115,6 @@ export function createApp({
     });
   });
 
-  // Games
   app.get("/api/games", asyncHandler(gamesCtrl.getAllGames.bind(gamesCtrl)));
   app.post("/api/games", asyncHandler(gamesCtrl.createGame.bind(gamesCtrl)));
   app.get("/api/games/:id", asyncHandler(gamesCtrl.getGameById.bind(gamesCtrl)));
@@ -124,7 +125,6 @@ export function createApp({
   app.get("/api/games/:id/history", asyncHandler(gamesCtrl.getMoveHistory.bind(gamesCtrl)));
   app.get("/api/games/:id/text-state", asyncHandler(gamesCtrl.getTextState.bind(gamesCtrl)));
 
-  // Lobby
   if (lobbyCtrl) {
     app.post("/api/lobby", asyncHandler(lobbyCtrl.createLobby.bind(lobbyCtrl)));
     app.get("/api/lobby/:code", asyncHandler(lobbyCtrl.getLobbyByCode.bind(lobbyCtrl)));
@@ -143,16 +143,13 @@ export function createApp({
     );
   }
 
-  // Leaderboard
   if (leaderboardController) {
   app.get("/api/leaderboard/global", asyncHandler(
     leaderboardController.getGlobal.bind(leaderboardController)
     ));
   }
-  // ── Swagger UI ────────────────────────────────────────────────────────────
-  // Dynamic import so the app still boots if swagger-ui-express is not installed
+
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const swaggerUi = require("swagger-ui-express") as typeof import("swagger-ui-express");
     app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
   } catch {
@@ -161,7 +158,6 @@ export function createApp({
     });
   }
 
-  // ── 404 & error handler ───────────────────────────────────────────────────
   app.use((_req, res) => {
     res.status(404).json({ error: "Not found" });
   });
