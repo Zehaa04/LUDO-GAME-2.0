@@ -616,7 +616,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
                   }
                 />
 
-                <button className="primary-btn" onClick={handleJoinFocus}>
+                <button className="primary-btn" onClick={handleJoinByCode}>
                   Join
                 </button>
               </div>
