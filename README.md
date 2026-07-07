@@ -525,3 +525,182 @@ For Launching the full setup using prod.yaml:
 
 3. You can shut it down with: `docker compose -f docker-compose.prod.yml down
 (PS: Dice Service is also now served in a Docker Container)
+
+---
+
+## Grafana Monitoring Setup
+
+The backend exposes metrics via Prometheus. Grafana visualizes them.
+
+### Start Grafana & Prometheus
+
+**Option A: Using Docker Compose (recommended)**
+
+```bash
+docker-compose up -d
+```
+
+**Option B: Manual start**
+
+```bash
+docker run -d --name ludo-grafana -p 3001:3000 grafana/grafana:latest
+docker run -d --name ludo-prometheus -p 9090:9090 -v ./promotheus.yaml:/etc/prometheus/prometheus.yml prom/prometheus:latest
+```
+
+---
+
+### Build Core First! (Important)
+
+```bash
+# 1. Build Core (MUST be done before backend)
+cd core
+npm install
+npm run build
+
+# 2. Build Backend
+cd ../backend
+npm install
+npm run prisma:generate
+npm run build
+
+# 3. Start Backend
+npm run dev
+```
+
+---
+
+### Verify Everything Works
+
+```bash
+# Health check
+curl http://localhost:3000/health
+# Expected: {"status":"ok","service":"ludo-backend"}
+
+# Metrics endpoint
+curl http://localhost:3000/metrics
+
+# Check containers
+docker ps | grep grafana
+```
+
+---
+
+### Import Grafana Dashboard
+
+1. Open Grafana: `http://localhost:3001`
+2. Login: `admin` / `admin` (change password on first login)
+3. **Dashboards → Browse → New → Import**
+4. Upload `grafana/dashboards/ludo-dashboard.json`
+5. Select **Prometheus** as data source
+6. Click **Import**
+
+**Dashboard URL:**
+```
+http://localhost:3001/d/adfdp5w/ludo-monitoring-new?orgId=1&from=now-1h&to=now&timezone=browser
+```
+
+---
+
+### Available Metrics
+
+| Metric | Description |
+|--------|-------------|
+| `http_requests_total` | Total HTTP requests |
+| `http_request_duration_ms` | Request duration in ms |
+| `ludo_active_players` | Currently active players |
+| `ludo_active_games` | Active games in memory |
+| `ludo_active_lobbies` | Active lobbies |
+| `ludo_websocket_connections` | WebSocket connections |
+| `nodejs_heap_size_used_bytes` | Node.js heap usage |
+
+---
+
+### Troubleshooting
+
+#### Port 3000 already in use
+
+```bash
+docker-compose down
+# Or use different port:
+PORT=3002 npm run dev
+```
+
+#### `Cannot find module '@prisma/client-main'`
+
+```bash
+npm run prisma:generate
+```
+
+#### `Cannot find module '@core/...'`
+
+```bash
+cd ../core && npm run build && cd ../backend
+```
+
+#### `promotheus.yaml` not found
+
+Create `promotheus.yaml` in root folder:
+
+```yaml
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'ludo-backend'
+    static_configs:
+      - targets: ['host.docker.internal:3000']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+```
+
+#### Grafana login not working
+
+```bash
+docker rm -f ludo-grafana
+docker run -d --name ludo-grafana -p 3001:3000 -e GF_SECURITY_ADMIN_USER=admin -e GF_SECURITY_ADMIN_PASSWORD=ludo123 grafana/grafana:latest
+```
+
+---
+
+### Important Notes
+
+- **Core must be built BEFORE backend**
+- `promotheus.yaml` must be in the **root folder**
+- Grafana default login: `admin` / `admin`
+- Change password on first login
+
+---
+
+### Ports Overview
+
+| Service | Port | URL |
+|---------|------|-----|
+| Backend | 3000 | `http://localhost:3000` |
+| Grafana | 3001 | `http://localhost:3001` |
+| Prometheus | 9090 | `http://localhost:9090` |
+| Frontend | 5173 | `http://localhost:5173` |
+
+---
+
+### Everything works when:
+
+| Test | Expected |
+|------|----------|
+| `curl http://localhost:3000/health` | `{"status":"ok"}` |
+| `curl http://localhost:3000/metrics` | Many metric lines |
+| `docker ps | grep grafana` | Container running |
+| `http://localhost:3001` | Grafana login page |
+
+---
+
+### Reset everything
+
+```bash
+docker-compose down
+docker-compose up -d
+cd backend && npm run dev
+```
+
+---
+

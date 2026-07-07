@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { expressjwt as jwt } from "express-jwt";
+import { expressjwt as jwt, GetVerificationKey } from "express-jwt";
 import jwksRsa from "jwks-rsa";
 import { ACCESS_TOKEN_COOKIE, readCookie } from "./authCookies";
 
@@ -19,7 +19,7 @@ const checkJwtStrict = jwt({
         cache: true,
         rateLimit: true,
         jwksUri,
-      }),
+      }) as GetVerificationKey,
   issuer: jwtSecret ? undefined : issuer,
   algorithms: jwtSecret ? ["HS256"] : ["RS256"],
   getToken: (req) => {
