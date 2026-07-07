@@ -28,7 +28,7 @@ export class SimpleBot {
   static createForGame(gameEngine: GameEngine, botColor: PlayerColor, diceService: IDiceService): SimpleBot {
     const moveExecutor = new MoveExecutor(gameEngine);
     const boardReader = gameEngine.getBoard();
-    
+
     return new SimpleBot(diceService, boardReader, moveExecutor, botColor);
   }
 
@@ -59,17 +59,17 @@ export class SimpleBot {
       diceValue: diceValue,
       pieceId: figureId
     };
-    
+
     return await this.moveExecutor.executeMove(request);
   }
 
 
   async makeSmartMove(playerName: string, diceValue: number, snapshot?: any): Promise<{ figureId: number; diceValue: number } | null> {
     // Use snapshot if provided for freshest state, otherwise use board reader
-    const myFigures = snapshot 
+    const myFigures = snapshot
       ? this._getFiguresFromSnapshot(snapshot, this.botColor)
       : this.getMyFigures();
-    
+
     let figureId: number | null = null;
 
     // Priority 1: Capture enemy
@@ -116,7 +116,7 @@ export class SimpleBot {
   private _getFiguresFromSnapshot(snapshot: any, color: PlayerColor): Figure[] {
     const player = snapshot.players?.find((p: any) => p.color === color || p.name.includes(color));
     if (!player) return [];
-    
+
     return (player.figures || []).map((f: any, idx: number) => ({
       id: f.id ?? idx,
       color: color,
@@ -162,7 +162,7 @@ export class SimpleBot {
         return figure.id;
       }
     }
-    
+
     return null;
   }
 
@@ -193,14 +193,14 @@ export class SimpleBot {
         if (enemiesBehind.length > 0) {
           const newDistance = this.calculateTrackDistance(enemiesBehind[0].currentTileId, destination);
           const oldDistance = this.calculateTrackDistance(enemiesBehind[0].currentTileId, figure.currentTileId);
-          
+
           if (newDistance > oldDistance) {
             return figure.id;
           }
         }
       }
     }
-    
+
     return null;
   }
 
@@ -223,23 +223,23 @@ export class SimpleBot {
       }
 
       const isSafe = this.isTileSafe(destination);
-      
+
       if (isSafe) {
         return figure.id;
       }
     }
-    
+
     return null;
   }
 
   private _exitFromBase(myFigures: Figure[]): number | null {
-    
+
     for (const figure of myFigures) {
       if (figure.currentTileId.includes('BASE')) {
         return figure.id;
       }
     }
-    
+
     return null;
   }
 
@@ -262,19 +262,19 @@ export class SimpleBot {
       // Check if we can form blockage (2+ own figures on same tile)
       const ownFiguresOnTile = tile.currentFigures.filter(f => f.color === this.botColor);
       if (ownFiguresOnTile.length === 1) {
-        
+
         const enemiesBehind = this.getEnemiesBehind(figure);
         if (enemiesBehind.length > 0) {
           return figure.id;
         }
       }
     }
-    
+
     return null;
   }
   private _chooseRandomFigure(diceValue: number, myFigures: Figure[]): number | null {
     const movableFigures: Figure[] = [];
-    
+
     for (const figure of myFigures) {
       // Skip figures in BASE unless dice is 6
       if (figure.currentTileId.includes('BASE') && diceValue !== 6) {
@@ -282,7 +282,7 @@ export class SimpleBot {
       }
 
       const destination = this.boardReader.computeDestination(figure.currentTileId, diceValue, this.botColor);
-      
+
       if (!destination) continue;
 
       const tile = this.boardReader.getTile(destination);
@@ -295,11 +295,11 @@ export class SimpleBot {
 
       movableFigures.push(figure);
     }
-    
+
     if (movableFigures.length === 0) {
       return null;
     }
-    
+
     const randomIndex = Math.floor(Math.random() * movableFigures.length);
     return movableFigures[randomIndex].id;
   }
@@ -309,7 +309,7 @@ export class SimpleBot {
   private isTileSafe(tileId: string): boolean {
     const tile = this.boardReader.getTile(tileId);
     if (!tile) return false;
-    
+
     return tile.type === TileType.Safe || tile.type === TileType.Column;
   }
 
@@ -334,7 +334,7 @@ export class SimpleBot {
 
     for (const enemy of enemies) {
       const distance = this.calculateTrackDistance(enemy.currentTileId, figure.currentTileId);
-      
+
       // Enemy is behind and within 6 tiles
       if (distance > 0 && distance <= 6) {
         threats.push(enemy);
@@ -347,16 +347,16 @@ export class SimpleBot {
   private calculateTrackDistance(fromTileId: string, toTileId: string): number {
     const fromIndex = this.boardReader.getTrackIndex(fromTileId);
     const toIndex = this.boardReader.getTrackIndex(toTileId);
-    
+
     if (fromIndex === null || toIndex === null) {
       return 0;
     }
-    
+
     let distance = toIndex - fromIndex;
     if (distance < 0) {
       distance += 52;
     }
-    
+
     return distance;
   }
 }

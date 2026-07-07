@@ -116,16 +116,16 @@ export class GameEngine {
     const aiNames = config.aiPlayerNames && config.aiPlayerNames.length > 0
       ? config.aiPlayerNames
       : Array.from({ length: config.numOfAiPlayers }, (_, i) => `AI_${i + 1}`);
-    
+
     for (let i = 0; i < config.numOfAiPlayers; i++) {
       const colorIndex = config.playerNames.length + i;
       const assignedColor = shuffledColors[colorIndex];
-      
+
       // Override AI name to match actual color assignment (e.g., "AI_RED" → "AI_YELLOW")
-      const finalAiName = aiNames[i].startsWith("AI_") 
-        ? `AI_${assignedColor}` 
+      const finalAiName = aiNames[i].startsWith("AI_")
+        ? `AI_${assignedColor}`
         : aiNames[i];
-      
+
       this.players.push(
         new Player(true, finalAiName, assignedColor)
       );
@@ -180,8 +180,8 @@ public async rollDice(playerName: string): Promise<number> {
   this.assertCurrentPlayer(playerName);
 
   const diceValue = await this.diceService.roll();
-  
-  
+
+
   this.lastDiceValue = diceValue;
 
   // Fire rescue check
@@ -443,20 +443,20 @@ public skipMove(playerName: string): GameSnapshot {
 
   private handleThreeSixes(): void {
     const player = this.currentPlayer();
-    
+
     // Try to reset the last-moved piece first
     let figure: Figure | undefined;
     if (this.lastMovedFigureId !== null) {
       figure = player.figures.find(f => f.id === this.lastMovedFigureId);
     }
-    
+
     // If no last-moved piece, find any piece on the board (not in base/finish)
     if (!figure) {
-      figure = player.figures.find(f => 
+      figure = player.figures.find(f =>
         !f.currentTileId.includes("BASE") && !f.currentTileId.includes("FINISH")
       );
     }
-    
+
     // Reset the piece to base
     if (figure) {
       const homeSlot = `${player.color}_BASE_${figure.id}`;
