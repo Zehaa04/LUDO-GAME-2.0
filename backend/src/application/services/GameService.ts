@@ -247,12 +247,12 @@ export class GameService {
     const hasThreeSixesPenalty = diceValue === 0;
     const actionMessage = hasThreeSixesPenalty
       ? `${playerName} rolled three sixes - piece reset and turn lost!`
-      : hasExtraTurn 
+      : hasExtraTurn
         ? `${playerName} rolled ${diceValue} - extra turn!`
         : `${playerName} rolled ${diceValue}`;
-    
-    this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", { 
-      playerId: playerName, 
+
+    this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", {
+      playerId: playerName,
       diceValue,
       actionMessage,
     });
@@ -261,8 +261,8 @@ export class GameService {
       this.startBotTurns(gameId);
     }
 
-    return { 
-      diceValue, 
+    return {
+      diceValue,
       gameState: this._toGameState(gameId, snapshot, game.level),
       actionMessage,
     };
@@ -287,7 +287,7 @@ export class GameService {
         fromTileId,
         playerColor: player?.color as any,
       });
-      
+
       await this.eventRepository.saveEvent(
         createGameEvent(gameId, GameEventType.PIECE_MOVED, {
           playerId: request.playerName,
@@ -296,7 +296,7 @@ export class GameService {
           to: toTileId,
         }),
       );
-      
+
       const actionMessage = `${request.playerName} moved piece ${request.pieceId} to tile ${toTileDisplay}`;
       this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
         playerId: request.playerName,
@@ -306,12 +306,12 @@ export class GameService {
         playerColor: player?.color,
         actionMessage,
       });
-      
+
       if (result.delta?.capturedFigure) {
         const capturedPlayerName = result.delta.capturedFigure.playerName;
         const capturedPieceId = result.delta.capturedFigure.figureId;
         const captureMessage = `${request.playerName} captured ${capturedPlayerName}'s piece ${capturedPieceId} on tile ${toTileDisplay}`;
-        
+
         await this.eventRepository.saveEvent(
           createGameEvent(gameId, GameEventType.PIECE_CAPTURED, {
             playerId: request.playerName,
@@ -320,7 +320,7 @@ export class GameService {
             tileId: toTileId,
           })
         );
-        
+
         this.realtimePublisher?.gameAction(gameId, "PIECE_CAPTURED", {
           playerId: request.playerName,
           capturedPlayerName,
@@ -329,9 +329,9 @@ export class GameService {
           actionMessage: captureMessage,
         });
       }
-      
+
       this.startBotTurns(gameId);
-      
+
       return {
         valid: result.valid,
         reason: result.reason,
@@ -350,7 +350,7 @@ export class GameService {
 
   async skipTurn(gameId: string, playerName: string): Promise<GameState & { actionMessage: string }> {
     console.log(`[GameService] skipTurn called for ${playerName} in game ${gameId}`);
-    
+
     const game = await this._requireGame(gameId);
     const snapshot = game.skipMove(playerName);
     await this.eventRepository.saveEvent(
@@ -358,17 +358,17 @@ export class GameService {
         playerId: playerName,
       }),
     );
-    
+
     const actionMessage = `${playerName} skipped turn`;
-    this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", { 
+    this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", {
       playerId: playerName,
       actionMessage,
     });
-    
+
     await this.coreGameRepo.saveStateAfterMove(snapshot);
     this.startBotTurns(gameId);
 
-    return { 
+    return {
       ...this._toGameState(gameId, snapshot, game.level),
       actionMessage,
     };
@@ -377,8 +377,8 @@ export class GameService {
   async getMoveHistory(gameId: string): Promise<MoveHistoryEntry[]> {
     const events = await this.eventRepository.getEventsByGameId(gameId);
     return events
-      .filter((event) => 
-        event.type === GameEventType.PIECE_MOVED || 
+      .filter((event) =>
+        event.type === GameEventType.PIECE_MOVED ||
         event.type === GameEventType.DICE_ROLLED ||
         event.type === GameEventType.TURN_SKIPPED ||
         event.type === GameEventType.PIECE_CAPTURED
@@ -425,7 +425,7 @@ export class GameService {
 
   private async _requireGame(gameId: string): Promise<Game> {
     let game = this.games.get(gameId);
-    
+
     if (!game) {
       const metadata = await this.gameManagementRepository.getGameById(gameId);
       if (metadata) {
@@ -433,7 +433,7 @@ export class GameService {
         if (snapshot) {
           const humanPlayers = metadata.players.filter(p => !p.startsWith("AI_"));
           const aiPlayers = metadata.players.filter(p => p.startsWith("AI_"));
-          
+
           const config = {
             noSafeSpace: metadata.level >= 2,
             friendlyFire: metadata.level >= 3,
@@ -453,7 +453,7 @@ export class GameService {
           return game;
         }
       }
-      
+
       throw new Error("Game not found or not loaded in memory");
     }
     return game;
@@ -493,7 +493,7 @@ export class GameService {
 
       // BotService already published DICE_ROLLED and saved to database
       // Just save the snapshot for skipped turns (handled above)
-      
+
       if (
         turn.figureId !== undefined &&
         turn.fromTileId !== undefined &&
@@ -509,7 +509,7 @@ export class GameService {
             to: turn.toTileId,
           }),
         );
-        
+
         // Check for capture - persist to database only (already published by BotService)
         if (turn.capturedPlayerName !== undefined && turn.capturedPieceId !== undefined) {
           await this.eventRepository.saveEvent(
@@ -541,19 +541,19 @@ export class GameService {
 
   private _getPiecesOnBoard(snapshot: GameSnapshot): string[] {
     const piecesOnBoard: string[] = [];
-    
+
     for (const player of snapshot.players) {
       for (const figure of player.figures) {
         const tileId = figure.currentTileId;
         const isOnBase = tileId.includes("_BASE_");
         const isOnFinish = tileId.endsWith("_FINISH");
-        
+
         if (!isOnBase && !isOnFinish) {
           piecesOnBoard.push(`${player.name}-${figure.id}`);
         }
       }
     }
-    
+
     return piecesOnBoard;
   }
 
