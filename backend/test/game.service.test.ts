@@ -169,7 +169,7 @@ describe("GameService", () => {
       gameDb as any,
       { roll: jest.fn() },
       undefined,
-      { gameCreated: jest.fn(), gameUpdated },
+      { gameCreated: jest.fn(), gameUpdated, gameAction: jest.fn() },
     );
     const snapshot = {
       gameId: "game-1",
@@ -562,13 +562,11 @@ describe("GameService", () => {
   });
 
   it("getMoveHistory filters non-move events and maps move payloads in repository order", async () => {
-    const firstTimestamp = new Date("2026-06-22T10:00:00.000Z");
-    const secondTimestamp = new Date("2026-06-22T10:01:00.000Z");
     const getEventsByGameId = jest.fn().mockResolvedValue([
       {
         gameId: "game-1",
         type: GameEventType.PIECE_MOVED,
-        timestamp: firstTimestamp,
+        timestamp: new Date("2026-06-22T10:00:00.000Z"),
         payload: { playerId: "Alice", pieceId: 0, from: "A", to: "B" },
       },
       {
@@ -580,8 +578,20 @@ describe("GameService", () => {
       {
         gameId: "game-1",
         type: GameEventType.PIECE_MOVED,
-        timestamp: secondTimestamp,
+        timestamp: new Date("2026-06-22T10:01:00.000Z"),
         payload: { playerId: "Bob", pieceId: 2, from: "C", to: "D" },
+      },
+      {
+        gameId: "game-1",
+        type: GameEventType.TURN_SKIPPED,
+        timestamp: new Date("2026-06-22T10:01:30.000Z"),
+        payload: { playerId: "Alice" },
+      },
+      {
+        gameId: "game-1",
+        type: GameEventType.PIECE_CAPTURED,
+        timestamp: new Date("2026-06-22T10:02:00.000Z"),
+        payload: { playerId: "Bob", capturedPlayerName: "Alice", capturedPieceId: 0, tileId: "TRACK_15" },
       },
     ]);
     const service = buildGameService(
@@ -594,8 +604,11 @@ describe("GameService", () => {
 
     expect(getEventsByGameId).toHaveBeenCalledWith("game-1");
     expect(result).toEqual([
-      { timestamp: firstTimestamp, playerId: "Alice", pieceId: 0, from: "A", to: "B" },
-      { timestamp: secondTimestamp, playerId: "Bob", pieceId: 2, from: "C", to: "D" },
+      { eventType: GameEventType.PIECE_MOVED, playerId: "Alice", pieceId: 0, from: "A", to: "B" },
+      { eventType: GameEventType.DICE_ROLLED, playerId: "Bob", diceValue: 4 },
+      { eventType: GameEventType.PIECE_MOVED, playerId: "Bob", pieceId: 2, from: "C", to: "D" },
+      { eventType: GameEventType.TURN_SKIPPED, playerId: "Alice" },
+      { eventType: GameEventType.PIECE_CAPTURED, playerId: "Bob", capturedPlayerName: "Alice", capturedPieceId: 0, tile: "TRACK_15" },
     ]);
   });
 
