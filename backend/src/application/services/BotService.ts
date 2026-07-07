@@ -110,6 +110,14 @@ export class BotService {
 
         const diceValue = beforeRoll.lastDiceValue ?? await game.rollDice(bot.playerName);
 
+        // Persist dice roll to database ONCE per turn (before any decision)
+        await this.eventRepository.saveEvent(
+          createGameEvent(gameId, GameEventType.DICE_ROLLED, {
+            playerId: bot.playerName,
+            diceValue,
+          })
+        );
+
         const hasExtraTurn = diceValue === 6;
         const hasThreeSixesPenalty = diceValue === 0;
         const actionMessage = hasThreeSixesPenalty
@@ -135,14 +143,6 @@ export class BotService {
           if (afterRoll.currentPlayerName === bot.playerName && afterRoll.lastDiceValue !== null) {
             game.skipMove(bot.playerName);
           }
-
-          // Persist dice roll to database
-          await this.eventRepository.saveEvent(
-            createGameEvent(gameId, GameEventType.DICE_ROLLED, {
-              playerId: bot.playerName,
-              diceValue,
-            })
-          );
 
           // Persist to database
           await this.eventRepository.saveEvent(
@@ -202,17 +202,9 @@ export class BotService {
           const decision = await bot.instance.makeSmartMove(bot.playerName, diceValue, afterRollSnapshot);
 
           if (!decision) {
-            // Persist dice roll to database
-            await this.eventRepository.saveEvent(
-              createGameEvent(gameId, GameEventType.DICE_ROLLED, {
-                playerId: bot.playerName,
-                diceValue,
-              })
-            );
-
             game.skipMove(bot.playerName);
 
-            // Persist to database
+            // Persist skip to database (dice roll already saved above)
             await this.eventRepository.saveEvent(
               createGameEvent(gameId, GameEventType.TURN_SKIPPED, {
                 playerId: bot.playerName,
