@@ -240,61 +240,40 @@ function remapDemoTileIdColor(tileId: unknown, sourceColor: Color, targetColor: 
   return tileId.replace(tokenRegex, targetColor);
 }
 
-function remapDemoPlayersByName(players: any[]) {
-  const nameToColor: Record<string, Color> = {
-    Guest: "red",
-    "Player 2": "green",
-    "Player 3": "yellow",
-    "Player 4": "blue",
-  };
-
-  const isDemoGame = players.every((player: any) => {
-    const name = String(player?.name ?? player?.playerName ?? "").trim();
-    return name === "Guest" || /^Player \d+$/.test(name);
-  });
-
-  if (!isDemoGame) {
-    return players;
+function getExplicitPlayerName(player: any): string | null {
+  if (typeof player === "string") {
+    const trimmed = player.trim();
+    return trimmed ? trimmed : null;
   }
 
-  return players.map((player: any) => {
-    const name = String(player?.name ?? player?.playerName ?? "").trim();
-    const targetColor = nameToColor[name];
-    if (!targetColor) {
-      return player;
-    }
+  const value = player?.name ?? player?.playerName ?? player?.player ?? player?.username ?? player?.id;
+  if (value === undefined || value === null) {
+    return null;
+  }
 
-    const sourceColor = normalizeColor(player?.color);
-    const remappedPlayer = {
-      ...player,
-      color: targetColor,
-    };
+  const trimmed = String(value).trim();
+  return trimmed ? trimmed : null;
+}
 
-    if (Array.isArray(player?.figures)) {
-      remappedPlayer.figures = player.figures.map((figure: any) => ({
-        ...figure,
-        currentTileId: remapDemoTileIdColor(figure.currentTileId, sourceColor, targetColor),
-        tileId: remapDemoTileIdColor(figure.tileId, sourceColor, targetColor),
-        positionTileId: remapDemoTileIdColor(figure.positionTileId, sourceColor, targetColor),
-      }));
-    }
+function getExplicitPlayerColor(player: any): Color | null {
+  if (player?.color !== undefined) {
+    return normalizeColor(player.color);
+  }
 
-    return remappedPlayer;
-  });
+  if (player?.playerColor !== undefined) {
+    return normalizeColor(player.playerColor);
+  }
+
+  if (player?.colorName !== undefined) {
+    return normalizeColor(player.colorName);
+  }
+
+  return null;
 }
 
 function getPlayerNameFromBackend(player: any, index: number) {
-  // Extract the original name from backend data
-  if (typeof player === "string") {
-    return player.trim() || `Player ${index + 1}`;
-  }
-  
-  return String(
-    player?.name ??
-      player?.playerName ??
-      player?.id ??
-      `Player ${index + 1}`
-  );
+  const explicitName = getExplicitPlayerName(player);
+  return explicitName || `Player ${index + 1}`;
 }
 
 function getPlayerName(player: any, index: number, color: Color) {
@@ -318,13 +297,7 @@ function getPlayerName(player: any, index: number, color: Color) {
 }
 
 function getPlayerColor(player: any, index: number): Color {
-  // If backend provides explicit color, always use it
-  if (player?.color !== undefined) {
-    return normalizeColor(player.color);
-  }
-
-  // Fallback to index-based default colors
-  return getFallbackColor(index);
+  return getExplicitPlayerColor(player) ?? getFallbackColor(index);
 }
 
 function getFigureId(figure: any, index: number) {
@@ -372,7 +345,8 @@ function unwrapSnapshotPayload(snapshot: GameSnapshot | any) {
 
 export function normalizeGameSnapshot(
   snapshot: GameSnapshot | any,
-  fallbackGameId = ""
+  fallbackGameId = "",
+  previousSnapshot?: GameSnapshot | null
 ): GameSnapshot {
   const payload = snapshot ?? {};
   const rawSnapshot = unwrapSnapshotPayload(payload);
@@ -402,21 +376,75 @@ export function normalizeGameSnapshot(
     return true;
   });
 
-  let players = deduplicatedPlayers.map((player: any, index: number) => {
-    // Get color first (from backend or fallback to index)
-    const color = getPlayerColor(player, index);
-    // For real players from backend, keep their actual names. Only use color-based names for fallback players.
+  const previousPlayers = Array.isArray(previousSnapshot?.players) ? previousSnapshot.players : [];
+  const previousPlayersByName = new Map<string, { name: string; color: Color }>();
+  const previousPlayersByColor = new Map<Color, { name: string; color: Color }>();
+
+  previousPlayers.forEach((previousPlayer: any, previousIndex: number) => {
+    const previousName = getExplicitPlayerName(previousPlayer) ?? getPlayerNameFromBackend(previousPlayer, previousIndex);
+    const previousColor = getExplicitPlayerColor(previousPlayer) ?? getFallbackColor(previousIndex);
+
+    if (previousName) {
+      previousPlayersByName.set(previousName.trim().toLowerCase(), { name: previousName, color: previousColor });
+    }
+    previousPlayersByColor.set(previousColor, { name: previousName, color: previousColor });
+  });
+
+  const playersWithIdentity = deduplicatedPlayers.map((player: any, index: number) => {
+    const explicitName = getExplicitPlayerName(player);
+    const explicitColor = getExplicitPlayerColor(player);
     const isRealPlayerFromBackend = hasRealPlayerData && index < (Array.isArray(rawSnapshot.players) ? rawSnapshot.players.length : 0);
-    const name = isRealPlayerFromBackend 
-      ? getPlayerNameFromBackend(player, index)  // Keep backend name for real players
-      : getPlayerName(player, index, color);     // Use color-based name for fallback players
+    const previousMatchByName = explicitName
+      ? previousPlayersByName.get(explicitName.trim().toLowerCase())
+      : undefined;
+    const previousMatchByColor = explicitColor
+      ? previousPlayersByColor.get(explicitColor)
+      : undefined;
+    const previousIndex = explicitName
+      ? previousPlayers.findIndex((previousPlayer: any, previousIndex: number) => {
+          const candidateName = getExplicitPlayerName(previousPlayer) ?? getPlayerNameFromBackend(previousPlayer, previousIndex);
+          return candidateName && candidateName.trim().toLowerCase() === explicitName.trim().toLowerCase();
+        })
+      : explicitColor
+        ? previousPlayers.findIndex((previousPlayer: any, previousIndex: number) => {
+            const candidateColor = getExplicitPlayerColor(previousPlayer) ?? getFallbackColor(previousIndex);
+            return candidateColor === explicitColor;
+          })
+        : undefined;
+
+    const color = explicitColor ?? previousMatchByName?.color ?? previousMatchByColor?.color ?? getPlayerColor(player, index);
+    const name = isRealPlayerFromBackend
+      ? (explicitName ?? previousMatchByName?.name ?? previousMatchByColor?.name ?? getPlayerNameFromBackend(player, index))
+      : getPlayerName(player, index, color);
+    const previousPlayer = previousPlayers.find((candidate: any, candidateIndex: number) => {
+      const candidateName = getExplicitPlayerName(candidate) ?? getPlayerNameFromBackend(candidate, candidateIndex);
+      const candidateColor = getExplicitPlayerColor(candidate) ?? getFallbackColor(candidateIndex);
+      const currentName = explicitName ?? getPlayerNameFromBackend(player, index);
+      return (
+        (currentName && candidateName && candidateName.trim().toLowerCase() === currentName.trim().toLowerCase()) ||
+        candidateColor === color
+      );
+    });
+
+    const previousFigures = Array.isArray(previousPlayer?.figures)
+      ? previousPlayer.figures
+      : Array.isArray(previousPlayer?.pieces)
+        ? previousPlayer.pieces
+        : Array.isArray(previousPlayer?.pawns)
+          ? previousPlayer.pawns
+          : Array.isArray(previousPlayer?.tokens)
+            ? previousPlayer.tokens
+            : Array.isArray(previousPlayer?.figures)
+              ? previousPlayer.figures
+              : [];
+
     const rawFigures =
       player?.figures ??
       player?.pieces ??
       player?.pawns ??
       player?.tokens ??
       player?.figuren ??
-      [];
+      previousFigures;
 
     // Only create fallback figures if there's no real player data AND no figures provided
     const shouldCreateFallback = !hasRealPlayerData && (!Array.isArray(rawFigures) || rawFigures.length === 0);
@@ -440,8 +468,23 @@ export function normalizeGameSnapshot(
       color,
       isAI: Boolean(player?.isAI),
       figures,
+      previousIndex,
+      currentIndex: index,
     };
   });
+
+  const players = playersWithIdentity
+    .sort((left, right) => {
+      const leftIndex = left.previousIndex ?? Number.MAX_SAFE_INTEGER;
+      const rightIndex = right.previousIndex ?? Number.MAX_SAFE_INTEGER;
+
+      if (leftIndex !== rightIndex) {
+        return leftIndex - rightIndex;
+      }
+
+      return left.currentIndex - right.currentIndex;
+    })
+    .map(({ previousIndex: _previousIndex, currentIndex: _currentIndex, ...player }) => player);
 
   // Do NOT pad to 4 players if we have real game data
   // Inactive player slots will be rendered as grayed-out in the UI
@@ -456,21 +499,6 @@ export function normalizeGameSnapshot(
         figures: createFallbackFigures(color),
       });
     }
-  }
-
-  // For demo games (Guest + Player N names), enforce deterministic color mapping
-  // by player NAME, not by backend color assignment. This ensures:
-  // - Guest always gets red
-  // - Player 2 always gets green
-  // - Player 3 always gets yellow
-  // - Player 4 always gets blue
-  try {
-    const currentUser = localStorage.getItem("ludo-user") || "";
-    if (currentUser === "Guest" || players.some((player: any) => String(player?.name ?? "").trim() === "Guest")) {
-      players = remapDemoPlayersByName(players);
-    }
-  } catch (e) {
-    // ignore localStorage errors in non-browser contexts (tests)
   }
 
   const currentPlayerName = String(
@@ -591,42 +619,6 @@ function readLocalStorageValue(keys: string[]) {
   return "";
 }
 
-function getSavedPlayerDisplayName() {
-  const directName = readLocalStorageValue([
-    "ludo-user",
-    "ludo-player-name",
-    "player-name",
-    "playerName",
-    "guest-name",
-  ]);
-
-  if (
-    directName &&
-    !/^(guest|player\s*1|fox|owl|turtle|rabbit)$/i.test(directName)
-  ) {
-    return directName;
-  }
-
-  try {
-    const lobbyNames = localStorage.getItem("lobby-player-names");
-    if (lobbyNames) {
-      const parsed = JSON.parse(lobbyNames);
-      const firstName = Array.isArray(parsed) ? String(parsed[0] ?? "").trim() : "";
-
-      if (
-        firstName &&
-        !/^(guest|player\s*1|fox|owl|turtle|rabbit)$/i.test(firstName)
-      ) {
-        return firstName;
-      }
-    }
-  } catch {
-    // fall through to backend/default display name
-  }
-
-  return "";
-}
-
 function isGenericPlayerName(name: string, color: Color, index?: number) {
   const normalizedName = name.trim().toLowerCase();
   const defaultName = defaultPlayerNamesByColor[color].toLowerCase();
@@ -639,14 +631,9 @@ function isGenericPlayerName(name: string, color: Color, index?: number) {
   );
 }
 
-function getVisiblePlayerDisplayName(name: string, color: Color, index?: number) {
-  const savedName = getSavedPlayerDisplayName();
-
-  if (savedName && (index === 0 || isGenericPlayerName(name, color, index))) {
-    return savedName;
-  }
-
-  return getDisplayNameForColor(name, color);
+function getVisiblePlayerDisplayName(name: string, color: Color) {
+  const trimmedName = String(name ?? "").trim();
+  return trimmedName || defaultPlayerNamesByColor[color];
 }
 
 function getPlayerNames() {
@@ -1047,15 +1034,13 @@ function LudoBoard() {
     };
 
     if (!backendSnapshot || !Array.isArray(backendSnapshot.players)) {
-      const savedName = getSavedPlayerDisplayName();
-
       Object.keys(result).forEach((k) => {
         const c = k as Color;
 
         result[c] = {
           ...result[c],
           name: defaultPlayerNamesByColor[c],
-          displayName: c === "red" && savedName ? savedName : defaultPlayerNamesByColor[c],
+          displayName: defaultPlayerNamesByColor[c],
         };
       });
 
@@ -1069,7 +1054,7 @@ function LudoBoard() {
 
       result[color] = {
         name: backingName,
-        displayName: getVisiblePlayerDisplayName(backingName, color, idx),
+        displayName: getVisiblePlayerDisplayName(backingName, color),
         avatar: playerAvatarsByColor[color],
         color,
         isAI: Boolean(player.isAI),
@@ -1269,6 +1254,7 @@ function LudoBoard() {
     try {
       const requestedGameId = new URLSearchParams(window.location.search).get("gameId");
       const savedGameId = requestedGameId || localStorage.getItem("game-id");
+      const hasLobbyRequestedGameId = Boolean(requestedGameId);
 
       const finishedGameId = localStorage.getItem("finished-game-id");
       if (finishedGameId && finishedGameId === savedGameId) {
@@ -1291,7 +1277,7 @@ function LudoBoard() {
         try {
           const savedGame = await getGame(savedGameId);
 
-          const normalizedSavedGame = normalizeGameSnapshot(savedGame, savedGameId);
+          const normalizedSavedGame = normalizeGameSnapshot(savedGame, savedGameId, backendSnapshotRef.current);
 
           commitBackendSnapshot(normalizedSavedGame);
           setBackendGameId(normalizedSavedGame.gameId);
@@ -1299,6 +1285,12 @@ function LudoBoard() {
           setStatusMessage("Game loaded.");
           return;
         } catch {
+          if (hasLobbyRequestedGameId) {
+            setBackendGameId(savedGameId);
+            setStatusMessage("Waiting for the game to become available.");
+            return;
+          }
+
           localStorage.removeItem("game-id");
         }
       }
@@ -1309,7 +1301,7 @@ function LudoBoard() {
         0
       );
 
-      const normalizedCreatedGame = normalizeGameSnapshot(createdGame);
+      const normalizedCreatedGame = normalizeGameSnapshot(createdGame, "", backendSnapshotRef.current);
       const createdGameId = normalizedCreatedGame.gameId;
 
       localStorage.setItem("game-id", createdGameId);
@@ -1339,27 +1331,60 @@ function LudoBoard() {
 
   useEffect(() => {
     if (!backendGameId) return;
-    const unsubscribeUpdates = subscribeToGameUpdates((game) => {
+    const unsubscribeUpdates = subscribeToGameUpdates(async (game) => {
       if (game?.gameId || game?.id) {
-        const normalizedGame = normalizeGameSnapshot(game, backendGameId);
+        let normalizedGame = normalizeGameSnapshot(game, backendGameId, backendSnapshotRef.current);
 
-        // Generate event message for AI moves and random events
-        const currentPlayer = normalizedGame.players?.find(
-          (p) => p.name === normalizedGame.currentPlayerName
-        );
+        // If the update indicates it's an AI's turn but the realtime payload lacks AI details,
+        // fetch the authoritative snapshot from the server to ensure we have the dice/move info.
+        const lastSnapshot = backendSnapshotRef.current;
+        let currentPlayer = normalizedGame.players?.find((p) => p.name === normalizedGame.currentPlayerName);
+        if (backendGameId && currentPlayer?.isAI && lastSnapshot?.currentPlayerName !== normalizedGame.currentPlayerName) {
+          try {
+            // Re-fetch authoritative server snapshot; retry briefly to capture fast AI rolls
+            let serverNorm = null;
+            const maxAttempts = 4;
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+              const serverState = await getGame(backendGameId);
+              serverNorm = normalizeGameSnapshot(serverState, backendGameId, lastSnapshot);
+              // If we have a new dice value compared to lastSnapshot, use it immediately
+              if (serverNorm.lastDiceValue !== null && serverNorm.lastDiceValue !== lastSnapshot?.lastDiceValue) {
+                normalizedGame = serverNorm;
+                break;
+              }
+              // If this is the last attempt, fall back to using the most recent server snapshot
+              if (attempt === maxAttempts - 1) {
+                normalizedGame = serverNorm;
+                break;
+              }
+              // Wait briefly for AI to perform roll and update server
+              // eslint-disable-next-line no-await-in-loop
+              await new Promise((res) => setTimeout(res, 80));
+            }
+          } catch (e) {
+            console.error("Failed to refetch game for AI update", e);
+          }
+        }
+
+        // Generate event messages for dice rolls, AI moves and random events
+
+        // Re-evaluate current player after any possible server refetch above
+        currentPlayer = normalizedGame.players?.find((p) => p.name === normalizedGame.currentPlayerName);
+
+        // If dice value changed since the last known snapshot, log the roll for whoever rolled (AI or human)
+        if (
+          normalizedGame.lastDiceValue !== null &&
+          normalizedGame.lastDiceValue !== lastSnapshot?.lastDiceValue
+        ) {
+          const rollerName = String(normalizedGame.currentPlayerName ?? "");
+          const rollerEntry = normalizedGame.players?.find((p) => namesMatch(p.name, rollerName)) as any;
+          const rollerColor = normalizeColor(rollerEntry?.color ?? currentPlayer?.color);
+          const rollMsg = `${rollerName} rolled ${normalizedGame.lastDiceValue}`;
+          pushAction(rollMsg, "roll", undefined, rollerColor);
+        }
+
         if (currentPlayer?.isAI) {
           const eventMessages: string[] = [];
-          const lastSnapshot = backendSnapshotRef.current;
-
-          // AI roll event
-          if (
-            normalizedGame.lastDiceValue !== null &&
-            normalizedGame.lastDiceValue !== lastSnapshot?.lastDiceValue
-          ) {
-            eventMessages.push(
-              `${currentPlayer.name} rolled ${normalizedGame.lastDiceValue}`
-            );
-          }
 
           // Random event if present
           if (normalizedGame.lastRandomEvent) {
@@ -1369,6 +1394,37 @@ function LudoBoard() {
                 : (normalizedGame.lastRandomEvent as { description?: string } | undefined)?.description ||
                   "Random event occurred";
             eventMessages.push(eventDesc);
+            pushAction(eventDesc, "move", undefined, normalizeColor(currentPlayer.color));
+          }
+
+          // Detect piece moves by comparing previous snapshot pieces with the new snapshot
+          // Iterate all pieces so moves from any AI/player are detected (handles multiple AIs)
+          if (lastSnapshot && Array.isArray(lastSnapshot.players) && Array.isArray(normalizedGame.players)) {
+            const prevPieces = getPiecesFromSnapshot(lastSnapshot);
+            const newPieces = getPiecesFromSnapshot(normalizedGame);
+
+            // Index previous pieces by color+pieceId for quick lookup
+            const prevIndex = new Map<string, ReturnType<typeof getPiecesFromSnapshot>[0]>();
+            for (const pp of prevPieces) {
+              prevIndex.set(`${pp.color}::${pp.pieceId}`, pp as any);
+            }
+
+            for (const np of newPieces) {
+              const key = `${np.color}::${np.pieceId}`;
+              const pp = prevIndex.get(key);
+              if (pp && pp.tileId !== np.tileId) {
+                // Determine player name: prefer explicit playerName, otherwise try to find by color
+                let playerName = String(np.playerName ?? np.color);
+                if (!np.playerName) {
+                  const playerEntry = normalizedGame.players?.find(p => normalizeColor(p.color) === normalizeColor(np.color));
+                  if (playerEntry) playerName = playerEntry.name;
+                }
+
+                const moveMsg = `${playerName} moved a piece`;
+                eventMessages.push(moveMsg);
+                pushAction(moveMsg, "move", undefined, np.color);
+              }
+            }
           }
 
           if (eventMessages.length > 0) {
@@ -1466,7 +1522,7 @@ function LudoBoard() {
         backendSnapshot.currentPlayerName
       );
 
-      const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
+      const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId, backendSnapshotRef.current);
 
       commitBackendSnapshot(normalizedSnapshot);
       pushAction(
@@ -1534,9 +1590,9 @@ function LudoBoard() {
       let nextSnapshot: GameSnapshot;
 
       if (result.snapshot) {
-        nextSnapshot = normalizeGameSnapshot(result.snapshot, backendGameId);
+        nextSnapshot = normalizeGameSnapshot(result.snapshot, backendGameId, backendSnapshotRef.current);
       } else {
-        nextSnapshot = normalizeGameSnapshot(await getGame(backendGameId), backendGameId);
+        nextSnapshot = normalizeGameSnapshot(await getGame(backendGameId), backendGameId, backendSnapshotRef.current);
       }
 
       commitBackendSnapshot(nextSnapshot);
@@ -1643,7 +1699,7 @@ function LudoBoard() {
         backendSnapshot.currentPlayerName
       );
 
-      const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId);
+      const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId, backendSnapshotRef.current);
 
       commitBackendSnapshot(normalizedSnapshot);
       pushAction(`${backendSnapshot.currentPlayerName} skipped the turn`, "skip", undefined, currentPlayer?.color);
@@ -1689,7 +1745,31 @@ function LudoBoard() {
     );
 
     const timeout = window.setTimeout(() => {
-      void handleSkipMove();
+      (async () => {
+        try {
+          // Re-fetch authoritative state to avoid skipping due to transient client/server mismatch
+          const serverState = await getGame(backendGameId);
+          const serverNorm = normalizeGameSnapshot(serverState, backendGameId, backendSnapshotRef.current);
+          // Commit the fresh snapshot so UI reflects any new moves
+          commitBackendSnapshot(serverNorm);
+
+          const serverMovable = getMovablePiecesFromSnapshot(serverNorm);
+          if (serverMovable.length === 0) {
+            await handleSkipMove();
+          } else {
+            // If server shows valid moves, cancel the auto-skip and show a message
+            showGameplayEvent(
+              `${serverNorm.currentPlayerName} has a valid move. Auto-skip cancelled.`,
+              "move",
+              currentPlayer?.color,
+              false
+            );
+          }
+        } catch (e) {
+          // On error, fall back to attempting skip (best-effort)
+          void handleSkipMove();
+        }
+      })();
     }, 1200);
 
     return () => window.clearTimeout(timeout);
@@ -1740,15 +1820,27 @@ function LudoBoard() {
           await wait(AI_THINKING_DELAY_MS);
 
           try {
+            // Refetch immediately before rolling to ensure backend concurs it's this AI's turn.
+            try {
+              const serverState = await getGame(backendGameId);
+              const serverSnap = normalizeGameSnapshot(serverState, backendGameId, loopSnapshot);
+              if (serverSnap.currentPlayerName !== aiName) {
+                // Backend not yet advanced to AI's turn — update local snapshot and skip this iteration.
+                loopSnapshot = serverSnap;
+                commitBackendSnapshot(loopSnapshot);
+                continue;
+              }
+            } catch (e) {
+              console.error("AI pre-roll refetch failed", e);
+            }
+
             const rolled = await rollDice(backendGameId, aiName);
-            loopSnapshot = normalizeGameSnapshot(rolled, backendGameId);
+            loopSnapshot = normalizeGameSnapshot(rolled, backendGameId, loopSnapshot);
             commitBackendSnapshot(loopSnapshot);
             playGameSound("roll");
-            showGameplayEvent(
-              `${aiDisplayName} rolled ${loopSnapshot.lastDiceValue ?? "the dice"}`,
-              "roll",
-              aiColor
-            );
+            const rollMsg = `${aiDisplayName} rolled ${loopSnapshot.lastDiceValue ?? "the dice"}`;
+            showGameplayEvent(rollMsg, "roll", aiColor);
+            pushAction(rollMsg, "roll", undefined, aiColor);
           } catch (err) {
             console.error("AI roll failed", err);
             const message = err instanceof Error ? err.message : "AI roll failed.";
@@ -1773,7 +1865,7 @@ function LudoBoard() {
         // Refetch after roll so the AI uses the final backend state, not stale React state.
         try {
           const refetched = await getGame(backendGameId);
-          loopSnapshot = normalizeGameSnapshot(refetched, backendGameId);
+          loopSnapshot = normalizeGameSnapshot(refetched, backendGameId, loopSnapshot);
           commitBackendSnapshot(loopSnapshot);
         } catch (e) {
           console.error("Failed to refetch game after AI action", e);
@@ -1800,9 +1892,12 @@ function LudoBoard() {
             await wait(AI_STEP_DELAY_MS);
 
             const skipped = await skipMove(backendGameId, aiName);
-            loopSnapshot = normalizeGameSnapshot(skipped, backendGameId);
+            loopSnapshot = normalizeGameSnapshot(skipped, backendGameId, loopSnapshot);
             commitBackendSnapshot(loopSnapshot);
             playGameSound("move");
+            const skipMsg = `${aiDisplayName} skipped the turn`;
+            showGameplayEvent(skipMsg, "skip", aiColor);
+            pushAction(skipMsg, "skip", undefined, aiColor);
             await wait(AI_RESULT_DELAY_MS);
             continue;
           } catch (err) {
@@ -1840,10 +1935,10 @@ function LudoBoard() {
             const normalizedDestinationCell = normalizeTileToCell(destinationCell);
 
             if (moveResult.snapshot) {
-              loopSnapshot = normalizeGameSnapshot(moveResult.snapshot, backendGameId);
+              loopSnapshot = normalizeGameSnapshot(moveResult.snapshot, backendGameId, loopSnapshot);
             } else {
               const refetched = await getGame(backendGameId);
-              loopSnapshot = normalizeGameSnapshot(refetched, backendGameId);
+              loopSnapshot = normalizeGameSnapshot(refetched, backendGameId, loopSnapshot);
             }
 
             commitBackendSnapshot(loopSnapshot);
@@ -1878,13 +1973,19 @@ function LudoBoard() {
               }
 
               playGameSound("capture");
-              showGameplayEvent(`${aiDisplayName} captured a piece!`, "capture", aiColor);
+              const captureMsg = `${aiDisplayName} captured a piece!`;
+              showGameplayEvent(captureMsg, "capture", aiColor);
+              pushAction(captureMsg, "capture", normalizedDestinationCell ?? undefined, aiColor);
             } else if (moveResult.delta?.movedFigure?.toTileId?.includes("FINISH")) {
               playGameSound("goal");
-              showGameplayEvent(`${aiDisplayName} reached the goal!`, "goal", aiColor);
+              const goalMsg = `${aiDisplayName} reached the goal!`;
+              showGameplayEvent(goalMsg, "goal", aiColor);
+              pushAction(goalMsg, "goal", normalizedDestinationCell ?? undefined, aiColor);
             } else {
               playGameSound("move");
-              showGameplayEvent(`${aiDisplayName} moved piece ${candidate.pieceId + 1}`, "move", aiColor);
+              const moveMsg = `${aiDisplayName} moved piece ${candidate.pieceId + 1}`;
+              showGameplayEvent(moveMsg, "move", aiColor);
+              pushAction(moveMsg, "move", normalizedDestinationCell ?? undefined, aiColor);
             }
 
             moved = true;
@@ -1906,7 +2007,7 @@ function LudoBoard() {
             await wait(AI_STEP_DELAY_MS);
 
             const skipped = await skipMove(backendGameId, aiName);
-            loopSnapshot = normalizeGameSnapshot(skipped, backendGameId);
+            loopSnapshot = normalizeGameSnapshot(skipped, backendGameId, loopSnapshot);
             commitBackendSnapshot(loopSnapshot);
             playGameSound("move");
             await wait(AI_RESULT_DELAY_MS);
@@ -2293,7 +2394,7 @@ function LudoBoard() {
             <button
               className="dice-button side-control-button end-game-button"
               type="button"
-              disabled={isBusy || !backendSnapshot}
+              disabled={!backendSnapshot}
               onClick={handleEndGame}
             >
               End Game

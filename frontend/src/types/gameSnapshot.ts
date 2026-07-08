@@ -12,6 +12,11 @@ export type BackendPlayer = {
   color: Color | string;
   isAI: boolean;
   figures: BackendFigure[];
+  // Legacy/alternate backends may use different property names for figures
+  pieces?: BackendFigure[];
+  pawns?: BackendFigure[];
+  tokens?: BackendFigure[];
+  figuren?: BackendFigure[];
 };
 
 export type PlayerScore = {
