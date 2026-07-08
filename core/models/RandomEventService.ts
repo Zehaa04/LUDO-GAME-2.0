@@ -108,6 +108,14 @@ export class RandomEventService {
     return new Map(this.figuresOnFire); // return copy — no direct mutation
   }
 
+  // Restore figures on fire from snapshot (for game restore functionality)
+  public restoreFiguresOnFire(figuresData: Array<{ figureId: number; saveRoll: number; playerName: string }>): void {
+    this.figuresOnFire.clear();
+    figuresData.forEach(({ figureId, saveRoll, playerName }) => {
+      this.figuresOnFire.set(figureId, { playerName, saveRoll });
+    });
+  }
+
   // =========================================================================
   // PRIVATE — Trigger logic
   // =========================================================================

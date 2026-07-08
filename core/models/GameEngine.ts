@@ -362,6 +362,56 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   public getSnapshot(): GameSnapshot {
     return this.buildSnapshot();
   }
+
+  // Restore game state from snapshot (for game resume/restore functionality)
+  public restoreFromSnapshot(snapshot: GameSnapshot): void {
+    // Restore turn state
+    this.lastDiceValue = snapshot.lastDiceValue;
+    this.consecutiveSixes = snapshot.consecutiveSixes;
+    this.isGameOver = snapshot.isGameOver;
+    this.winnerId = snapshot.winnerId;
+    this.lastRandomEvent = snapshot.lastRandomEvent ?? null;
+
+    // Find and set current player index
+    const currentPlayerIndex = this.players.findIndex(p => p.name === snapshot.currentPlayerName);
+    if (currentPlayerIndex !== -1) {
+      this.currentPlayerIndex = currentPlayerIndex;
+    }
+
+    // Restore player figures positions and states
+    for (const playerSnapshot of snapshot.players) {
+      const player = this.players.find(p => p.name === playerSnapshot.name);
+      if (!player) continue;
+
+      playerSnapshot.figures.forEach((figureSnapshot, figureIndex) => {
+        if (figureIndex >= player.figures.length) return;
+        
+        const figure = player.figures[figureIndex];
+        
+        // Move figure to correct position
+        const oldTileId = figure.currentTileId;
+        if (oldTileId !== figureSnapshot.currentTileId) {
+          this.board.moveFigure(figure, oldTileId, figureSnapshot.currentTileId);
+        }
+        
+        // Restore shield state
+        figure.isShielded = figureSnapshot.isShielded;
+      });
+    }
+
+    // Restore figures on fire from random events
+    if (snapshot.figuresOnFire) {
+      // Find player names for each figure
+      const figuresWithPlayers = snapshot.figuresOnFire.map(({ figureId, saveRoll }) => {
+        const player = this.players.find(p => p.figures.some(f => f.id === figureId));
+        return { figureId, saveRoll, playerName: player?.name || '' };
+      });
+      
+      // Clear and restore
+      this.randomEventService.restoreFiguresOnFire(figuresWithPlayers);
+    }
+  }
+
   // GameEngine.ts — new public method
 public skipMove(playerName: string): GameSnapshot {
   this.assertCurrentPlayer(playerName);

@@ -448,6 +448,12 @@ export class GameService {
           };
 
           game = new Game(config, this.diceService, this.coreGameRepo);
+          
+          // Restore game state from snapshot
+          console.log(`[GameService] Restoring game ${gameId} from snapshot. Current player: ${snapshot.currentPlayerName}, Last dice: ${snapshot.lastDiceValue}`);
+          game.restoreFromSnapshot(snapshot);
+          console.log(`[GameService] Game restored successfully. Verifying current player: ${game.getSnapshot().currentPlayerName}`);
+          
           this.games.set(gameId, game);
           this.gameMetadata.set(gameId, { level: metadata.level });
           return game;

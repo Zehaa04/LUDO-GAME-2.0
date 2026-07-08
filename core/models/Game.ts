@@ -112,6 +112,10 @@ export class Game {
     return this.gameEngine.getSnapshot();
   }
 
+  public restoreFromSnapshot(snapshot: GameSnapshot): void {
+    this.gameEngine.restoreFromSnapshot(snapshot);
+  }
+
   public getFinalScores(): PlayerScore[] {
     return this.gameEngine.getFinalScores();
   }
