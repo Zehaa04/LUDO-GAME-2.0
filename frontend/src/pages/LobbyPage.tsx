@@ -24,6 +24,7 @@ function LobbyPage() {
 
         navigate("/levels");
       }}
+      onViewLeaderboard={() => navigate("/leaderboard")}
       isDarkMode={true}
     />
   );

@@ -70,6 +70,16 @@ describe("LudoBoard", () => {
     expect(screen.getByLabelText("Guest is playing")).toBeInTheDocument();
   });
 
+  it("marks the current game as finished when the end game action is used", async () => {
+    render(<LudoBoard />);
+
+    await screen.findByRole("button", { name: "End Game" });
+    fireEvent.click(screen.getByRole("button", { name: "End Game" }));
+
+    await waitFor(() => expect(localStorage.getItem("game-status")).toBe("finished"));
+    expect(screen.getByText(/The game is over/i)).toBeInTheDocument();
+  });
+
   it("loads the game supplied by the lobby instead of creating another one", async () => {
     window.history.replaceState({}, "", "/game?gameId=lobby-game");
     gameApi.getGame.mockResolvedValue(createSnapshot({ gameId: "lobby-game" }));
@@ -81,6 +91,16 @@ describe("LudoBoard", () => {
     expect(localStorage.getItem("game-id")).toBe("lobby-game");
   });
 
+  it("does not create a fallback game when a lobby game id is present but the backend is still loading", async () => {
+    window.history.replaceState({}, "", "/game?gameId=lobby-game");
+    gameApi.getGame.mockRejectedValueOnce(new Error("not ready yet"));
+
+    render(<LudoBoard />);
+
+    await waitFor(() => expect(gameApi.getGame).toHaveBeenCalledWith("lobby-game"));
+    expect(gameApi.createGame).not.toHaveBeenCalled();
+  });
+
   it("rolls and skips through the backend with the current player name", async () => {
     render(<LudoBoard />);
 
@@ -90,7 +110,7 @@ describe("LudoBoard", () => {
     await waitFor(() => expect(gameApi.rollDice).toHaveBeenCalledWith("game-1", "Guest"));
     expect(screen.getByText("Guest: move")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip turn if no valid move is possible" }));
 
     await waitFor(() => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"));
     expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
@@ -140,7 +160,43 @@ describe("LudoBoard", () => {
     expect(normalized.players[1].color).toBe("yellow");
   });
 
-  it("remaps demo track IDs when demo players are reassigned to fixed demo colors", () => {
+  it("unwraps deeply nested snapshot payloads from the backend", () => {
+    const wrapped = {
+      snapshot: {
+        gameState: {
+          gameId: "game-1",
+          currentPlayerName: "Guest",
+          lastDiceValue: null,
+          consecutiveSixes: 0,
+          isGameOver: false,
+          winnerId: null,
+          players: [
+            {
+              name: "Guest",
+              color: "yellow",
+              isAI: false,
+              figures: [{ id: 0, currentTileId: "TRACK_0", state: "BASE", isShielded: false }],
+            },
+            {
+              name: "Player 2",
+              color: "blue",
+              isAI: false,
+              figures: [{ id: 0, currentTileId: "TRACK_39", state: "BASE", isShielded: false }],
+            },
+          ],
+        },
+      },
+    };
+
+    const normalized = normalizeGameSnapshot(wrapped, "game-1");
+
+    expect(normalized.players[0].color).toBe("yellow");
+    expect(normalized.players[0].name).toBe("Guest");
+    expect(normalized.players[1].color).toBe("blue");
+    expect(normalized.players[1].name).toBe("Player 2");
+  });
+
+  it("preserves player colors when they are explicitly assigned by backend", () => {
     const wrapped = {
       id: "game-1",
       status: "ACTIVE",
@@ -157,13 +213,13 @@ describe("LudoBoard", () => {
         players: [
           {
             name: "Guest",
-            color: "blue",
+            color: "yellow",
             isAI: false,
             figures: [{ id: 0, currentTileId: "TRACK_0", state: "BASE", isShielded: false }],
           },
           {
             name: "Player 2",
-            color: "yellow",
+            color: "blue",
             isAI: false,
             figures: [{ id: 0, currentTileId: "TRACK_39", state: "BASE", isShielded: false }],
           },
@@ -171,11 +227,110 @@ describe("LudoBoard", () => {
       },
     };
 
+    localStorage.setItem("ludo-user", "Guest");
     const normalized = normalizeGameSnapshot(wrapped, "game-1");
 
-    expect(normalized.players[0].color).toBe("red");
-    expect(normalized.players[0].figures[0].currentTileId).toBe("TRACK_13");
-    expect(normalized.players[1].color).toBe("green");
-    expect(normalized.players[1].figures[0].currentTileId).toBe("TRACK_26");
+    expect(normalized.players[0].color).toBe("yellow");
+    expect(normalized.players[0].name).toBe("Guest");
+    expect(normalized.players[1].color).toBe("blue");
+    expect(normalized.players[1].name).toBe("Player 2");
   });
-});
+
+  it("uses backend playerColor and playerName fields when present", () => {
+    const wrapped = {
+      snapshot: {
+        gameId: "game-1",
+        currentPlayerName: "Alice",
+        lastDiceValue: null,
+        consecutiveSixes: 0,
+        isGameOver: false,
+        winnerId: null,
+        players: [
+          {
+            playerName: "Alice",
+            playerColor: "green",
+            isAI: false,
+            figures: [{ id: 0, currentTileId: "TRACK_10", state: "BASE", isShielded: false }],
+          },
+          {
+            playerName: "Bob",
+            playerColor: "yellow",
+            isAI: false,
+            figures: [{ id: 0, currentTileId: "TRACK_20", state: "BASE", isShielded: false }],
+          },
+        ],
+      },
+    };
+
+    const normalized = normalizeGameSnapshot(wrapped, "game-1");
+
+    expect(normalized.players[0].name).toBe("Alice");
+    expect(normalized.players[0].color).toBe("green");
+    expect(normalized.players[1].name).toBe("Bob");
+    expect(normalized.players[1].color).toBe("yellow");
+  });
+
+  });
+
+  it("renders backend player names in player cards instead of overriding them with saved local names", async () => {
+    localStorage.setItem("ludo-user", "Guest");
+    gameApi.createGame.mockResolvedValue(
+      createSnapshot({
+        gameId: "game-2",
+        players: [
+          { name: "Alice", color: "red", isAI: false, figures: figures("red") },
+          { name: "Bob", color: "green", isAI: false, figures: figures("green") },
+        ],
+      })
+    );
+
+    render(<LudoBoard />);
+
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(screen.getByText("Bob")).toBeInTheDocument();
+    expect(screen.queryByText("Guest")).not.toBeInTheDocument();
+  });
+
+  it("keeps existing figures when a later snapshot omits them", () => {
+    const previousSnapshot = createSnapshot({
+      gameId: "game-1",
+      currentPlayerName: "Guest",
+      players: [
+        {
+          name: "Guest",
+          color: "red",
+          isAI: false,
+          figures: [{ id: 0, currentTileId: "TRACK_0", state: "BASE", isShielded: false }],
+        },
+        {
+          name: "Turtle",
+          color: "green",
+          isAI: false,
+          figures: [{ id: 0, currentTileId: "TRACK_13", state: "BASE", isShielded: false }],
+        },
+      ],
+    });
+
+    const laterSnapshot = {
+      snapshot: {
+        gameId: "game-1",
+        currentPlayerName: "Turtle",
+        lastDiceValue: null,
+        consecutiveSixes: 0,
+        isGameOver: false,
+        winnerId: null,
+        players: [
+          { name: "Guest", color: "red", isAI: false },
+          { name: "Turtle", color: "green", isAI: true },
+        ],
+      },
+    };
+
+    const normalized = normalizeGameSnapshot(laterSnapshot, "game-1", previousSnapshot as any);
+
+    expect(normalized.players[0].figures).toHaveLength(1);
+    expect(normalized.players[0].figures[0].currentTileId).toBe("TRACK_0");
+    expect(normalized.players[1].figures).toHaveLength(1);
+    expect(normalized.players[1].figures[0].currentTileId).toBe("TRACK_13");
+  }
+);

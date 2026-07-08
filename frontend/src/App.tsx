@@ -14,6 +14,7 @@ import RulesPage from "./pages/RulesPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import LudoBoard from "./components/LudoBoard";
 import SettingsPage from "./pages/SettingsPage";
+import LeaderboardPage from "./pages/LeaderboardPage";
 
 function RequireSession({ children }: { children: ReactNode }) {
   const isGuest = localStorage.getItem("ludo-user") === "Guest";
@@ -105,6 +106,15 @@ function App() {
           element={
             <RequireSession>
               <SettingsPage />
+            </RequireSession>
+          }
+        />
+
+        <Route
+          path="/leaderboard"
+          element={
+            <RequireSession>
+              <LeaderboardPage />
             </RequireSession>
           }
         />
