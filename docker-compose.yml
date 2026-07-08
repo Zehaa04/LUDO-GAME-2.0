@@ -64,6 +64,14 @@ services:
       - ./core:/core
       - /app/node_modules
 
+  dice-service:
+    build:
+      context: ./dice-service
+      dockerfile: Dockerfile
+    container_name: ludo-dice-service
+    ports:
+      - "3005:3005"
+
   frontend:
     build: ./frontend
     container_name: ludo-frontend

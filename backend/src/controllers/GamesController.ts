@@ -3,7 +3,7 @@ import { z } from "zod";
 import { GameService } from "../application/services/GameService";
 import { IGameRealtimePublisher } from "../ports/IGameRealtimePublisher";
 
-// ── Zod schemas ──────────────────────────────────────────────────────────────
+// â”€â”€ Zod schemas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const levelEnum = z.number().int().min(0).max(4);
 
@@ -32,11 +32,11 @@ const getAuthenticatedName = (req: Request) => {
   return (auth?.preferred_username || auth?.name || auth?.email) as string | undefined;
 };
 
-// ── Controller ───────────────────────────────────────────────────────────────
+// â”€â”€ Controller â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * REST controller for game-lifecycle endpoints.
- * All methods must be used via asyncHandler in the router/app —
+ * All methods must be used via asyncHandler in the router/app â€”
  * they throw on error and never call next() themselves.
  */
 export class GamesController {
@@ -151,7 +151,11 @@ export class GamesController {
       );
       const gameState = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
       this.realtimePublisher?.gameUpdated(gameState);
-      res.json({ diceValue: result.diceValue, gameState });
+      res.json({
+        diceValue: result.diceValue,
+        gameState,
+        actionMessage: result.actionMessage,
+      });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
@@ -179,7 +183,10 @@ export class GamesController {
       });
       const snapshot = await this.gameService.getGameViewById(req.params.id) ?? result.snapshot;
       this.realtimePublisher?.gameUpdated(snapshot);
-      res.json({ ...result, snapshot });
+      res.json({
+        ...result,
+        snapshot,
+      });
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
@@ -201,18 +208,35 @@ export class GamesController {
     }
 
     try {
-      const gameState = await this.gameService.skipTurn(
+      const result = await this.gameService.skipTurn(
         req.params.id,
         getAuthenticatedName(req) || parsed.data.playerName,
       );
-      const gameView = await this.gameService.getGameViewById(req.params.id) ?? gameState;
+      const gameView = await this.gameService.getGameViewById(req.params.id) ?? result;
       this.realtimePublisher?.gameUpdated(gameView);
-      res.json(gameView);
+      res.json(result);
     } catch (err: any) {
       if (err.message === "Game not found or not loaded in memory") {
         res.status(404).json({ error: err.message });
         return;
       }
+      throw err;
+    }
+  }
+
+  /**
+   * POST /api/games/:id/activate
+   * Loads a game from database into memory if it exists but isn't loaded
+   */
+  async activateGame(req: Request, res: Response): Promise<void> {
+    try {
+      const state = await this.gameService.activateGame(req.params.id);
+      if (!state) {
+        res.status(404).json({ error: "Game not found in database" });
+        return;
+      }
+      res.json({ message: "Game activated", gameState: state });
+    } catch (err: any) {
       throw err;
     }
   }
