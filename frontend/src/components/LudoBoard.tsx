@@ -176,7 +176,9 @@ const AI_EVENT_VISIBLE_MS = 3600;
 const AI_MAX_ACTIONS_PER_LOOP = 16;
 const CLIENT_SIDE_AI_ENABLED = false;
 const ACTION_DEDUPE_WINDOW_MS = 2500;
-const DICE_DISPLAY_VISIBLE_MS = 1400;
+const DICE_DISPLAY_VISIBLE_MS = 2200;
+const DICE_ROLL_ANIMATION_MS = 850;
+const DICE_ROLL_FRAME_MS = 90;
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => {
@@ -965,11 +967,14 @@ function LudoBoard() {
   const [activeMovePiece, setActiveMovePiece] = useState<string | null>(null);
   const [isBoardShaking, setIsBoardShaking] = useState(false);
   const [displayedDiceValue, setDisplayedDiceValue] = useState<number | null>(null);
+  const [isDiceRolling, setIsDiceRolling] = useState(false);
 
   // Refs used by realtime handlers and AI loop
   const backendSnapshotRef = useRef<GameSnapshot | null>(null);
   const eventTimeoutRef = useRef<number | null>(null);
   const diceDisplayTimeoutRef = useRef<number | null>(null);
+  const diceRollIntervalRef = useRef<number | null>(null);
+  const diceRollTimeoutRef = useRef<number | null>(null);
   const captureFlashTimeoutRef = useRef<number | null>(null);
   const moveAnimationTimeoutRef = useRef<number | null>(null);
   const boardShakeTimeoutRef = useRef<number | null>(null);
@@ -1172,26 +1177,92 @@ function LudoBoard() {
     });
   };
 
+  const getRandomDiceValue = () => Math.floor(Math.random() * 6) + 1;
+
+  const stopDiceRollAnimation = () => {
+    if (diceRollIntervalRef.current) {
+      window.clearInterval(diceRollIntervalRef.current);
+      diceRollIntervalRef.current = null;
+    }
+    if (diceRollTimeoutRef.current) {
+      window.clearTimeout(diceRollTimeoutRef.current);
+      diceRollTimeoutRef.current = null;
+    }
+  };
+
+  const startDiceRollingPreview = () => {
+    if (diceDisplayTimeoutRef.current) {
+      window.clearTimeout(diceDisplayTimeoutRef.current);
+      diceDisplayTimeoutRef.current = null;
+    }
+
+    stopDiceRollAnimation();
+    setIsDiceRolling(true);
+    setDisplayedDiceValue(getRandomDiceValue());
+    diceRollIntervalRef.current = window.setInterval(() => {
+      setDisplayedDiceValue(getRandomDiceValue());
+    }, DICE_ROLL_FRAME_MS);
+  };
+
   const showDiceValue = (value: unknown) => {
     const numericValue = Number(value);
     if (!Number.isInteger(numericValue) || numericValue < 1 || numericValue > 6) {
       return;
     }
 
-    setDisplayedDiceValue(numericValue);
+    if (!diceRollIntervalRef.current) {
+      startDiceRollingPreview();
+    }
+
+    if (diceRollTimeoutRef.current) {
+      window.clearTimeout(diceRollTimeoutRef.current);
+    }
+
+    diceRollTimeoutRef.current = window.setTimeout(() => {
+      if (diceRollIntervalRef.current) {
+        window.clearInterval(diceRollIntervalRef.current);
+        diceRollIntervalRef.current = null;
+      }
+
+      setDisplayedDiceValue(numericValue);
+      setIsDiceRolling(false);
+      diceRollTimeoutRef.current = null;
+
+      if (diceDisplayTimeoutRef.current) {
+        window.clearTimeout(diceDisplayTimeoutRef.current);
+      }
+      diceDisplayTimeoutRef.current = window.setTimeout(() => {
+        setDisplayedDiceValue(null);
+        diceDisplayTimeoutRef.current = null;
+      }, DICE_DISPLAY_VISIBLE_MS);
+    }, DICE_ROLL_ANIMATION_MS);
+  };
+
+  const clearDiceValue = () => {
+    stopDiceRollAnimation();
+    setIsDiceRolling(false);
+    setDisplayedDiceValue(null);
     if (diceDisplayTimeoutRef.current) {
       window.clearTimeout(diceDisplayTimeoutRef.current);
-    }
-    diceDisplayTimeoutRef.current = window.setTimeout(() => {
-      setDisplayedDiceValue(null);
       diceDisplayTimeoutRef.current = null;
-    }, DICE_DISPLAY_VISIBLE_MS);
+    }
   };
 
   const commitBackendSnapshot = (snapshot: GameSnapshot | null) => {
     backendSnapshotRef.current = snapshot;
     setBackendSnapshot(snapshot);
-    showDiceValue(snapshot?.lastDiceValue);
+    if (snapshot?.lastDiceValue === null || snapshot?.lastDiceValue === undefined) {
+      if (
+        !diceRollIntervalRef.current &&
+        !diceRollTimeoutRef.current &&
+        !diceDisplayTimeoutRef.current
+      ) {
+        clearDiceValue();
+      }
+      return;
+    }
+
+    showDiceValue(snapshot.lastDiceValue);
   };
 
   const showGameplayEvent = (
@@ -1422,67 +1493,73 @@ function LudoBoard() {
           const rollerName = String(normalizedGame.currentPlayerName ?? "");
           const rollerEntry = normalizedGame.players?.find((p) => namesMatch(p.name, rollerName)) as any;
           const rollerColor = normalizeColor(rollerEntry?.color ?? currentPlayer?.color);
-          const rollMsg = `${rollerName} rolled ${normalizedGame.lastDiceValue}`;
+          const rollerDisplayName = rollerEntry
+            ? getDisplayNameForColor(rollerName, rollerColor)
+            : rollerName || "Player";
+          const rollMsg = `${rollerDisplayName} rolled ${normalizedGame.lastDiceValue}`;
+          if (rollerEntry?.isAI) {
+            showGameplayEvent(rollMsg, "roll", rollerColor, false);
+          }
           pushAction(rollMsg, "roll", undefined, rollerColor);
         }
 
-        if (currentPlayer?.isAI) {
-          const eventMessages: string[] = [];
+        const eventMessages: string[] = [];
 
-          // Random event if present
-          if (normalizedGame.lastRandomEvent) {
-            const eventDesc =
-              typeof normalizedGame.lastRandomEvent === "string"
-                ? normalizedGame.lastRandomEvent
-                : (normalizedGame.lastRandomEvent as { description?: string } | undefined)?.description ||
-                  "Random event occurred";
-            eventMessages.push(eventDesc);
-            pushAction(eventDesc, "move", undefined, normalizeColor(currentPlayer.color));
+        // Random event if present
+        if (currentPlayer?.isAI && normalizedGame.lastRandomEvent) {
+          const eventDesc =
+            typeof normalizedGame.lastRandomEvent === "string"
+              ? normalizedGame.lastRandomEvent
+              : (normalizedGame.lastRandomEvent as { description?: string } | undefined)?.description ||
+                "Random event occurred";
+          eventMessages.push(eventDesc);
+          pushAction(eventDesc, "move", undefined, normalizeColor(currentPlayer.color));
+        }
+
+        // Detect piece moves by comparing previous snapshot pieces with the new snapshot
+        // Iterate all pieces so moves from any AI/player are detected (handles multiple AIs)
+        if (lastSnapshot && Array.isArray(lastSnapshot.players) && Array.isArray(normalizedGame.players)) {
+          const prevPieces = getPiecesFromSnapshot(lastSnapshot);
+          const newPieces = getPiecesFromSnapshot(normalizedGame);
+
+          // Index previous pieces by color+pieceId for quick lookup
+          const prevIndex = new Map<string, ReturnType<typeof getPiecesFromSnapshot>[0]>();
+          for (const pp of prevPieces) {
+            prevIndex.set(`${pp.color}::${pp.pieceId}`, pp as any);
           }
 
-          // Detect piece moves by comparing previous snapshot pieces with the new snapshot
-          // Iterate all pieces so moves from any AI/player are detected (handles multiple AIs)
-          if (lastSnapshot && Array.isArray(lastSnapshot.players) && Array.isArray(normalizedGame.players)) {
-            const prevPieces = getPiecesFromSnapshot(lastSnapshot);
-            const newPieces = getPiecesFromSnapshot(normalizedGame);
-
-            // Index previous pieces by color+pieceId for quick lookup
-            const prevIndex = new Map<string, ReturnType<typeof getPiecesFromSnapshot>[0]>();
-            for (const pp of prevPieces) {
-              prevIndex.set(`${pp.color}::${pp.pieceId}`, pp as any);
-            }
-
-            for (const np of newPieces) {
-              const key = `${np.color}::${np.pieceId}`;
-              const pp = prevIndex.get(key);
-              if (pp && pp.tileId !== np.tileId) {
-                // Determine player name: prefer explicit playerName, otherwise try to find by color
-                let playerName = String(np.playerName ?? np.color);
-                if (!np.playerName) {
-                  const playerEntry = normalizedGame.players?.find(p => normalizeColor(p.color) === normalizeColor(np.color));
-                  if (playerEntry) playerName = playerEntry.name;
-                }
-
-                const moveMsg = `${playerName} moved a piece`;
-                eventMessages.push(moveMsg);
-                pushAction(moveMsg, "move", undefined, np.color);
+          for (const np of newPieces) {
+            const key = `${np.color}::${np.pieceId}`;
+            const pp = prevIndex.get(key);
+            if (pp && pp.tileId !== np.tileId) {
+              // Determine player name: prefer explicit playerName, otherwise try to find by color
+              const playerColor = normalizeColor(np.color);
+              let playerName = String(np.playerName ?? np.color);
+              if (!np.playerName) {
+                const playerEntry = normalizedGame.players?.find(p => normalizeColor(p.color) === playerColor);
+                if (playerEntry) playerName = playerEntry.name;
               }
-            }
-          }
 
-          if (eventMessages.length > 0) {
-            if (eventTimeoutRef.current) {
-              window.clearTimeout(eventTimeoutRef.current);
+              const playerDisplayName = getDisplayNameForColor(playerName, playerColor);
+              const moveMsg = `${playerDisplayName} moved a piece`;
+              eventMessages.push(moveMsg);
+              pushAction(moveMsg, "move", undefined, playerColor);
             }
-            setRecentEvent({
-              message: eventMessages.join(" • "),
-              timestamp: Date.now(),
-            });
-            eventTimeoutRef.current = window.setTimeout(() => {
-              setRecentEvent(null);
-              eventTimeoutRef.current = null;
-            }, 3000);
           }
+        }
+
+        if (eventMessages.length > 0) {
+          if (eventTimeoutRef.current) {
+            window.clearTimeout(eventTimeoutRef.current);
+          }
+          setRecentEvent({
+            message: eventMessages.join(" • "),
+            timestamp: Date.now(),
+          });
+          eventTimeoutRef.current = window.setTimeout(() => {
+            setRecentEvent(null);
+            eventTimeoutRef.current = null;
+          }, 3000);
         }
 
         if (!areGameSnapshotsEqual(backendSnapshotRef.current, normalizedGame)) {
@@ -1526,6 +1603,12 @@ function LudoBoard() {
       }
       if (diceDisplayTimeoutRef.current) {
         window.clearTimeout(diceDisplayTimeoutRef.current);
+      }
+      if (diceRollIntervalRef.current) {
+        window.clearInterval(diceRollIntervalRef.current);
+      }
+      if (diceRollTimeoutRef.current) {
+        window.clearTimeout(diceRollTimeoutRef.current);
       }
       if (captureFlashTimeoutRef.current) {
         window.clearTimeout(captureFlashTimeoutRef.current);
@@ -1573,6 +1656,7 @@ function LudoBoard() {
 
     setIsBusy(true);
     setConnectionError("");
+    startDiceRollingPreview();
 
     try {
       const snapshot = await rollDice(
@@ -1609,6 +1693,7 @@ function LudoBoard() {
 
       setConnectionError(message);
       setStatusMessage(message);
+      clearDiceValue();
       playGameSound("error");
     } finally {
       setIsBusy(false);
@@ -2426,7 +2511,7 @@ function LudoBoard() {
             <button
               className={`dice-display compact-dice clickable-dice dice-${
                 currentPlayer?.color ?? "red"
-              }`}
+              } ${isDiceRolling ? "rolling" : ""}`}
               type="button"
               disabled={!canRollDiceNow}
               onClick={handleRollDice}

@@ -100,7 +100,7 @@ export class GameEngine {
     // --- Validate total player count ---
     const totalPlayers = config.playerNames.length + config.numOfAiPlayers;
     if (totalPlayers < 2 || totalPlayers > 4) {
-      throw new Error(`Ludo requires 2â€“4 players. Got ${totalPlayers}.`);
+      throw new Error(`Ludo requires 2-4 players. Got ${totalPlayers}.`);
     }
 
     // --- Assign colors randomly ---
@@ -427,7 +427,7 @@ public skipMove(playerName: string): GameSnapshot {
   const hasValidMove = this.getCurrentPlayerValidMoves().length > 0;
 
   if (hasValidMove) {
-    throw new Error("Cannot skip â€” a valid move exists. You must move a piece.");
+    throw new Error("Cannot skip - a valid move exists. You must move a piece.");
   }
 
   this.advanceTurn();
