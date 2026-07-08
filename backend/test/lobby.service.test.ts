@@ -56,6 +56,7 @@ const buildService = (initialLobby = lobby()) => {
       board: {},
       level: 2,
     }),
+    registerPlayerOwners: jest.fn(),
   } as unknown as jest.Mocked<GameService>;
 
   const service = new LobbyService(
@@ -73,7 +74,7 @@ describe("SVC-021 LobbyService", () => {
   it("creates a lobby through the repository with an optional host player id", async () => {
     const { service, lobbyRepository, prisma } = buildService();
 
-    const result = await service.createLobby("Alice", 3, "host-id");
+    const result = await service.createLobby("Alice", 3, "host-id", "owner-host");
 
     expect(result).toMatchObject({ id: "lobby-1", level: 2 });
     expect(lobbyRepository.createLobby).toHaveBeenCalledWith("Alice", 3, prisma, "host-id");
@@ -100,7 +101,7 @@ describe("SVC-021 LobbyService", () => {
   it("joins with an authenticated player identity", async () => {
     const { service, playerRepository } = buildService();
 
-    await service.joinLobby("A7K9B", "Charlie", "charlie-id");
+    await service.joinLobby("A7K9B", "Charlie", "charlie-id", "owner-charlie");
     expect(playerRepository.findOrCreateByIdentity).toHaveBeenCalledWith(
       "charlie-id",
       "Charlie",
@@ -180,6 +181,7 @@ describe("SVC-021 LobbyService", () => {
     const result = await service.startLobby("lobby-1", "host-id");
 
     expect(gameService.createGame).toHaveBeenCalledWith(["Alice", "Bob"], 2);
+    expect(gameService.registerPlayerOwners).not.toHaveBeenCalled();
     expect(lobbyRepository.updateLobbyStatus).toHaveBeenCalledWith("lobby-1", "STARTED", "game-1", { tx: true });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ id: "game-1", status: "ACTIVE" });
@@ -197,6 +199,31 @@ describe("SVC-021 LobbyService", () => {
     await service.startLobby("lobby-1", "host-id");
 
     expect(gameService.createGameWithBots).toHaveBeenCalledWith(["Alice"], ["AI_RED"], 2);
+  });
+
+  it("registers lobby player owners on the game when known", async () => {
+    const initial = lobby({
+      players: [
+        { id: "host-id", name: "Alice", isHost: true, joinedAt: new Date("2026-06-21T10:00:00Z") },
+      ],
+    });
+    const updated = lobby({
+      players: [
+        { id: "host-id", name: "Alice", isHost: true, joinedAt: new Date("2026-06-21T10:00:00Z") },
+        { id: "charlie-id", name: "Charlie", isHost: false, joinedAt: new Date("2026-06-21T10:02:00Z") },
+      ],
+    });
+    const { service, gameService, lobbyRepository } = buildService(initial);
+    lobbyRepository.getLobbyById.mockResolvedValueOnce(updated).mockResolvedValueOnce(updated);
+
+    await service.createLobby("Alice", 2, "host-id", "owner-alice");
+    await service.joinLobby("A7K9B", "Charlie", undefined, "owner-charlie");
+    await service.startLobby("lobby-1", "host-id");
+
+    expect(gameService.registerPlayerOwners).toHaveBeenCalledWith("game-1", [
+      { playerName: "Alice", ownerId: "owner-alice" },
+      { playerName: "Charlie", ownerId: "owner-charlie" },
+    ]);
   });
 
   it.each([

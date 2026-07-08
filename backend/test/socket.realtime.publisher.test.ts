@@ -35,7 +35,7 @@ describe("SocketGameRealtimePublisher", () => {
     expect(roomEmit).toHaveBeenCalledWith("game:updated", game);
   });
 
-  it("gameUpdated emits one global game:updated event and one room game:updated event", () => {
+  it("gameUpdated emits only to the game room", () => {
     const emit = jest.fn();
     const roomEmit = jest.fn();
     const to = jest.fn().mockReturnValue({ emit: roomEmit });
@@ -44,8 +44,7 @@ describe("SocketGameRealtimePublisher", () => {
     publisher.bind({ emit, to } as any);
     publisher.gameUpdated(game);
 
-    expect(emit).toHaveBeenCalledTimes(1);
-    expect(emit).toHaveBeenCalledWith("game:updated", game);
+    expect(emit).not.toHaveBeenCalled();
     expect(to).toHaveBeenCalledTimes(1);
     expect(to).toHaveBeenCalledWith("game:game-1");
     expect(roomEmit).toHaveBeenCalledTimes(1);

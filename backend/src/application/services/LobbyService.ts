@@ -30,6 +30,8 @@ export interface LobbyState {
  * the host triggers POST /api/lobby/:id/start, which creates a real game.
  */
 export class LobbyService {
+  private readonly lobbyPlayerOwners = new Map<string, Map<string, string>>();
+
   constructor(
     private readonly lobbyRepository: ILobbyRepository,
     private readonly playerRepository: IPlayerRepository,
@@ -38,8 +40,15 @@ export class LobbyService {
     private readonly gameService: GameService,
   ) {}
 
-  async createLobby(hostName: string, level: number = 0, hostPlayerId?: string): Promise<LobbyState> {
-    return this.lobbyRepository.createLobby(hostName, level, this.prisma, hostPlayerId || undefined);
+  async createLobby(
+    hostName: string,
+    level: number = 0,
+    hostPlayerId?: string,
+    ownerId?: string,
+  ): Promise<LobbyState> {
+    const lobby = await this.lobbyRepository.createLobby(hostName, level, this.prisma, hostPlayerId || undefined);
+    this.rememberLobbyOwner(lobby.id, hostName, ownerId);
+    return lobby;
   }
 
   async getLobbyByCode(code: string): Promise<LobbyState | null> {
@@ -50,7 +59,12 @@ export class LobbyService {
     return this.lobbyRepository.getLobbyById(id);
   }
 
-  async joinLobby(code: string, playerName: string, playerId?: string): Promise<LobbyState> {
+  async joinLobby(
+    code: string,
+    playerName: string,
+    playerId?: string,
+    ownerId?: string,
+  ): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const lobby = await this.lobbyRepository.getLobbyByCode(code, tx);
       if (!lobby) throw new Error("Lobby not found");
@@ -72,6 +86,7 @@ export class LobbyService {
       const updatedLobby = await this.lobbyRepository.getLobbyById(lobby.id, tx);
       if (!updatedLobby) throw new Error("Failed to fetch updated lobby after join");
 
+      this.rememberLobbyOwner(updatedLobby.id, playerName, ownerId);
       return updatedLobby;
     });
   }
@@ -157,6 +172,22 @@ export class LobbyService {
       ? await this.gameService.createGameWithBots(playerNames, botPlayerNames, level)
       : await this.gameService.createGame(playerNames, level);
 
+    const lobbyOwners = this.lobbyPlayerOwners.get(lobbyId);
+    if (lobbyOwners) {
+      this.gameService.registerPlayerOwners(
+        game.id,
+        humanPlayers
+          .map((player) => ({
+            playerName: player.name,
+            ownerId: lobbyOwners.get(player.name),
+          }))
+          .filter((owner): owner is { playerName: string; ownerId: string } =>
+            Boolean(owner.ownerId),
+          ),
+      );
+      this.lobbyPlayerOwners.delete(lobbyId);
+    }
+
     await (this.prisma as any).$transaction(async (tx: any) => {
       await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED", game.id, tx);
     });
@@ -171,6 +202,7 @@ export class LobbyService {
     if (!admin?.isHost) throw new Error("Only host can delete the lobby");
 
     await this.lobbyRepository.deleteLobby(lobbyId, this.prisma);
+    this.lobbyPlayerOwners.delete(lobbyId);
   }
 
   // ── Private ───────────────────────────────────────────────────────────────
@@ -179,5 +211,15 @@ export class LobbyService {
     const lobby = await this.lobbyRepository.getLobbyById(id, this.prisma);
     if (!lobby) throw new Error("Lobby not found");
     return lobby;
+  }
+
+  private rememberLobbyOwner(lobbyId: string, playerName: string, ownerId?: string): void {
+    if (!ownerId) {
+      return;
+    }
+
+    const owners = this.lobbyPlayerOwners.get(lobbyId) ?? new Map<string, string>();
+    owners.set(playerName, ownerId);
+    this.lobbyPlayerOwners.set(lobbyId, owners);
   }
 }

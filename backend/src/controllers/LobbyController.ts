@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { LobbyService } from "../application/services/LobbyService";
 import { ILobbyRealtimePublisher } from "../ports/ILobbyRealtimePublisher";
+import { getRequestIdentity } from "../utils/requestIdentity";
 
 // ── Zod schemas ──────────────────────────────────────────────────────────────
 
@@ -32,18 +33,8 @@ const addBotSchema = z.object({
   playerName: z.string().min(1).optional(),
 });
 
-const getAuthenticatedIdentity = (req: Request) => {
-  const auth = (req as any).auth;
-  if (!auth?.sub) return null;
-
-  return {
-    id: auth.sub as string,
-    name: (auth.preferred_username || auth.name || auth.email || "Player") as string,
-  };
-};
-
 const getActorId = (req: Request, fallback?: string) =>
-  getAuthenticatedIdentity(req)?.id || fallback;
+  getRequestIdentity(req)?.id || fallback;
 
 // ── Controller ───────────────────────────────────────────────────────────────
 
@@ -68,11 +59,12 @@ export class LobbyController {
       return;
     }
 
-    const identity = getAuthenticatedIdentity(req);
+    const identity = getRequestIdentity(req);
     
     const lobby = await this.lobbyService.createLobby(
       identity?.name || parsed.data.hostName,
       parsed.data.level,
+      identity?.source === "auth" ? identity.id : undefined,
       identity?.id,
     );
     res.status(201).json(lobby);
@@ -103,12 +95,13 @@ export class LobbyController {
       return;
     }
 
-    const identity = getAuthenticatedIdentity(req);
+    const identity = getRequestIdentity(req);
 
     try {
       const lobby = await this.lobbyService.joinLobby(
         req.params.code,
         identity?.name || parsed.data.playerName,
+        identity?.source === "auth" ? identity.id : undefined,
         identity?.id,
       );
       this.realtimePublisher?.lobbyUpdated(lobby);
@@ -255,7 +248,7 @@ export class LobbyController {
       return;
     }
 
-    const identity = getAuthenticatedIdentity(req);
+    const identity = getRequestIdentity(req);
     const hostIdentifier = identity?.id || parsed.data.adminId || parsed.data.playerName;
 
     if (!hostIdentifier) {

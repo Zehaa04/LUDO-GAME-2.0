@@ -293,8 +293,16 @@ export async function completeKeycloakLogin(search = window.location.search) {
     throw new Error(params.get("error_description") || error);
   }
 
-  if (!code || !returnedState || !expectedState || returnedState !== expectedState || !verifier) {
-    throw new Error("Keycloak login could not be completed.");
+  if (!code) {
+    throw new Error("Keycloak did not return an authorization code.");
+  }
+
+  if (!returnedState || !expectedState || returnedState !== expectedState) {
+    throw new Error("Keycloak login state is invalid. Please start login again.");
+  }
+
+  if (!verifier) {
+    throw new Error("Keycloak PKCE verifier is missing. Please start login again.");
   }
 
   const response = await fetch(getApiUrl("/api/auth/callback"), {
@@ -309,7 +317,7 @@ export async function completeKeycloakLogin(search = window.location.search) {
   });
 
   if (!response.ok) {
-    throw new Error("Keycloak login could not be completed.");
+    throw new Error(await getAuthCallbackError(response));
   }
 
   sessionStorage.removeItem(AUTH_STATE_KEY);
@@ -318,5 +326,24 @@ export async function completeKeycloakLogin(search = window.location.search) {
   const active = await ensureActiveKeycloakSession();
   if (!active) {
     throw new Error("Keycloak session could not be verified.");
+  }
+}
+
+async function getAuthCallbackError(response: Response) {
+  const fallback = `Backend auth callback failed with HTTP ${response.status}.`;
+
+  try {
+    const text = await response.text();
+    if (!text) return fallback;
+
+    try {
+      const parsed = JSON.parse(text) as { error?: string; message?: string };
+      const detail = parsed.error || parsed.message;
+      return detail ? `${fallback} ${detail}` : `${fallback} ${text}`;
+    } catch {
+      return `${fallback} ${text}`;
+    }
+  } catch {
+    return fallback;
   }
 }

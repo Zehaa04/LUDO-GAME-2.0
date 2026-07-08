@@ -100,6 +100,27 @@ describe("GameEngine — rollDice", () => {
     expect(snapshot.consecutiveSixes).toBe(1);
   });
 
+  test("reports no valid moves when all pieces are in base and a non-six is rolled", async () => {
+    const engine = new GameEngine("game-1", baseConfig, makeDice(5), makeRepo(), () => {});
+
+    await engine.rollDice("Alice");
+
+    expect(engine.getSnapshot().currentPlayerValidMoves).toEqual([]);
+  });
+
+  test("reports valid move ids when base pieces may leave on a six", async () => {
+    const engine = new GameEngine("game-1", baseConfig, makeDice(6), makeRepo(), () => {});
+
+    await engine.rollDice("Alice");
+
+    expect(engine.getSnapshot().currentPlayerValidMoves).toEqual([
+      { playerName: "Alice", pieceId: 0 },
+      { playerName: "Alice", pieceId: 1 },
+      { playerName: "Alice", pieceId: 2 },
+      { playerName: "Alice", pieceId: 3 },
+    ]);
+  });
+
   test("resets consecutiveSixes on non-six roll", async () => {
     const engine = new GameEngine("game-1", baseConfig, makeDice(6), makeRepo(), () => {});
     await engine.rollDice("Alice");

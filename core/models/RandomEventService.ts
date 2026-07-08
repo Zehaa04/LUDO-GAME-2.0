@@ -45,9 +45,9 @@ export class RandomEventService {
   private static readonly BASE_PROBABILITY  = 0.15; // 15% base chance
   private static readonly MAX_PROBABILITY   = 0.60; // 60% max chance late game
 
-  // Figures currently on fire — keyed by figureId
-  // Value is the playerName who owns it and the number to roll to save
-  private figuresOnFire: Map<number, { playerName: string; saveRoll: number }> = new Map();
+  // Figures currently on fire. Figure IDs are only unique per player, so the
+  // key must include the owner to avoid overwriting another player's figure 0.
+  private figuresOnFire: Map<string, { playerName: string; figureId: number; saveRoll: number }> = new Map();
 
   // -----------------------------------------------------------------------
   // Called by GameEngine after every turn ends
@@ -75,25 +75,27 @@ export class RandomEventService {
   // -----------------------------------------------------------------------
   public resolveFireRescue(
     figureId:  number,
+    playerName: string,
     diceRoll:  number,
     players:   Player[],
     board:     Board,
   ): { saved: boolean; figure: Figure; homeSlot: string } | null {
 
-    const fireData = this.figuresOnFire.get(figureId);
+    const fireKey = this.buildFireKey(playerName, figureId);
+    const fireData = this.figuresOnFire.get(fireKey);
     if (!fireData) return null;
 
-    const figure = this.findFigure(figureId, players);
+    const figure = this.findFigure(playerName, figureId, players);
     if (!figure) return null;
 
     if (diceRoll === fireData.saveRoll) {
       // Saved — remove fire flag
-      this.figuresOnFire.delete(figureId);
+      this.figuresOnFire.delete(fireKey);
       figure.isShielded = false; // clear any related state
       return { saved: true, figure, homeSlot: "" };
     } else {
       // Not saved — send back to BASE
-      this.figuresOnFire.delete(figureId);
+      this.figuresOnFire.delete(fireKey);
       const owner    = players.find(p => p.name === fireData.playerName)!;
       const homeSlot = `${owner.color}_BASE_${figure.id}`;
       return { saved: false, figure, homeSlot };
@@ -104,7 +106,7 @@ export class RandomEventService {
     return this.figuresOnFire.size > 0;
   }
 
-  public getFiguresOnFire(): Map<number, { playerName: string; saveRoll: number }> {
+  public getFiguresOnFire(): Map<string, { playerName: string; figureId: number; saveRoll: number }> {
     return new Map(this.figuresOnFire); // return copy — no direct mutation
   }
 
@@ -112,7 +114,7 @@ export class RandomEventService {
   public restoreFiguresOnFire(figuresData: Array<{ figureId: number; saveRoll: number; playerName: string }>): void {
     this.figuresOnFire.clear();
     figuresData.forEach(({ figureId, saveRoll, playerName }) => {
-      this.figuresOnFire.set(figureId, { playerName, saveRoll });
+      this.figuresOnFire.set(this.buildFireKey(playerName, figureId), { playerName, figureId, saveRoll });
     });
   }
 
@@ -224,8 +226,9 @@ export class RandomEventService {
       const target   = eligible[Math.floor(Math.random() * eligible.length)];
       const saveRoll = Math.floor(Math.random() * 6) + 1; // 1-6
 
-      this.figuresOnFire.set(target.id, {
+      this.figuresOnFire.set(this.buildFireKey(player.name, target.id), {
         playerName: player.name,
+        figureId: target.id,
         saveRoll,
       });
 
@@ -282,11 +285,12 @@ export class RandomEventService {
   // PRIVATE — Helpers
   // =========================================================================
 
-  private findFigure(figureId: number, players: Player[]): Figure | null {
-    for (const player of players) {
-      const figure = player.figures.find(f => f.id === figureId);
-      if (figure) return figure;
-    }
-    return null;
+  private buildFireKey(playerName: string, figureId: number): string {
+    return `${playerName}:${figureId}`;
+  }
+
+  private findFigure(playerName: string, figureId: number, players: Player[]): Figure | null {
+    const player = players.find(p => p.name === playerName);
+    return player?.figures.find(f => f.id === figureId) ?? null;
   }
 }

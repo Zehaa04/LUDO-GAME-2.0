@@ -98,8 +98,9 @@ describe("LoginPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue as Guest" }));
 
     await waitFor(() => {
-      expect(localStorage.getItem("ludo-user")).toBe("Guest");
+      expect(localStorage.getItem("ludo-user")).toMatch(/^Guest-[A-Z0-9]{8}$/);
     });
+    expect(localStorage.getItem("ludo-guest-id")).toMatch(/^guest-/);
     expect(authMocks.clearBackendSession).toHaveBeenCalledOnce();
     expect(mockNavigate).toHaveBeenCalledWith("/lobby");
   });

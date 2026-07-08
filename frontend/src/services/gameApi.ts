@@ -6,6 +6,7 @@ import type {
   MoveResponse,
 } from "../types/gameSnapshot";
 import { API_BASE_URL } from "../config";
+import { getGuestRequestHeaders } from "../auth/guestIdentity";
 
 const DEFAULT_PLAYER_NAMES = ["Fox", "Turtle", "Rabbit", "Owl"];
 const DEFAULT_PLAYER_COLORS: Color[] = ["red", "green", "yellow", "blue"];
@@ -169,6 +170,7 @@ async function requestJson<T>(
     method,
     headers: {
       "Content-Type": "application/json",
+      ...getGuestRequestHeaders(),
     },
     credentials: "include",
     body: body === undefined ? undefined : JSON.stringify(body),

@@ -72,7 +72,12 @@ describe("API-021 lobby routes", () => {
 
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ id: "lobby-1", code: "A7K9B", level: 2 });
-    expect(lobbyService.createLobby).toHaveBeenCalledWith("keycloak-player", 2, "auth-player");
+    expect(lobbyService.createLobby).toHaveBeenCalledWith(
+      "keycloak-player",
+      2,
+      "auth-player",
+      "auth-player",
+    );
   });
 
   it("gets and joins a lobby by code", async () => {
@@ -88,8 +93,39 @@ describe("API-021 lobby routes", () => {
       .set("Authorization", "Bearer token")
       .send({ playerName: "Bob", playerId: "ignored-body-player" });
     expect(joinRes.status).toBe(200);
-    expect(lobbyService.joinLobby).toHaveBeenCalledWith("A7K9B", "keycloak-player", "auth-player");
+    expect(lobbyService.joinLobby).toHaveBeenCalledWith(
+      "A7K9B",
+      "keycloak-player",
+      "auth-player",
+      "auth-player",
+    );
     expect(lobbyRealtimePublisher.lobbyUpdated).toHaveBeenCalledWith(lobby);
+  });
+
+  it("passes stable guest owner ids without using them as database player ids", async () => {
+    const { app, lobbyService } = buildApp();
+
+    await request(app)
+      .post("/api/lobby")
+      .set("X-Guest-Id", "guest-11111111-1111-4111-8111-111111111111")
+      .send({ hostName: "Guest-11111111", level: 2 });
+    await request(app)
+      .post("/api/lobby/A7K9B/join")
+      .set("X-Guest-Id", "guest-22222222-2222-4222-8222-222222222222")
+      .send({ playerName: "Guest-22222222" });
+
+    expect(lobbyService.createLobby).toHaveBeenCalledWith(
+      "Guest-11111111",
+      2,
+      undefined,
+      "guest-11111111-1111-4111-8111-111111111111",
+    );
+    expect(lobbyService.joinLobby).toHaveBeenCalledWith(
+      "A7K9B",
+      "Guest-22222222",
+      undefined,
+      "guest-22222222-2222-4222-8222-222222222222",
+    );
   });
 
   it("kicks, starts, and deletes a lobby through admin-controlled routes", async () => {

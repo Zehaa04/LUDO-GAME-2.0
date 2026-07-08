@@ -154,7 +154,7 @@ describe("configureRealtimeServer", () => {
     const joinAck = jest.fn();
     const stateAck = jest.fn();
     const gameStateReader = {
-      getGameById: jest.fn().mockResolvedValue(game),
+      getGameViewById: jest.fn().mockResolvedValue(game),
     };
 
     configureRealtimeServer({} as any, { gameStateReader });
@@ -163,8 +163,8 @@ describe("configureRealtimeServer", () => {
     await socket.trigger("game:join", { gameId: "game-42" }, joinAck);
     await socket.trigger("game:state:get", "game-42", stateAck);
 
-    expect(gameStateReader.getGameById).toHaveBeenCalledTimes(2);
-    expect(gameStateReader.getGameById).toHaveBeenCalledWith("game-42");
+    expect(gameStateReader.getGameViewById).toHaveBeenCalledTimes(2);
+    expect(gameStateReader.getGameViewById).toHaveBeenCalledWith("game-42");
     expect(socket.join).toHaveBeenCalledWith("game:game-42");
     expect(socket.emit).toHaveBeenCalledWith("game:joined", {
       ok: true,
@@ -210,7 +210,7 @@ describe("configureRealtimeServer", () => {
     const socket = buildSocket();
     const ack = jest.fn();
     const gameStateReader = {
-      getGameById: jest.fn().mockResolvedValue(null),
+      getGameViewById: jest.fn().mockResolvedValue(null),
     };
 
     configureRealtimeServer({} as any, { gameStateReader });
@@ -238,7 +238,7 @@ describe("configureRealtimeServer", () => {
     const socket = buildSocket();
     const ack = jest.fn();
     const gameStateReader = {
-      getGameById: jest.fn().mockRejectedValue(new Error("database unavailable")),
+      getGameViewById: jest.fn().mockRejectedValue(new Error("database unavailable")),
     };
 
     configureRealtimeServer({} as any, { gameStateReader });

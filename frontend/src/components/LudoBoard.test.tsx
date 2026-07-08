@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 
@@ -114,6 +114,73 @@ describe("LudoBoard", () => {
 
     await waitFor(() => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"));
     expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
+  });
+
+  it("auto-skips a human turn when the backend reports no valid moves after rolling", async () => {
+    const rolledSnapshot = createSnapshot({
+      currentPlayerName: "Guest",
+      lastDiceValue: 5,
+      currentPlayerValidMoves: [],
+    });
+    gameApi.rollDice.mockResolvedValue(rolledSnapshot);
+    gameApi.getGame.mockResolvedValue(rolledSnapshot);
+    gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
+
+    render(<LudoBoard />);
+
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+    });
+
+    await waitFor(
+      () => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"),
+      { timeout: 2500 }
+    );
+  });
+
+  it("does not auto-skip when the backend reports at least one valid move", async () => {
+    const rolledSnapshot = createSnapshot({
+      currentPlayerName: "Guest",
+      lastDiceValue: 5,
+      currentPlayerValidMoves: [{ playerName: "Guest", pieceId: 0 }],
+    });
+    gameApi.rollDice.mockResolvedValue(rolledSnapshot);
+    gameApi.getGame.mockResolvedValue(rolledSnapshot);
+
+    render(<LudoBoard />);
+
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+
+    expect(gameApi.skipMove).not.toHaveBeenCalled();
+  });
+
+  it("does not execute AI turns from the browser", async () => {
+    gameApi.createGame.mockResolvedValue(
+      createSnapshot({
+        currentPlayerName: "AI_Turtle",
+        players: [
+          { name: "Guest", color: "red", isAI: false, figures: figures("red") },
+          { name: "AI_Turtle", color: "green", isAI: true, figures: figures("green") },
+        ],
+      })
+    );
+
+    render(<LudoBoard />);
+
+    await waitFor(() => expect(gameSocket.joinGameRoom).toHaveBeenCalledWith("game-1", "Guest"));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    expect(gameApi.rollDice).not.toHaveBeenCalled();
+    expect(gameApi.movePiece).not.toHaveBeenCalled();
+    expect(gameApi.skipMove).not.toHaveBeenCalled();
   });
 
   it("unwraps nested game state payloads from realtime updates", () => {
