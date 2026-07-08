@@ -418,4 +418,40 @@ describe("GameEngine — handleMoveRequest", () => {
     });
     randomSpy.mockRestore();
   });
+
+  test("keeps the same player active after a lightning event so they can roll again", async () => {
+    const repo = {
+      saveInitialState: jest.fn(),
+      saveStateAfterRoll: jest.fn(),
+      saveStateAfterMove: jest.fn(),
+      markGameEnded: jest.fn(),
+      loadLatestState: jest.fn(),
+    };
+    const randomSpy = jest
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)    // trigger random event
+      .mockReturnValueOnce(0.9); // select LIGHTNING
+    const engine = new GameEngine(
+      "game-lightning-extra-roll",
+      {
+        ...baseConfig,
+        randomEvents: true,
+        playerColors: [PlayerColor.Red, PlayerColor.Blue],
+      },
+      makeDiceSequence(6, 2),
+      repo,
+      () => {},
+    );
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+
+    const snapshotAfterLightning = engine.getSnapshot();
+    expect(snapshotAfterLightning.currentPlayerName).toBe("Alice");
+
+    await engine.rollDice("Alice");
+    expect(engine.getSnapshot().lastDiceValue).toBe(2);
+
+    randomSpy.mockRestore();
+  });
 });

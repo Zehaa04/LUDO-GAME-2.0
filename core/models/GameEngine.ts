@@ -462,6 +462,7 @@ public skipMove(playerName: string): GameSnapshot {
   // Move this turn's shields to "previous" for next expiry check
   this.shieldedThisTurn.clear();
 
+  const previousPlayerIndex = this.currentPlayerIndex;
   this.currentPlayerIndex     = (this.currentPlayerIndex + 1) % this.players.length;
   this.lastDiceValue          = null;
   this.consecutiveSixes       = 0;
@@ -478,6 +479,10 @@ public skipMove(playerName: string): GameSnapshot {
     );
     if (eventResult) {
       this.lastRandomEvent = eventResult;
+
+      if (eventResult.grantsExtraRoll) {
+        this.currentPlayerIndex = previousPlayerIndex;
+      }
 
       // Track newly shielded figures
       eventResult.affected

@@ -39,11 +39,10 @@ export class RandomEventService {
   private eventsFiredCount:  number = 0;
   private turnCount:         number = 0;
 
-  // Minimum 2 events guaranteed per game
-  // Probability increases as game progresses
-  private static readonly MIN_EVENTS        = 2;
-  private static readonly BASE_PROBABILITY  = 0.15; // 15% base chance
-  private static readonly MAX_PROBABILITY   = 0.60; // 60% max chance late game
+  // Keep random events rare enough that they feel like interruptions instead of a full game mechanic.
+  private static readonly MAX_EVENTS_PER_GAME = 5;
+  private static readonly BASE_PROBABILITY  = 0.03; // 3% base chance
+  private static readonly MAX_PROBABILITY   = 0.10; // 10% max chance late game
 
   // Figures currently on fire. Figure IDs are only unique per player, so the
   // key must include the owner to avoid overwriting another player's figure 0.
@@ -123,17 +122,13 @@ export class RandomEventService {
   // =========================================================================
 
   private shouldTrigger(totalTurns: number): boolean {
-    // Guarantee minimum 2 events — force trigger if running out of time
-    // Heuristic: assume average game is ~80 turns
-    const estimatedGameLength = 80;
-    const turnsRemaining      = Math.max(0, estimatedGameLength - totalTurns);
-
-    if (turnsRemaining < RandomEventService.MIN_EVENTS - this.eventsFiredCount) {
-      return true; // force trigger to guarantee minimum
+    if (this.eventsFiredCount >= RandomEventService.MAX_EVENTS_PER_GAME) {
+      return false;
     }
 
-    // Decreasing probability — more likely later in game
-    const progress    = Math.min(totalTurns / estimatedGameLength, 1.0);
+    // Heuristic: assume average game is ~80 turns.
+    const estimatedGameLength = 80;
+    const progress = Math.min(totalTurns / estimatedGameLength, 1.0);
     const probability = RandomEventService.BASE_PROBABILITY +
       (RandomEventService.MAX_PROBABILITY - RandomEventService.BASE_PROBABILITY) * progress;
 
@@ -183,6 +178,18 @@ export class RandomEventService {
 
         // Only affects pieces on main TRACK
         if (tile?.type !== TileType.Track && tile?.type !== TileType.Safe) return;
+
+        const entryTileId = board.getEntryTileId(figure.color);
+        const entryIndex = board.getTrackIndex(entryTileId);
+        const currentIndex = board.getTrackIndex(figure.currentTileId);
+        if (entryIndex === null || currentIndex === null) return;
+
+        const distanceFromEntry = Math.min(
+          (currentIndex - entryIndex + 52) % 52,
+          (entryIndex - currentIndex + 52) % 52,
+        );
+
+        if (distanceFromEntry < 4) return;
 
         const fromTileId = figure.currentTileId;
 

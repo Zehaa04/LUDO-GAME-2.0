@@ -47,6 +47,13 @@ type ActionEntry = {
   timestamp: number;
 };
 
+type EventVisualSummary = {
+  type: "EARTHQUAKE" | "FIRE" | "SHIELD" | "LIGHTNING" | null;
+  message: string;
+  pieceKeys: string[];
+  saveRollsByPiece: Record<string, number>;
+};
+
 const DEFAULT_PLAYER_NAMES = ["Fox", "Turtle", "Rabbit", "Owl"];
 
 const defaultPlayerNamesByColor: Record<Color, string> = {
@@ -600,6 +607,79 @@ function normalizeColor(value: unknown): Color {
   return getExplicitColor(value) ?? "red";
 }
 
+function buildPieceKey(color: Color | string, pieceId: number | string) {
+  return `${String(color).toLowerCase()}-${String(pieceId)}`;
+}
+
+function getEventVisualSummary(snapshot: GameSnapshot | null | any): EventVisualSummary {
+  if (!snapshot) {
+    return { type: null, message: "", pieceKeys: [], saveRollsByPiece: {} };
+  }
+
+  const rawEvent = snapshot.lastRandomEvent;
+  const eventType = String(rawEvent?.type ?? "").toUpperCase();
+  const players = Array.isArray(snapshot.players) ? snapshot.players : [];
+  const colorByPlayerName = new Map<string, Color>();
+
+  players.forEach((player: any) => {
+    const color = normalizeColor(player?.color);
+    const name = String(player?.name ?? "").trim().toLowerCase();
+    if (name) {
+      colorByPlayerName.set(name, color);
+    }
+  });
+
+  const pieceKeys: string[] = [];
+  const saveRollsByPiece: Record<string, number> = {};
+
+  const addPiece = (playerName: unknown, figureId: unknown, saveRoll?: number) => {
+    const normalizedName = String(playerName ?? "").trim().toLowerCase();
+    const color = colorByPlayerName.get(normalizedName) ?? "red";
+    const id = Number(figureId);
+
+    if (!Number.isInteger(id)) {
+      return;
+    }
+
+    const pieceKey = buildPieceKey(color, id);
+    if (!pieceKeys.includes(pieceKey)) {
+      pieceKeys.push(pieceKey);
+    }
+
+    if (Number.isInteger(saveRoll)) {
+      saveRollsByPiece[pieceKey] = Number(saveRoll);
+    }
+  };
+
+  if (Array.isArray(rawEvent?.affected)) {
+    rawEvent.affected.forEach((affectedFigure: any) => {
+      addPiece(affectedFigure?.playerName, affectedFigure?.figureId);
+    });
+  }
+
+  if (Array.isArray(snapshot.figuresOnFire)) {
+    snapshot.figuresOnFire.forEach((entry: any) => {
+      addPiece(entry?.playerName, entry?.figureId, entry?.saveRoll);
+    });
+  }
+
+  const messageByType: Record<string, string> = {
+    EARTHQUAKE: "Earthquake! Pieces shifted.",
+    FIRE: "Fire! A piece is at risk.",
+    SHIELD: "Shield! A piece is protected.",
+    LIGHTNING: "Lightning! This turn grants an extra roll.",
+  };
+
+  return {
+    type: (eventType === "EARTHQUAKE" || eventType === "FIRE" || eventType === "SHIELD" || eventType === "LIGHTNING"
+      ? eventType
+      : null) as EventVisualSummary["type"],
+    message: messageByType[eventType] ?? "",
+    pieceKeys,
+    saveRollsByPiece,
+  };
+}
+
 function getSavedLevel() {
   return localStorage.getItem("ludo-level") || "0";
 }
@@ -890,6 +970,8 @@ type TokenProps = {
   isCurrentPlayerPiece?: boolean;
   isAnimating?: boolean;
   stackIndex?: number;
+  eventType?: "earthquake" | "fire" | "shield" | null;
+  saveRoll?: number | null;
   onClick?: (pieceId: number, color: Color) => void;
 };
 
@@ -901,6 +983,8 @@ function Token({
   isCurrentPlayerPiece = false,
   isAnimating = false,
   stackIndex = 0,
+  eventType = null,
+  saveRoll = null,
   onClick,
 }: TokenProps) {
   const clickable = isMovable && pieceId !== undefined && Boolean(onClick);
@@ -911,7 +995,7 @@ function Token({
         isShielded ? "shielded" : ""
       } ${isCurrentPlayerPiece ? "current-player-piece" : ""} ${
         isAnimating ? "walking-piece" : ""
-      }`}
+      } ${eventType ? `event-${eventType}` : ""}`}
       style={{ animationDelay: `${stackIndex * 70}ms` }}
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
@@ -929,7 +1013,13 @@ function Token({
           onClick(pieceId, color);
         }
       }}
-    />
+    >
+      {eventType === "fire" && saveRoll !== null && saveRoll !== undefined && (
+        <span className="token-event-badge fire-badge">Save {saveRoll}</span>
+      )}
+      {eventType === "shield" && <span className="token-event-badge shield-badge">🛡</span>}
+      {eventType === "earthquake" && <span className="token-event-badge quake-badge">⛰</span>}
+    </div>
   );
 }
 
@@ -963,6 +1053,7 @@ function LudoBoard() {
   const [captureFlashCell, setCaptureFlashCell] = useState<string | null>(null);
   const [activeMovePiece, setActiveMovePiece] = useState<string | null>(null);
   const [isBoardShaking, setIsBoardShaking] = useState(false);
+  const [activeEvent, setActiveEvent] = useState<EventVisualSummary | null>(null);
   const [displayedDiceValue, setDisplayedDiceValue] = useState<number | null>(null);
 
   // Refs used by realtime handlers and AI loop
@@ -972,7 +1063,9 @@ function LudoBoard() {
   const captureFlashTimeoutRef = useRef<number | null>(null);
   const moveAnimationTimeoutRef = useRef<number | null>(null);
   const boardShakeTimeoutRef = useRef<number | null>(null);
+  const eventVisualTimeoutRef = useRef<number | null>(null);
   const autoSkipTurnRef = useRef<string | null>(null);
+  const lastProcessedEventSnapshotRef = useRef<GameSnapshot | null>(null);
 
   // Determine if safe spaces should be inactive based on level settings
   const noSafeSpacesActive = useMemo(() => {
@@ -1203,6 +1296,103 @@ function LudoBoard() {
       setRecentEvent(null);
       eventTimeoutRef.current = null;
     }, AI_EVENT_VISIBLE_MS);
+  };
+
+  useEffect(() => {
+    if (!backendSnapshot) {
+      lastProcessedEventSnapshotRef.current = null;
+      return;
+    }
+
+    const previousSnapshot = lastProcessedEventSnapshotRef.current;
+    const previousSummary = getEventVisualSummary(previousSnapshot);
+    const currentSummary = getEventVisualSummary(backendSnapshot);
+    const previousKey = `${previousSummary.type ?? "none"}:${previousSummary.pieceKeys.join("|")}:${Object.entries(previousSummary.saveRollsByPiece).sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => `${key}:${value}`).join(",")}`;
+    const currentKey = `${currentSummary.type ?? "none"}:${currentSummary.pieceKeys.join("|")}:${Object.entries(currentSummary.saveRollsByPiece).sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => `${key}:${value}`).join(",")}`;
+
+    if (!previousSnapshot) {
+      lastProcessedEventSnapshotRef.current = backendSnapshot;
+      return;
+    }
+
+    if (previousKey !== currentKey) {
+      if (currentSummary.type) {
+        setActiveEvent(currentSummary);
+        showGameplayEvent(currentSummary.message, "move", currentPlayer?.color, true);
+
+        if (currentSummary.type === "EARTHQUAKE") {
+          setIsBoardShaking(true);
+          if (boardShakeTimeoutRef.current) {
+            window.clearTimeout(boardShakeTimeoutRef.current);
+          }
+          boardShakeTimeoutRef.current = window.setTimeout(() => {
+            setIsBoardShaking(false);
+            boardShakeTimeoutRef.current = null;
+          }, 900);
+        }
+
+        if (eventVisualTimeoutRef.current) {
+          window.clearTimeout(eventVisualTimeoutRef.current);
+        }
+        eventVisualTimeoutRef.current = window.setTimeout(() => {
+          setActiveEvent(null);
+          eventVisualTimeoutRef.current = null;
+        }, 2400);
+      } else {
+        setActiveEvent(null);
+      }
+    }
+
+    lastProcessedEventSnapshotRef.current = backendSnapshot;
+  }, [backendSnapshot, currentPlayer?.color]);
+
+  const getPieceEventVisual = (piece: PieceOnBoard) => {
+    const pieceKey = buildPieceKey(piece.color, piece.pieceId);
+    const playerColorMap = new Map<string, Color>();
+
+    if (Array.isArray(backendSnapshot?.players)) {
+      backendSnapshot.players.forEach((player: any) => {
+        const name = String(player?.name ?? "").trim().toLowerCase();
+        if (name) {
+          playerColorMap.set(name, normalizeColor(player?.color));
+        }
+      });
+    }
+
+    const resolveColor = (playerName?: string) => {
+      const normalizedName = String(playerName ?? "").trim().toLowerCase();
+      return playerColorMap.get(normalizedName) ?? piece.color;
+    };
+
+    const isFirePiece = Array.isArray(backendSnapshot?.figuresOnFire)
+      ? backendSnapshot.figuresOnFire.some((entry: any) => {
+          const entryColor = resolveColor(entry?.playerName);
+          const entryKey = buildPieceKey(entryColor, entry?.figureId ?? -1);
+          return entryKey === pieceKey;
+        })
+      : false;
+
+    const saveRoll = Array.isArray(backendSnapshot?.figuresOnFire)
+      ? backendSnapshot.figuresOnFire.find((entry: any) => {
+          const entryColor = resolveColor(entry?.playerName);
+          const entryKey = buildPieceKey(entryColor, entry?.figureId ?? -1);
+          return entryKey === pieceKey;
+        })?.saveRoll
+      : undefined;
+
+    if (activeEvent?.type === "EARTHQUAKE" && activeEvent.pieceKeys.includes(pieceKey)) {
+      return { type: "earthquake" as const, saveRoll: null };
+    }
+
+    if (isFirePiece || (activeEvent?.type === "FIRE" && activeEvent.pieceKeys.includes(pieceKey))) {
+      return { type: "fire" as const, saveRoll: saveRoll ?? null };
+    }
+
+    if (piece.isShielded || (activeEvent?.type === "SHIELD" && activeEvent.pieceKeys.includes(pieceKey))) {
+      return { type: "shield" as const, saveRoll: null };
+    }
+
+    return { type: null, saveRoll: null };
   };
 
   const getCellForPiece = (piece: PieceOnBoard) => {
@@ -1520,6 +1710,9 @@ function LudoBoard() {
       }
       if (boardShakeTimeoutRef.current) {
         window.clearTimeout(boardShakeTimeoutRef.current);
+      }
+      if (eventVisualTimeoutRef.current) {
+        window.clearTimeout(eventVisualTimeoutRef.current);
       }
     };
   }, [backendGameId]);
@@ -2289,19 +2482,24 @@ function LudoBoard() {
 
         {piecesOnCell.length > 0 && (
           <div className="token-stack">
-            {piecesOnCell.map((piece, index) => (
-              <Token
-                key={`${piece.color}-${piece.pieceId}`}
-                color={piece.color}
-                pieceId={piece.pieceId}
-                isMovable={canMovePiece(piece)}
-                isShielded={isPieceOnSafeCell(piece)}
-                isCurrentPlayerPiece={canMovePiece(piece)}
-                isAnimating={activeMovePiece === `${piece.color}-${piece.pieceId}`}
-                stackIndex={index}
-                onClick={() => handleMovePiece(piece.pieceId, piece.color)}
-              />
-            ))}
+            {piecesOnCell.map((piece, index) => {
+              const eventVisual = getPieceEventVisual(piece);
+              return (
+                <Token
+                  key={`${piece.color}-${piece.pieceId}`}
+                  color={piece.color}
+                  pieceId={piece.pieceId}
+                  isMovable={canMovePiece(piece)}
+                  isShielded={isPieceOnSafeCell(piece)}
+                  isCurrentPlayerPiece={canMovePiece(piece)}
+                  isAnimating={activeMovePiece === `${piece.color}-${piece.pieceId}`}
+                  stackIndex={index}
+                  eventType={eventVisual.type}
+                  saveRoll={eventVisual.saveRoll}
+                  onClick={() => handleMovePiece(piece.pieceId, piece.color)}
+                />
+              );
+            })}
             {piecesOnCell.length > 1 && (
               <span className="cell-stack-badge">×{piecesOnCell.length}</span>
             )}

@@ -374,7 +374,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/add-bot`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
+        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders(false) },
         credentials: "include",
         body: JSON.stringify({ adminId: activeLobby.hostId }),
       });
@@ -405,7 +405,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/player/${playerId}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
+        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders(false) },
         credentials: "include",
         body: JSON.stringify({ adminId: activeLobby.hostId }),
       });
@@ -457,7 +457,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/start`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
+        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders(false) },
         credentials: "include",
         body: JSON.stringify({ adminId: activeLobby.hostId }),
       });

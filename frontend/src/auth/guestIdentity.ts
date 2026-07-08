@@ -38,7 +38,7 @@ export function clearGuestIdentity(): void {
   localStorage.removeItem(GUEST_ID_KEY);
 }
 
-export function getGuestRequestHeaders(): Record<string, string> {
-  const guestId = getGuestId();
+export function getGuestRequestHeaders(includeGuestIdentity = true): Record<string, string> {
+  const guestId = includeGuestIdentity ? getGuestId() : null;
   return guestId ? { "X-Guest-Id": guestId } : {};
 }

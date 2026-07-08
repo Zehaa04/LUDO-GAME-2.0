@@ -116,6 +116,23 @@ describe("LudoBoard", () => {
     expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
   });
 
+  it("shows a fire rescue hint when the backend snapshot reports a fire event", async () => {
+    const fireSnapshot = createSnapshot({
+      lastRandomEvent: {
+        type: "FIRE",
+        affected: [{ playerName: "Guest", figureId: 0, fromTileId: "red_BASE_0", toTileId: "red_BASE_0", onFire: true }],
+        grantsExtraRoll: false,
+      },
+      figuresOnFire: [{ playerName: "Guest", figureId: 0, saveRoll: 4 }],
+    });
+
+    gameApi.createGame.mockResolvedValueOnce(fireSnapshot);
+
+    render(<LudoBoard />);
+
+    expect(await screen.findByText("Save 4")).toBeInTheDocument();
+  });
+
   it("auto-skips a human turn when the backend reports no valid moves after rolling", async () => {
     const rolledSnapshot = createSnapshot({
       currentPlayerName: "Guest",
