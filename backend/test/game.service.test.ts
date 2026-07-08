@@ -399,6 +399,23 @@ describe("GameService", () => {
     );
   });
 
+  it("enforces registered player ownership for game actions", async () => {
+    const { service, game, saveEvent } = await buildLoadedGameService();
+    service.registerPlayerOwners(game.id, [
+      { playerName: "Alice", ownerId: "owner-alice" },
+      { playerName: "Bob", ownerId: "owner-bob" },
+    ]);
+
+    await expect(service.rollDice(game.id, "Alice", "owner-bob")).rejects.toThrow(
+      "Forbidden player action",
+    );
+    expect(saveEvent).not.toHaveBeenCalled();
+
+    await expect(service.rollDice(game.id, "Alice", "owner-alice")).resolves.toMatchObject({
+      gameState: expect.objectContaining({ id: game.id }),
+    });
+  });
+
   it("rollDice rejects when saving the DICE_ROLLED event fails", async () => {
     jest.spyOn(DiceAdapter.prototype, "roll").mockResolvedValue(5);
     const { service, game, saveEvent } = await buildLoadedGameService();

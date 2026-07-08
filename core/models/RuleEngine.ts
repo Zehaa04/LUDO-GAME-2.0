@@ -254,6 +254,22 @@ export class RuleEngine {
       }
     }
 
+    // A player may always enter their own start tile on a six unless a real
+    // enemy barricade blocks it. Mixed enemy occupants are not a barricade, so
+    // capture one of them instead of treating the start tile as simply full.
+    if (fromTile?.type === TileType.Home && toTile?.type === TileType.Safe) {
+      const target = occupants.find(o => o.color !== figure.color);
+      if (target) {
+        if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
+        return {
+          valid:           true,
+          grantsExtraRoll: true,
+          capturedFigure:  target,
+          restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
+        };
+      }
+    }
+
     // Central Logic
     const isSafe      = context.board.getTile(toCellId)?.type === TileType.Safe;
     const bothEnabled = this.friendlyFire && this.noSafeSpace;
@@ -276,7 +292,7 @@ export class RuleEngine {
     if (target.isShielded) return this.reject(RejectionReason.TARGET_SHIELDED);
     return {
       valid:           true,
-      grantsExtraRoll: diceValue === 6 || (this.friendlyFire && this.noSafeSpace),
+      grantsExtraRoll: true,
       capturedFigure:  target,
       restrictedReset: this.shouldResetRestrictedCycle(fromCellId, toCellId, context),
     };

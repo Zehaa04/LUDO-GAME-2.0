@@ -5,6 +5,7 @@ import {
   startKeycloakRedirect,
   type LoginMode,
 } from "../auth/keycloak";
+import { clearGuestIdentity, getOrCreateGuestIdentity } from "../auth/guestIdentity";
 import "./LoginPage.css";
 
 function LoginPage() {
@@ -16,6 +17,7 @@ function LoginPage() {
     try {
       setError("");
       setRedirecting(mode);
+      clearGuestIdentity();
       await startKeycloakRedirect(mode);
     } catch (err) {
       console.error(err);
@@ -26,7 +28,7 @@ function LoginPage() {
 
   const handleGuest = async () => {
     await clearBackendSession();
-    localStorage.setItem("ludo-user", "Guest");
+    getOrCreateGuestIdentity();
 
     navigate("/lobby");
   };

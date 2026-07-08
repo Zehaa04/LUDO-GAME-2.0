@@ -1,7 +1,7 @@
 import { Server as HttpServer } from "http";
 import { Server } from "socket.io";
-import type { GameState } from "@core/game.types";
 import type { IGameStateReader } from "../../../ports/IGameStateReader";
+import type { RealtimeGameState } from "../../../ports/IGameStateReader";
 
 interface RealtimeServerOptions {
   corsOrigins?: string[];
@@ -11,7 +11,7 @@ interface RealtimeServerOptions {
 type RealtimeAck = (response: RealtimeAckResponse) => void;
 
 type RealtimeAckResponse =
-  | { ok: true; gameId: string; game?: GameState }
+  | { ok: true; gameId: string; game?: RealtimeGameState }
   | { ok: true; lobbyId: string }
   | { ok: true; lobbyId: string; message: ChatMessage }
   | { ok: false; error: RealtimeError };
@@ -90,7 +90,7 @@ export const configureRealtimeServer = (
         return undefined;
       }
 
-      return options.gameStateReader.getGameById(gameId);
+      return options.gameStateReader.getGameViewById(gameId);
     };
 
     const emitGameEvent = (gameId: string, type: string, playerName: string) => {

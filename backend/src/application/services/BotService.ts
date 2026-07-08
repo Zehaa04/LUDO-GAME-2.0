@@ -164,16 +164,8 @@ export class BotService {
             snapshot: afterRoll,
           });
 
-          // Emit state update immediately after bot skip completes
-          this.realtimePublisher?.gameUpdated({
-            id: gameId,
-            status: afterRoll.isGameOver ? "FINISHED" : "ACTIVE",
-            players: afterRoll.players.map((p) => p.name),
-            pawnPositions: this._snapshotToPawnPositions(afterRoll),
-            currentTurn: afterRoll.currentPlayerName,
-            level: 0,
-            piecesOnBoard: this._getPiecesOnBoard(afterRoll),
-          });
+          // Emit the same canonical snapshot shape that REST game endpoints return.
+          this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterRoll, game.level));
 
           continue;
         }
@@ -226,15 +218,7 @@ export class BotService {
 
             // Emit state update immediately after bot skip completes (NULL decision case)
             const afterSkipSnapshot = game.getSnapshot();
-            this.realtimePublisher?.gameUpdated({
-              id: gameId,
-              status: afterSkipSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
-              players: afterSkipSnapshot.players.map((p) => p.name),
-              pawnPositions: this._snapshotToPawnPositions(afterSkipSnapshot),
-              currentTurn: afterSkipSnapshot.currentPlayerName,
-              level: 0,
-              piecesOnBoard: this._getPiecesOnBoard(afterSkipSnapshot),
-            });
+            this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterSkipSnapshot, game.level));
 
             continue;
           }
@@ -340,15 +324,7 @@ export class BotService {
 
           // Emit state update immediately after bot move completes
           const afterMoveSnapshot = game.getSnapshot();
-          this.realtimePublisher?.gameUpdated({
-            id: gameId,
-            status: afterMoveSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
-            players: afterMoveSnapshot.players.map((p) => p.name),
-            pawnPositions: this._snapshotToPawnPositions(afterMoveSnapshot),
-            currentTurn: afterMoveSnapshot.currentPlayerName,
-            level: 0,
-            piecesOnBoard: this._getPiecesOnBoard(afterMoveSnapshot),
-          });
+          this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterMoveSnapshot, game.level));
         } catch (error: any) {
           // Log the actual error for debugging
           console.error(`[BotService] ERROR for ${bot.playerName}:`, error?.message || error);
@@ -372,15 +348,7 @@ export class BotService {
 
           // Emit state update immediately after bot skip completes (error case)
           const afterSkipSnapshot = game.getSnapshot();
-          this.realtimePublisher?.gameUpdated({
-            id: gameId,
-            status: afterSkipSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
-            players: afterSkipSnapshot.players.map((p) => p.name),
-            pawnPositions: this._snapshotToPawnPositions(afterSkipSnapshot),
-            currentTurn: afterSkipSnapshot.currentPlayerName,
-            level: 0,
-            piecesOnBoard: this._getPiecesOnBoard(afterSkipSnapshot),
-          });
+          this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterSkipSnapshot, game.level));
         }
       }
     } finally {
@@ -449,5 +417,21 @@ export class BotService {
 
     return piecesOnBoard;
   }
-}
 
+  private _toGameViewState(
+    gameId: string,
+    snapshot: GameSnapshot,
+    level: 0 | 1 | 2 | 3 | 4,
+  ): GameState & { snapshot: GameSnapshot } {
+    return {
+      id: gameId,
+      status: snapshot.isGameOver ? "FINISHED" : "ACTIVE",
+      players: snapshot.players.map((player) => player.name),
+      pawnPositions: this._snapshotToPawnPositions(snapshot),
+      currentTurn: snapshot.currentPlayerName,
+      level,
+      piecesOnBoard: this._getPiecesOnBoard(snapshot),
+      snapshot,
+    };
+  }
+}
