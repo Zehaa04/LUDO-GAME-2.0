@@ -255,17 +255,16 @@ export class LobbyController {
       return;
     }
 
-    // Get player name from JWT auth or fall back to provided playerName
-    const authName = getAuthenticatedIdentity(req)?.name;
-    const playerName = authName || parsed.data.playerName;
+    const identity = getAuthenticatedIdentity(req);
+    const hostIdentifier = identity?.id || parsed.data.adminId || parsed.data.playerName;
 
-    if (!playerName) {
+    if (!hostIdentifier) {
       res.status(400).json({ error: "Validation error" });
       return;
     }
 
     try {
-      const lobby = await this.lobbyService.addBotToLobby(req.params.id, playerName);
+      const lobby = await this.lobbyService.addBotToLobby(req.params.id, hostIdentifier);
       this.realtimePublisher?.lobbyUpdated(lobby);
       res.json(lobby);
     } catch (err: any) {

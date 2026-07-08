@@ -41,7 +41,7 @@ def decode_jwt_claims(token: str) -> dict | None:
 
 def extract_username_from_token(token: str) -> str:
     """Extract username from JWT token claims.
-    
+
     Priority:
     1. preferred_username (Keycloak standard)
     2. name (full name)
@@ -123,12 +123,12 @@ class LudoCLI:
                 self.state.current_turn = session_data.get("current_turn")
                 self.state.dice_value = session_data.get("dice_value")
                 self.state.has_rolled = session_data.get("has_rolled", False)
-                
+
                 if self.state.lobby_code and not self.state.is_host:
                     self._refresh_lobby_status()
                 elif self.state.lobby_code and self.state.is_host:
                     self._refresh_lobby_status_for_host()
-                
+
                 if self.api and self.state.token:
                     self.api.set_token(self.state.token)
             except (json.JSONDecodeError, KeyError):
@@ -143,13 +143,13 @@ class LudoCLI:
             if host_name and host_name == self.state.player_name:
                 self.state.is_host = True
                 self.state.host_player_name = host_name
-            
+
             gameId = result.get("gameId")
             if gameId and gameId != self.state.game_id:
                 self.state.game_id = gameId
                 game_state = self.api.get_game(gameId)
                 self._update_game_state(game_state)
-            
+
             self.save_session()
         except APIError:
             pass
@@ -182,10 +182,10 @@ class LudoCLI:
         if new_host and new_host != self.state.admin_id:
             self.state.admin_id = new_host
             self.state.is_host = (new_host == self.state.player_name)
-        
+
         old_turn = self.state.current_turn
         self.state.current_turn = game_state.get("currentTurn")
-        
+
         if old_turn != self.state.current_turn:
             self.state.has_rolled = False
             self.state.dice_value = None
@@ -194,7 +194,7 @@ class LudoCLI:
                 print("Type 'roll' to roll the dice")
             else:
                 print(f"\nWaiting for {self.state.current_turn}...")
-        
+
         if save:
             self.save_session()
 
@@ -310,27 +310,27 @@ Game Commands:
 Position Numbers Explained:
   BASE (0-3)      = Starting area - pieces wait here for a roll of 6 to exit
                     Each player has 4 base slots (0, 1, 2, 3)
-  
+
   BOARD (0-51)    = Main circular track - 52 tiles shared by all players
                     Danger zone: pieces can be captured here (except on safe spaces)
-                    Position 0 = Blue entry point, 13 = Red entry, 
+                    Position 0 = Blue entry point, 13 = Red entry,
                     26 = Green entry, 39 = Yellow entry
-  
+
   SAFE SPACE      = Protected board tiles where capture is NOT allowed
                     Located at positions: 0, 8, 13, 21, 26, 34, 39, 47
                     Pattern: every 13th tile (entry points + star tiles)
-  
+
   HOME (0-5)      = Safety zone column - cannot be captured once entered
                     Each player has their own home column
                     6 steps from track entry to finish
-  
+
   FINISHED        = Piece reached the goal! (all 4 pieces must finish to win)
 
 Important: Position numbers reuse the same range (0-51) for different areas:
   - BASE position 0 = First slot in your starting area (waiting to enter)
   - BOARD position 0 = Blue's entry tile on main track (a SAFE SPACE)
   - HOME position 0 = First step inside your home column
-  
+
   The game shows context tags like "(BASE)", "(BOARD)", "(SAFE SPACE)", or "(HOME)"
   to clarify which area the piece is in.
 
@@ -354,12 +354,12 @@ Other:
     def cmd_guest(self, args: list[str]):
         if TOKEN_PATH.exists():
             print("[INFO] Using guest mode instead of saved token")
-        
+
         if len(args) == 0:
             name = "Guest"
         else:
             name = " ".join(args)
-        
+
         # Clear any existing session data BEFORE setting new player name
         self.state.lobby_code = None
         self.state.lobby_id = None
@@ -370,18 +370,18 @@ Other:
         self.state.current_turn = None
         self.state.dice_value = None
         self.state.has_rolled = False
-        
+
         # Delete old session file if it exists
         old_session_path = get_session_path(name)
         if old_session_path.exists():
             old_session_path.unlink()
-        
+
         self.state.player_name = name
         self.state.logged_in = True
         self.state.is_guest = True
         self.state.token = None
         self.api = LudoAPIClient(BACKEND_URL, token=None)
-        
+
         print(f"[OK] Playing as guest: {name}")
         print("  You can create or join lobbies without an account")
 
@@ -390,14 +390,14 @@ Other:
         if not SESSIONS_DIR.exists():
             print("[INFO] No guest sessions found")
             return
-        
+
         if len(args) == 0:
             # Show available guest sessions
             sessions = list(SESSIONS_DIR.glob("*.json"))
             if not sessions:
                 print("[INFO] No guest sessions saved")
                 return
-            
+
             print("Saved guest sessions:")
             for session_file in sessions:
                 session_name = session_file.stem
@@ -435,16 +435,16 @@ Other:
         if token:
             # Token provided via flag
             old_logged_in = self.state.logged_in
-            
+
             # Delete old token to force fresh name extraction
             if TOKEN_PATH.exists():
                 TOKEN_PATH.unlink()
-            
+
             self.save_token(token)
-            
+
             # Extract username from JWT claims
             player_name = extract_username_from_token(token)
-            
+
             if self.state.logged_in:
                 self.state.is_guest = False
                 self.state.player_name = player_name
@@ -471,35 +471,35 @@ Other:
         print("    4. Go to: Application -> Cookies -> http://192.168.64.131:5173")
         print("    5. Copy the 'accessToken' value (starts with 'eyJ')")
         print()
-        
+
         try:
             token = input("Paste your access token here: ").strip()
-            
+
             if not token:
                 print("\n[ERROR] No token provided")
                 return
-            
+
             if not token.startswith("eyJ"):
                 print("\n[WARNING] Token doesn't look like a JWT (should start with 'eyJ')")
                 confirm = input("Continue anyway? (y/n): ").strip().lower()
                 if confirm != 'y':
                     print("\n[INFO] Login cancelled")
                     return
-            
+
             # Delete old token to force fresh name extraction
             if TOKEN_PATH.exists():
                 TOKEN_PATH.unlink()
-            
+
             self.save_token(token)
-            
+
             # Extract username from JWT claims
             player_name = extract_username_from_token(token)
-            
+
             self.state.is_guest = False
             self.state.player_name = player_name
             print(f"\n[OK] Logged in successfully as '{player_name}'!")
             print("  Token will be cleared when you use 'logout' or 'quit'")
-            
+
         except KeyboardInterrupt:
             print("\n\n[INFO] Login cancelled")
         except EOFError:
@@ -509,14 +509,14 @@ Other:
         # Clear token file
         if TOKEN_PATH.exists():
             TOKEN_PATH.unlink()
-        
+
         # Also clear guest session if it exists
         if self.state.player_name:
             guest_session = get_session_path(self.state.player_name)
             if guest_session.exists():
                 guest_session.unlink()
                 print("[INFO] Guest session cleared")
-        
+
         self.clear_session()
         self._disconnect_websocket()
         self.state = SessionState()
@@ -546,7 +546,7 @@ Other:
     def _lobby_create(self, args: list[str] = None):
         """Create lobby with optional --level flag"""
         level = 0
-        
+
         if args:
             i = 0
             while i < len(args):
@@ -562,7 +562,7 @@ Other:
                     i += 2
                 else:
                     i += 1
-        
+
         try:
             result = self.api.create_lobby(self.state.player_name or "Player", level)
             self.state.lobby_code = result.get("code")
@@ -589,23 +589,23 @@ Other:
             players = result.get("players", [])
             player_list = ', '.join(p.get('name', 'Unknown') for p in players)
             game_id = result.get("gameId")
-            
+
             print(f"[OK] Joined lobby!")
             print(f"  +------------------------+")
             print(f"  |  LOBBY CODE: {self.state.lobby_code:<5}  |")
             print(f"  +------------------------+")
             print(f"  Host: {result.get('hostName', 'Unknown')}")
             print(f"  Players: {player_list}")
-            
+
             if game_id:
                 print(f"  [INFO] Game already in progress!")
             else:
                 print(f"  Waiting for host to start the game...")
-            
+
             is_current_host = (self.state.player_name == result.get("hostName"))
             self.state.is_host = is_current_host
             self.state.host_player_name = result.get("hostName")
-            
+
             game_id = result.get("gameId")
             if game_id:
                 self.state.game_id = game_id
@@ -622,7 +622,7 @@ Other:
             else:
                 print("[INFO] Monitoring lobby for game start...")
                 self._start_turn_polling()
-                
+
                 lobby_info = self.api.get_lobby(code.upper())
                 if lobby_info.get("gameId"):
                     self.state.game_id = lobby_info.get("gameId")
@@ -632,7 +632,7 @@ Other:
                     except Exception as e:
                         print(f"[ERROR] Failed to get game state: {e}")
                     self._connect_websocket()
-            
+
             self.save_session()
         except APIError as e:
             print(f"[ERROR] Failed to join lobby: {e}")
@@ -668,12 +668,12 @@ Other:
                 name = p.get('name', 'Unknown')
                 marker = "(You)" if name == self.state.player_name else ""
                 host_marker = "[HOST]" if p.get("isHost") else ""
-                
+
                 if name.startswith("AI_"):
                     print(f"    - {name} (Bot) {marker} {host_marker}".strip())
                 else:
                     print(f"    - {name} {marker} {host_marker}".strip())
-            
+
             self._previous_players = players
         except APIError as e:
             print(f"[ERROR] Failed to get lobby info: {e}")
@@ -705,19 +705,19 @@ Other:
             self.state.game_id = result.get("id")
             print(f"[OK] Game started!")
             print(f"  Game ID: {self.state.game_id}")
-            
+
             game_state = result
             self.state.current_turn = game_state.get("currentTurn")
             players = game_state.get("players", [])
             print(f"  Players: {', '.join(players)}")
             print(f"  First turn: {self.state.current_turn}")
-            
+
             self._last_history_id = -1
             self._seen_event_ids = set()
             self._websocket_available = False
             self.save_session()
             self._connect_websocket()
-            
+
             if self.state.current_turn == self.state.player_name:
                 print(f"\n> Your turn! ({self.state.current_turn})")
         except APIError as e:
@@ -733,19 +733,19 @@ Other:
         if not self.state.logged_in:
             print("Not logged in. Use 'guest <name>' or 'login' first.")
             return
-        
+
         if not self.state.lobby_id:
             print("Not in a lobby. Use 'lobby create' or 'lobby join' first.")
             return
-        
+
         if len(args) == 0:
             print("Usage: bot <add|player remove <name>>")
             print("  bot add              - Add AI bot to lobby")
             print("  player remove <name> - Remove player/bot (host only)")
             return
-        
+
         subcommand = args[0].lower()
-        
+
         if subcommand == "add":
             self._bot_add()
         elif subcommand == "player" and len(args) >= 3 and args[1].lower() == "remove":
@@ -759,16 +759,16 @@ Other:
         if not self.state.player_name:
             print("[ERROR] Player name not found")
             return
-        
+
         if not self.state.is_host:
             print("[ERROR] Only host can add bots")
             return
-        
+
         try:
             result = self.api.add_bot(self.state.lobby_id, self.state.player_name)
             players = result.get("players", [])
             bot_player = None
-            
+
             for p in players:
                 name = p.get("name", "")
                 if name.startswith("AI_"):
@@ -777,19 +777,19 @@ Other:
                         if prev.get("name") == name:
                             was_already_there = True
                             break
-                    
+
                     if not was_already_there:
                         bot_player = p
                         break
-            
+
             if bot_player:
                 print(f"[OK] Bot added successfully!")
                 print(f"  {bot_player['name']} (Bot) joined the lobby")
             else:
                 print(f"[OK] Bot added successfully!")
-            
+
             self._previous_players = players
-            
+
         except APIError as e:
             error_msg = str(e)
             if "full" in error_msg.lower():
@@ -804,29 +804,29 @@ Other:
         if not self.state.is_host:
             print("[ERROR] Only host can remove players")
             return
-        
+
         if not self.state.admin_id:
             print("[ERROR] Host ID not found. Try refreshing lobby info.")
             return
-        
+
         confirm = input(f"Remove {player_name} from lobby? (y/n): ")
         if confirm.lower() != 'y':
             print("[INFO] Removal cancelled")
             return
-        
+
         try:
             result = self.api.remove_player(
                 self.state.lobby_id,
                 player_name,
                 self.state.admin_id
             )
-            
+
             players = result.get("players", [])
             print(f"[OK] {player_name} removed from lobby")
             print(f"  Players remaining: {len(players)}/4")
-            
+
             self._previous_players = players
-            
+
         except APIError as e:
             error_msg = str(e)
             if "not found" in error_msg.lower():
@@ -841,17 +841,17 @@ Other:
     def cmd_roll(self, args: list[str]):
         if self.state.lobby_code and not self.state.is_host and not self.state.game_id:
             self._refresh_lobby_status()
-        
+
         if not self.state.game_id:
             print("No active game. Type 'status' to check game state.")
             return
 
         self._refresh_game_state()
-        
+
         if not self.state.current_turn or self.state.current_turn != self.state.player_name:
             print(f"Not your turn. Current: {self.state.current_turn}")
             return
-        
+
         if self.state.has_rolled:
             print("[USER ERROR] You already rolled this turn! Use 'move' or 'skip'.")
             return
@@ -859,7 +859,7 @@ Other:
         try:
             result = self.api.roll_dice(self.state.game_id, self.state.player_name or "Player")
             dice_value = result.get("diceValue")
-            
+
             # Handle three consecutive sixes penalty
             if dice_value == 0:
                 print(f"[PENALTY] Three consecutive sixes! Piece reset to base and turn lost.")
@@ -868,13 +868,13 @@ Other:
             else:
                 self.state.dice_value = dice_value
                 self.state.has_rolled = True
-            
+
             action_message = result.get("actionMessage")
             if action_message:
                 print(action_message)
             elif dice_value != 0:
                 print(f"Dice: {dice_value}")
-            
+
             game_state = result.get("gameState")
             if game_state:
                 self._update_game_state(game_state)
@@ -896,13 +896,13 @@ Other:
     def cmd_move(self, args: list[str]):
         if self.state.lobby_code and not self.state.is_host and not self.state.game_id:
             self._refresh_lobby_status()
-        
+
         if not self.state.game_id:
             print("No active game. Type 'status' to check game state.")
             return
 
         self._refresh_game_state()
-        
+
         if not self.state.current_turn or self.state.current_turn != self.state.player_name:
             print(f"Not your turn. Current: {self.state.current_turn}")
             return
@@ -932,7 +932,7 @@ Other:
                 # Check if capture occurred by inspecting delta
                 delta = result.get("delta", {})
                 captured_figure = delta.get("capturedFigure")
-                
+
                 if captured_figure:
                     # Capture occurred - construct and display capture message
                     captured_player = captured_figure.get("playerName", "unknown")
@@ -948,10 +948,10 @@ Other:
                         print(action_message)
                     else:
                         print(f"[OK] Moved piece {piece_id}")
-                
+
                 self.state.dice_value = None
                 self.state.has_rolled = False
-                
+
                 snapshot = result.get("snapshot")
                 if snapshot:
                     self._update_game_state(snapshot)
@@ -991,13 +991,13 @@ Other:
 
         try:
             result = self.api.skip_turn(self.state.game_id, self.state.player_name or "Player")
-            
+
             action_message = result.get("actionMessage")
             if action_message:
                 print(action_message)
             else:
                 print("[OK] Turn skipped")
-            
+
             self.state.dice_value = None
             self.state.has_rolled = False
 
@@ -1032,21 +1032,21 @@ Other:
     def cmd_restore(self, args: list[str]):
         """Restore a game from database by ID or use current session game ID"""
         game_id = args[0] if args else self.state.game_id
-        
+
         if not game_id:
             print("[ERROR] No game ID provided and no active game in session.")
             print("Usage: restore <game-id>")
             return
-        
+
         try:
             print(f"[INFO] Attempting to restore game: {game_id}...")
             result = self.api.activate_game(game_id)
-            
+
             self.state.game_id = game_id
             game_state = result.get("gameState")
             if game_state:
                 self._update_game_state(game_state)
-            
+
             print(f"[OK] Game restored successfully!")
             self._refresh_game_state()
             game = self.api.get_game(game_id)
@@ -1094,14 +1094,14 @@ Other:
     def _describe_piece_position(self, pos: int, player_name: str = None, piece_id: int = None, pieces_on_board: set = None) -> str:
         """
         Return position with status tag using piecesOnBoard from server.
-        
+
         Position ranges (context-dependent):
         - BASE (0-3): Starting area slots
         - BOARD (0-51): Main track tiles (can be captured unless safe space)
         - SAFE SPACE: Protected board tiles at positions 0,8,13,21,26,34,39,47
         - HOME (0-5): Home column (safe from capture)
         - FINISHED: Piece reached goal
-        
+
         Note: Same numeric range (0-51) is reused for BASE/BOARD/HOME, so context
         tags are essential for disambiguation.
         """
@@ -1154,7 +1154,7 @@ Other:
                 ts = move.get("timestamp", "")[:19].replace("T", " ")
                 player = move.get("playerId", "Unknown")
                 event_type = move.get("eventType", "")
-                
+
                 if event_type == "PIECE_CAPTURED":
                     captured_player = move.get("capturedPlayerName", "?")
                     captured_piece = move.get("capturedPieceId", "?")
@@ -1211,7 +1211,7 @@ Other:
     def _start_turn_polling(self):
         if self._polling_active:
             return
-        
+
         self._polling_active = True
         self._poll_thread = threading.Thread(target=self._poll_for_turn_changes, daemon=True)
         self._poll_thread.start()
@@ -1228,19 +1228,19 @@ Other:
         last_lobby_status = None
         consecutive_same_turn = 0
         poll_interval = 0.8
-        
+
         while self._polling_active and (self.state.game_id or self.state.lobby_code):
             try:
                 time.sleep(poll_interval)
-                
+
                 if not self.api:
                     break
-                
+
                 if self.state.lobby_code and not self.state.game_id:
                     lobby = self.api.get_lobby(self.state.lobby_code)
                     lobby_status = lobby.get("status")
                     game_id = lobby.get("gameId")
-                    
+
                     if game_id and lobby_status == "STARTED":
                         print(f"\n[INFO] Game has started! Fetching game state...")
                         self.state.game_id = game_id
@@ -1249,18 +1249,18 @@ Other:
                         self._connect_websocket()
                         last_known_turn = self.state.current_turn
                         continue
-                    
+
                     last_lobby_status = lobby_status
                     continue
-                
+
                 if not self.state.game_id:
                     continue
-                
+
                 game = self.api.get_game(self.state.game_id)
                 current_turn = game.get("currentTurn")
                 status = game.get("status")
                 pawn_positions = game.get("pawnPositions", {})
-                
+
                 if status == "FINISHED":
                     winner = game.get("winner")
                     if winner:
@@ -1283,7 +1283,7 @@ Other:
                     import time as time_module
                     current_time = time_module.time()
                     show_delay = 0.5
-                    
+
                     should_notify = False
                     if not self.state.websocket_connected:
                         # WebSocket not connected - show all turn notifications
@@ -1291,7 +1291,7 @@ Other:
                     elif current_turn == self.state.player_name:
                         # Turn changed to human player - must notify since backend doesn't send this event
                         should_notify = True
-                    
+
                     if should_notify and current_time - self._last_turn_notification_time > show_delay:
                         self._last_turn_notification_time = current_time
                         if current_turn == self.state.player_name:
@@ -1302,11 +1302,11 @@ Other:
                     consecutive_same_turn += 1
                     if consecutive_same_turn >= 3:
                         consecutive_same_turn = 0
-                    
-                
+
+
                 if pawn_positions != last_pawn_positions:
                     last_pawn_positions = pawn_positions.copy()
-                        
+
             except Exception as e:
                 pass
 
@@ -1315,10 +1315,10 @@ Other:
         # Only use polling if WebSocket is not available
         if self.state.websocket_connected:
             return
-        
+
         if not self.state.game_id or not self.api:
             return
-            
+
         try:
             history = self.api.get_history(self.state.game_id)
             if not history or len(history) <= self._last_history_id:
@@ -1330,27 +1330,27 @@ Other:
 
                 if player == self.state.player_name:
                     continue
-                
+
                 event_type = entry.get("eventType", "")
-                
+
                 # Use counter-based deduplication matching WebSocket handler
                 if not hasattr(self, '_event_counters'):
                     self._event_counters = {}
                 if not hasattr(self, '_seen_event_ids'):
                     self._seen_event_ids = set()
-                
+
                 player_key = f"{player}_{event_type}"
                 if player_key not in self._event_counters:
                     self._event_counters[player_key] = 0
-                
+
                 # Generate current event key based on counter (before incrementing)
                 current_counter = self._event_counters[player_key]
                 event_id = f"{player}_{event_type}_{current_counter}"
-                
+
                 # If we've already seen this exact event, skip it
                 if event_id in self._seen_event_ids:
                     continue
-                
+
                 # Mark as seen and increment counter for next event
                 self._seen_event_ids.add(event_id)
                 self._event_counters[player_key] += 1
@@ -1372,7 +1372,7 @@ Other:
                     print(f"{player} captured {captured_player}'s piece {captured_piece} on tile {tile_display}")
                 elif event_type == "TURN_SKIPPED":
                     print(f"{player} skipped turn")
-            
+
             self._last_history_id = len(history)
         except Exception:
             pass
@@ -1381,7 +1381,7 @@ Other:
         """Format tile ID for display (same logic as backend formatTileDisplay)"""
         if not tile_id:
             return "?"
-        
+
         parts = tile_id.split("_")
         number = parts[-1]
 
@@ -1399,14 +1399,14 @@ Other:
         elif tile_id.startswith("TRACK_"):
             is_safe = (num % 13 == 0 or num % 13 == 8)
             label = "SAFE SPACE" if is_safe else "BOARD"
-            
+
             # Special case: exiting BASE onto own entry tile shows BOARD
             ENTRY_POINTS = {"Blue": 0, "Red": 13, "Green": 26, "Yellow": 39}
             if from_tile_id and "_BASE_" in from_tile_id and player_color:
                 entry_tile = ENTRY_POINTS.get(player_color)
                 if entry_tile is not None and num == entry_tile:
                     label = "BOARD"
-            
+
             return f"{num}({label})"
         else:
             return str(num)
@@ -1420,20 +1420,20 @@ Other:
 
         if not player_name or str(player_name).lower() == "none":
             return
-        
+
         def notify():
             if self.state.current_turn == self.state.player_name:
                 print(f"\n>>> YOUR TURN! <<<", flush=True)
             elif self.state.current_turn and str(self.state.current_turn).lower() != "none":
                 print(f"\n[{self.state.current_turn}'s turn]", flush=True)
-        
+
         delay = 0.1 if player_name == self.state.player_name else 0.3
         self._turn_notification_timer = threading.Timer(delay, notify)
         self._turn_notification_timer.start()
 
     def _on_game_state_update(self, state: Dict[str, Any]):
         current_turn = state.get("currentTurn")
-        
+
         if current_turn != self.state.current_turn:
             self.state.current_turn = current_turn
             if self._turn_notification_timer and self._turn_notification_timer.is_alive():
@@ -1443,46 +1443,46 @@ Other:
     def _on_game_action(self, event: Dict[str, Any]):
         """Handle real-time action events from backend"""
         import time as time_module
-        
+
         # Backend sends: {type: "DICE_ROLLED", gameId: "...", playerId: "...", ...}
         # NOT wrapped in {"event": "...", "data": {...}}
         action_type = event.get("type")
         player = event.get("playerId")
-        
+
         if not action_type or not player:
             return
 
         if player == self.state.player_name:
             return
-        
+
         # Use counter-based deduplication to prevent duplicate event messages
         # Key insight: increment counter ONLY after confirming this is a new event
         if not hasattr(self, '_event_counters'):
             self._event_counters = {}
         if not hasattr(self, '_seen_event_ids'):
             self._seen_event_ids = set()
-        
+
         player_key = f"{player}_{action_type}"
         if player_key not in self._event_counters:
             self._event_counters[player_key] = 0
-        
+
         # Generate current event key based on counter (before incrementing)
         current_counter = self._event_counters[player_key]
         event_key = f"{player}_{action_type}_{current_counter}"
-        
+
         # If we've already seen this exact event, skip it
         if event_key in self._seen_event_ids:
             return
-        
+
         # Mark as seen and increment counter for next event
         self._seen_event_ids.add(event_key)
         self._event_counters[player_key] += 1
 
         self._last_action_time = time_module.time()
-        
+
         action_message = event.get("actionMessage")
         printed_message = False
-        
+
         if action_message:
             print(action_message)
             printed_message = True
@@ -1508,19 +1508,19 @@ Other:
         elif action_type == "TURN_SKIPPED":
             print(f"{player} skipped turn")
             printed_message = True
-        
+
         # State update will arrive shortly after action event via WebSocket
         # _on_game_state_update will handle turn notifications
 
     def _connect_websocket(self):
         if not self.state.game_id:
             return
-        
+
         if self.state.websocket_connected:
             return
-        
+
         started_any = False
-        
+
         try:
             self.ws = SocketIOClient(BACKEND_URL)
             if self.ws.connect():
@@ -1529,7 +1529,7 @@ Other:
                 self.ws.set_state_callback(self._on_game_state_update)
                 self.ws.set_event_callback(self._on_game_action)
                 self.ws.join_game(self.state.game_id, self.state.player_name or "Player")
-                
+
                 print("[INFO] Real-time updates enabled via WebSocket")
                 started_any = True
             else:
@@ -1541,7 +1541,7 @@ Other:
 
         print("[INFO] Polling mode enabled (checking for turn changes)")
         self._start_turn_polling()
-        
+
         if self.state.current_turn and self.state.game_id:
             print(f"[INFO] Current turn: {self.state.current_turn}")
 
@@ -1555,22 +1555,22 @@ Other:
         """Delete saved token file on exit."""
         if TOKEN_PATH.exists():
             TOKEN_PATH.unlink()
-    
+
     def cmd_quit(self, args: list[str], clear_token: bool = True):
         self._disconnect_websocket()
-        
+
         # Clear token on quit (ephemeral authentication)
         if clear_token:
             self._cleanup_token()
-        
+
         if not self.state.lobby_code and not self.state.game_id:
             self.clear_session()
         else:
             self.save_session()
-        
+
         if clear_token and TOKEN_PATH.exists() is False:
             print("[INFO] Session token cleared")
-        
+
         print("Goodbye!")
         sys.exit(0)
 
@@ -1578,7 +1578,7 @@ Other:
         print("Ludo CLI - Accessibility Interface")
         print("Use 'help' for available commands")
         print()
-        
+
         # Show login hint
         print("Quick Start:")
         print("  guest <name>   - Play without login (no account needed)")
@@ -1594,7 +1594,7 @@ Other:
             player_name = extract_username_from_token(loaded_token)
             print(f"[INFO] Logged in as '{player_name}'")
             print("  Type 'logout' to clear token and logout")
-        
+
         print()
 
         while True:

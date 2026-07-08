@@ -126,8 +126,8 @@ export class BotService {
             ? `${bot.playerName} rolled ${diceValue} - extra turn!`
             : `${bot.playerName} rolled ${diceValue}`;
 
-        this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", { 
-          playerId: bot.playerName, 
+        this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", {
+          playerId: bot.playerName,
           diceValue,
           actionMessage,
         });

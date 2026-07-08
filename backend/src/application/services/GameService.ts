@@ -435,6 +435,7 @@ export class GameService {
           const aiPlayers = metadata.players.filter(p => p.startsWith("AI_"));
 
           const config = {
+            gameId,
             noSafeSpace: metadata.level >= 2,
             friendlyFire: metadata.level >= 3,
             restrictedMovements: metadata.level >= 4,
@@ -448,14 +449,17 @@ export class GameService {
           };
 
           game = new Game(config, this.diceService, this.coreGameRepo);
-          
-          // Restore game state from snapshot
-          console.log(`[GameService] Restoring game ${gameId} from snapshot. Current player: ${snapshot.currentPlayerName}, Last dice: ${snapshot.lastDiceValue}`);
           game.restoreFromSnapshot(snapshot);
-          console.log(`[GameService] Game restored successfully. Verifying current player: ${game.getSnapshot().currentPlayerName}`);
-          
+
           this.games.set(gameId, game);
           this.gameMetadata.set(gameId, { level: metadata.level });
+
+          if (aiPlayers.length > 0 && this.botService) {
+            for (let i = 0; i < aiPlayers.length; i++) {
+              this.botService.addBot(gameId, game);
+            }
+          }
+
           return game;
         }
       }
@@ -493,43 +497,7 @@ export class GameService {
     for (const turn of turns) {
       if (turn.skipped) {
         await this.coreGameRepo.saveStateAfterMove(turn.snapshot);
-        // Skip event already published by BotService.handleTurnChange
-        continue;
       }
-
-      // BotService already published DICE_ROLLED and saved to database
-      // Just save the snapshot for skipped turns (handled above)
-
-      if (
-        turn.figureId !== undefined &&
-        turn.fromTileId !== undefined &&
-        turn.toTileId !== undefined &&
-        turn.fromTileId !== turn.toTileId
-      ) {
-        // Persist to database only (events already published by BotService)
-        await this.eventRepository.saveEvent(
-          createGameEvent(gameId, GameEventType.PIECE_MOVED, {
-            playerId: turn.playerName,
-            pieceId: turn.figureId,
-            from: turn.fromTileId,
-            to: turn.toTileId,
-          }),
-        );
-
-        // Check for capture - persist to database only (already published by BotService)
-        if (turn.capturedPlayerName !== undefined && turn.capturedPieceId !== undefined) {
-          await this.eventRepository.saveEvent(
-            createGameEvent(gameId, GameEventType.PIECE_CAPTURED, {
-              playerId: turn.playerName,
-              capturedPlayerName: turn.capturedPlayerName,
-              capturedPieceId: turn.capturedPieceId,
-              tileId: turn.toTileId,
-            })
-          );
-        }
-      }
-
-      // State update already emitted by BotService after each turn
     }
   }
 

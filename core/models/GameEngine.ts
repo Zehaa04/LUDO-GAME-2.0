@@ -22,7 +22,7 @@ export interface GameEngineConfig {
   playerColors?:       PlayerColor[]; // optional, overrides random shuffle for TEST Purposes
 }
 
-// Snapshot — current game state, sent to Frontend and saved to DB
+// Snapshot â€” current game state, sent to Frontend and saved to DB
 export interface GameSnapshot {
   gameId:            string;
   currentPlayerName: string;
@@ -99,7 +99,7 @@ export class GameEngine {
     // --- Validate total player count ---
     const totalPlayers = config.playerNames.length + config.numOfAiPlayers;
     if (totalPlayers < 2 || totalPlayers > 4) {
-      throw new Error(`Ludo requires 2–4 players. Got ${totalPlayers}.`);
+      throw new Error(`Ludo requires 2â€“4 players. Got ${totalPlayers}.`);
     }
 
     // --- Assign colors randomly ---
@@ -107,7 +107,7 @@ export class GameEngine {
       ? config.playerColors  // use fixed colors if provided
       : GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
 
-    // --- Initialize Players — humans first, then AI ---
+    // --- Initialize Players â€” humans first, then AI ---
     this.players = [];
     config.playerNames.forEach((name, index) => {
       this.players.push(new Player(false, name, shuffledColors[index]));
@@ -121,7 +121,7 @@ export class GameEngine {
       const colorIndex = config.playerNames.length + i;
       const assignedColor = shuffledColors[colorIndex];
 
-      // Override AI name to match actual color assignment (e.g., "AI_RED" → "AI_YELLOW")
+      // Override AI name to match actual color assignment (e.g., "AI_RED" â†’ "AI_YELLOW")
       const finalAiName = aiNames[i].startsWith("AI_")
         ? `AI_${assignedColor}`
         : aiNames[i];
@@ -142,7 +142,7 @@ export class GameEngine {
       });
     });
 
-    // --- Initialize RuleEngine with flat config — no RuleId or RuleSet ---
+    // --- Initialize RuleEngine with flat config â€” no RuleId or RuleSet ---
     this.ruleEngine = new RuleEngine({
       noSafeSpace:         config.noSafeSpace,
       friendlyFire:        config.friendlyFire,
@@ -171,9 +171,9 @@ export class GameEngine {
     // await this.gameRepo.saveInitialState(this.buildSnapshot());
   }
 
-  // PUBLIC API — Frontend communicates exclusively through these
+  // PUBLIC API â€” Frontend communicates exclusively through these
 
-  // Step 1 — Player rolls dice
+  // Step 1 â€” Player rolls dice
   // GameEngine calls IDiceService (HTTP adapter behind the port)
   // Returns dice value to forward to Frontend
 public async rollDice(playerName: string): Promise<number> {
@@ -222,7 +222,7 @@ public async rollDice(playerName: string): Promise<number> {
   return diceValue;
 }
 
-  // Step 2 — Player selects a piece (Move Request)
+  // Step 2 â€” Player selects a piece (Move Request)
   // Format: { currentPlayerTurn: playerName, diceValue, pieceId }
 public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   this.assertCurrentPlayer(request.currentPlayerTurn);
@@ -358,7 +358,7 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   public getFinalScores(): PlayerScore[] {
   return this.scoreCalculator.getFinalScores();
   }
-  // Called on reconnect / refresh — returns full current state
+  // Called on reconnect / refresh â€” returns full current state
   public getSnapshot(): GameSnapshot {
     return this.buildSnapshot();
   }
@@ -385,15 +385,15 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
 
       playerSnapshot.figures.forEach((figureSnapshot, figureIndex) => {
         if (figureIndex >= player.figures.length) return;
-        
+
         const figure = player.figures[figureIndex];
-        
+
         // Move figure to correct position
         const oldTileId = figure.currentTileId;
         if (oldTileId !== figureSnapshot.currentTileId) {
           this.board.moveFigure(figure, oldTileId, figureSnapshot.currentTileId);
         }
-        
+
         // Restore shield state
         figure.isShielded = figureSnapshot.isShielded;
       });
@@ -406,13 +406,13 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
         const player = this.players.find(p => p.figures.some(f => f.id === figureId));
         return { figureId, saveRoll, playerName: player?.name || '' };
       });
-      
+
       // Clear and restore
       this.randomEventService.restoreFiguresOnFire(figuresWithPlayers);
     }
   }
 
-  // GameEngine.ts — new public method
+  // GameEngine.ts â€” new public method
 public skipMove(playerName: string): GameSnapshot {
   this.assertCurrentPlayer(playerName);
 
@@ -421,7 +421,7 @@ public skipMove(playerName: string): GameSnapshot {
     throw new Error("Cannot skip before rolling dice.");
   }
 
-  // Verify no valid moves exist — cannot skip if a move is available
+  // Verify no valid moves exist â€” cannot skip if a move is available
   const player        = this.currentPlayer();
   const hasValidMove  = player.figures.some(figure => {
     const toCellId = this.board.computeDestination(
@@ -443,16 +443,16 @@ public skipMove(playerName: string): GameSnapshot {
   });
 
   if (hasValidMove) {
-    throw new Error("Cannot skip — a valid move exists. You must move a piece.");
+    throw new Error("Cannot skip â€” a valid move exists. You must move a piece.");
   }
 
   this.advanceTurn();
   return this.buildSnapshot();
 }
 
-  // PRIVATE — Turn management
+  // PRIVATE â€” Turn management
 
-  // In advanceTurn — check random events and Shield Expiration
+  // In advanceTurn â€” check random events and Shield Expiration
   private advanceTurn(): void {
   // Expire shields that were granted in the previous turn
   this.players.forEach(player => {
@@ -515,8 +515,8 @@ public skipMove(playerName: string): GameSnapshot {
     this.advanceTurn();
   }
 
-  // PRIVATE — Context builder for RuleEngine
-  // Board is passed as IBoardReader — RuleEngine gets read-only access
+  // PRIVATE â€” Context builder for RuleEngine
+  // Board is passed as IBoardReader â€” RuleEngine gets read-only access
 
   private buildRuleContext(
   figure:    Figure,
@@ -534,7 +534,7 @@ public skipMove(playerName: string): GameSnapshot {
       };
     }
 
-  // PRIVATE — Snapshot builder
+  // PRIVATE â€” Snapshot builder
 
   private buildSnapshot(): GameSnapshot {
     return {
@@ -563,7 +563,7 @@ public skipMove(playerName: string): GameSnapshot {
       };
   }
 
-  // PRIVATE — Guards
+  // PRIVATE â€” Guards
 
   private assertCurrentPlayer(playerName: string): void {
     if (this.currentPlayer().name !== playerName) {
@@ -588,7 +588,7 @@ public skipMove(playerName: string): GameSnapshot {
     return this.players[this.currentPlayerIndex];
   }
 
-  // PRIVATE — Static utilities
+  // PRIVATE â€” Static utilities
 
   private static shuffleColors(colors: PlayerColor[]): PlayerColor[] {
     for (let i = colors.length - 1; i > 0; i--) {
@@ -609,7 +609,7 @@ private hasPlayerWon(player: Player): boolean {
 }
 
 private expireShields(): void {
-  // Shields last exactly 1 turn — clear after each turn advances
+  // Shields last exactly 1 turn â€” clear after each turn advances
   this.players.forEach(player => {
     player.figures.forEach(figure => {
       figure.isShielded = false;

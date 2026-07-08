@@ -13,6 +13,6 @@ module.exports = {
     '^@core/(.*)$': '<rootDir>/../core/$1',
     '^@prisma/client-main$': '<rootDir>/test/mocks/prisma-client-main.ts',
     '^@prisma/client-game$': '<rootDir>/test/mocks/prisma-client-game.ts',
-    '^uuid$': '<rootDir>/node_modules/uuid',
+    '^uuid$': '<rootDir>/test/mocks/uuid.ts',
   },
 };

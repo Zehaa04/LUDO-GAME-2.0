@@ -11,6 +11,8 @@ import { MoveResponse } from "./Move";
 
 // Full config received from Frontend via SocketAdapter/Controller
 export interface GameConfig {
+  gameId?: string;
+
   // Rule flags
   noSafeSpace:         boolean;
   friendlyFire:        boolean;
@@ -51,7 +53,7 @@ export class Game {
     gameRepository: IGameRepository,
   ) {
     // --- Generate session identity ---
-    this.gameId      = uuidv4();
+    this.gameId      = config.gameId ?? uuidv4();
     this.startedAt   = new Date();
     this.gameFormat  = config.gameFormat;
     this.mode        = config.mode;

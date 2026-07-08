@@ -3,7 +3,7 @@ import { z } from "zod";
 import { GameService } from "../application/services/GameService";
 import { IGameRealtimePublisher } from "../ports/IGameRealtimePublisher";
 
-// ── Zod schemas ──────────────────────────────────────────────────────────────
+// â”€â”€ Zod schemas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const levelEnum = z.number().int().min(0).max(4);
 
@@ -32,11 +32,11 @@ const getAuthenticatedName = (req: Request) => {
   return (auth?.preferred_username || auth?.name || auth?.email) as string | undefined;
 };
 
-// ── Controller ───────────────────────────────────────────────────────────────
+// â”€â”€ Controller â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * REST controller for game-lifecycle endpoints.
- * All methods must be used via asyncHandler in the router/app —
+ * All methods must be used via asyncHandler in the router/app â€”
  * they throw on error and never call next() themselves.
  */
 export class GamesController {
@@ -151,8 +151,8 @@ export class GamesController {
       );
       const gameState = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
       this.realtimePublisher?.gameUpdated(gameState);
-      res.json({ 
-        diceValue: result.diceValue, 
+      res.json({
+        diceValue: result.diceValue,
         gameState,
         actionMessage: result.actionMessage,
       });
@@ -183,8 +183,8 @@ export class GamesController {
       });
       const snapshot = await this.gameService.getGameViewById(req.params.id) ?? result.snapshot;
       this.realtimePublisher?.gameUpdated(snapshot);
-      res.json({ 
-        ...result, 
+      res.json({
+        ...result,
         snapshot,
       });
     } catch (err: any) {
