@@ -97,9 +97,8 @@ describe("LobbyPage", () => {
     render(<LobbyPage />);
 
     expect(screen.getByText("Welcome back, Emrah")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /1 vs AI/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Online Match/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Create Lobby/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Play/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Leaderboard/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Instructions/i })).toBeInTheDocument();
   });
 
@@ -118,6 +117,7 @@ describe("LobbyPage", () => {
 
     render(<LobbyPage />);
 
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
     fireEvent.click(screen.getByRole("button", { name: /Create Lobby/i }));
     fireEvent.change(screen.getByPlaceholderText("Enter room name"), {
       target: { value: "Friday Match" },
@@ -149,26 +149,49 @@ describe("LobbyPage", () => {
     expect(localStorage.getItem("player-count")).toBe("2");
   });
 
-  it("joins the static online room and goes to the game board", () => {
+  it("deletes the active lobby when the host requests it", async () => {
+    localStorage.setItem("ludo-user", "Emrah");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(backendLobby()))
+      .mockResolvedValueOnce(jsonResponse({}, true));
+    vi.stubGlobal("fetch", fetchMock);
+
     render(<LobbyPage />);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Join" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Create Lobby/i }));
+    fireEvent.change(screen.getByPlaceholderText("Enter room name"), {
+      target: { value: "Friday Match" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Create Lobby$/ }));
 
-    expect(localStorage.getItem("joined-room")).toBe("CLASS1");
-    expect(localStorage.getItem("room-code")).toBe("CLASS1");
-    expect(localStorage.getItem("player-count")).toBe("2");
-    expect(localStorage.getItem("ludo-level")).toBe("0");
-    expect(localStorage.getItem("game-mode")).toBe("online");
-    expect(mockNavigate).toHaveBeenCalledWith("/game?gameId=CLASS1");
+    await screen.findByText("Friday Match");
+    fireEvent.click(screen.getByRole("button", { name: /Leave Lobby/i }));
+
+    await waitFor(() => expect(localStorage.getItem("ludo-active-lobby")).toBeNull());
+    expect(screen.queryByText("Friday Match")).not.toBeInTheDocument();
+  });
+
+  it("opens the offline lobby with editable player cards", () => {
+    render(<LobbyPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Offline Lobby/i }));
+
+    expect(screen.getByText(/Offline Lobby/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fox/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add Player/i })).toBeInTheDocument();
   });
 
   it("stores selected player count when starting AI mode", () => {
     render(<LobbyPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /1 vs AI/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Create Lobby/i }));
+    fireEvent.click(screen.getByRole("button", { name: /3 Players/i }));
 
-    expect(localStorage.getItem("player-count")).toBe("2");
-    expect(mockNavigate).toHaveBeenCalledWith("/levels");
+    expect(localStorage.getItem("player-count")).toBe("3");
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it.each(["ABC", "ZZZZZZ"])(
