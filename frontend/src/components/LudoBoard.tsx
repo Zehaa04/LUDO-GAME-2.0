@@ -175,6 +175,7 @@ const AI_RESULT_DELAY_MS = 1600;
 const AI_EVENT_VISIBLE_MS = 3600;
 const AI_MAX_ACTIONS_PER_LOOP = 16;
 const CLIENT_SIDE_AI_ENABLED = false;
+const ACTION_DEDUPE_WINDOW_MS = 2500;
 const DICE_DISPLAY_VISIBLE_MS = 1400;
 
 function wait(ms: number) {
@@ -1144,17 +1145,31 @@ function LudoBoard() {
     cellKey?: string,
     color?: Color
   ) => {
-    setActionHistory((prev) => [
-      {
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        message,
-        type,
-        cellKey,
-        color,
-        timestamp: Date.now(),
-      },
-      ...prev,
-    ].slice(0, 6));
+    const now = Date.now();
+    setActionHistory((prev) => {
+      const alreadyShown = prev.some(
+        (action) =>
+          action.message === message &&
+          action.type === type &&
+          now - action.timestamp < ACTION_DEDUPE_WINDOW_MS
+      );
+
+      if (alreadyShown) {
+        return prev;
+      }
+
+      return [
+        {
+          id: now + Math.floor(Math.random() * 1000),
+          message,
+          type,
+          cellKey,
+          color,
+          timestamp: now,
+        },
+        ...prev,
+      ].slice(0, 6);
+    });
   };
 
   const showDiceValue = (value: unknown) => {

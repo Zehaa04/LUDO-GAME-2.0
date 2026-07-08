@@ -22,6 +22,16 @@ function LobbyPage() {
         localStorage.removeItem("joined-room");
         localStorage.setItem("player-count", String(players));
 
+        if (localStorage.getItem("game-mode") === "offline") {
+          const level = Number(localStorage.getItem("ludo-level") || "0");
+          localStorage.setItem(
+            "ludo-settings",
+            JSON.stringify(getLevelSettings(level))
+          );
+          navigate("/game");
+          return;
+        }
+
         navigate("/levels");
       }}
       onViewLeaderboard={() => navigate("/leaderboard")}

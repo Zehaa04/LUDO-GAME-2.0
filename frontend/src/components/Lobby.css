@@ -860,16 +860,16 @@
 
 .modes-list {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 
 .modes-list .mode-item {
   margin-bottom: 0;
-  min-height: 126px;
+  min-height: auto;
   align-items: center;
-  justify-content: center;
-  text-align: center;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .available-room {

@@ -58,6 +58,7 @@ type BackendLobby = {
 
 const LOBBIES_KEY = "ludo-lobbies";
 const ACTIVE_LOBBY_KEY = "ludo-active-lobby";
+const LOBBY_REFRESH_INTERVAL_MS = 3000;
 
 const rooms = [
   {
@@ -222,37 +223,81 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     if (!activeLobby) return;
 
     const lobbyId = activeLobby.id;
+    const lobbyCode = activeLobby.code;
+    let stopped = false;
+    let joinedGameId: string | null = null;
     joinLobbyRoom(lobbyId, user);
 
-    return subscribeToLobbyUpdates(
-      (backendLobby: BackendLobby) => {
-        if (backendLobby.id !== lobbyId) return;
+    const applyLobbyUpdate = (backendLobby: BackendLobby) => {
+      if (stopped || backendLobby.id !== lobbyId) return;
 
-        const updatedLobby = mapBackendLobby(
-          backendLobby,
-          activeLobby.name,
-          activeLobby.maxPlayers,
-        );
-        saveLobby(updatedLobby);
-        setActiveLobby(updatedLobby);
+      const updatedLobby = mapBackendLobby(
+        backendLobby,
+        activeLobby.name,
+        activeLobby.maxPlayers,
+      );
+      saveLobby(updatedLobby);
+      setActiveLobby(updatedLobby);
 
-        const currentPlayer = updatedLobby.players.find((player) => player.name === user);
-        if (backendLobby.status === "STARTED" && backendLobby.gameId && !currentPlayer?.isAdmin) {
-          localStorage.setItem("joined-room", backendLobby.gameId);
-          localStorage.setItem("player-count", String(updatedLobby.players.length));
-          localStorage.setItem("lobby-player-names", JSON.stringify(updatedLobby.players.map((player) => player.name)));
-          onJoinGame(backendLobby.gameId, updatedLobby.level, updatedLobby.players.length);
-        }
-      },
+      const currentPlayer = updatedLobby.players.find((player) => player.name === user);
+      if (
+        backendLobby.status === "STARTED" &&
+        backendLobby.gameId &&
+        !currentPlayer?.isAdmin &&
+        joinedGameId !== backendLobby.gameId
+      ) {
+        joinedGameId = backendLobby.gameId;
+        localStorage.setItem("joined-room", backendLobby.gameId);
+        localStorage.setItem("player-count", String(updatedLobby.players.length));
+        localStorage.setItem("lobby-player-names", JSON.stringify(updatedLobby.players.map((player) => player.name)));
+        onJoinGame(backendLobby.gameId, updatedLobby.level, updatedLobby.players.length);
+      }
+    };
+
+    const unsubscribe = subscribeToLobbyUpdates(
+      applyLobbyUpdate,
       (deletedLobbyId) => {
-        if (deletedLobbyId !== lobbyId) return;
+        if (stopped || deletedLobbyId !== lobbyId) return;
         localStorage.removeItem(ACTIVE_LOBBY_KEY);
         localStorage.removeItem("room-code");
         setActiveLobby(null);
         setError("The lobby was closed.");
       },
     );
-  }, [activeLobby?.id]);
+
+    const refreshLobby = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/lobby/${lobbyCode}`, {
+          headers: getGuestRequestHeaders(),
+          credentials: "include",
+        });
+
+        if (response.status === 404) {
+          if (stopped) return;
+          stopped = true;
+          localStorage.removeItem(ACTIVE_LOBBY_KEY);
+          localStorage.removeItem("room-code");
+          setActiveLobby(null);
+          setError("The lobby was closed.");
+          return;
+        }
+
+        if (response.ok) {
+          applyLobbyUpdate(await response.json());
+        }
+      } catch {
+        return;
+      }
+    };
+
+    const pollingTimer = window.setInterval(() => void refreshLobby(), LOBBY_REFRESH_INTERVAL_MS);
+
+    return () => {
+      stopped = true;
+      window.clearInterval(pollingTimer);
+      unsubscribe();
+    };
+  }, [activeLobby?.id, activeLobby?.code, activeLobby?.name, activeLobby?.maxPlayers, user]);
 
   useEffect(() => {
     return () => {
@@ -470,18 +515,17 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
       saveLobby(updatedLobby);
       setActiveLobby(updatedLobby);
 
-    localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
-    localStorage.setItem("joined-room", updatedLobby.code);
-    localStorage.setItem("room-code", updatedLobby.code);
-    localStorage.setItem("room-name", updatedLobby.name);
-    localStorage.setItem("player-count", String(updatedLobby.players.length));
-    localStorage.setItem("ludo-level", String(updatedLobby.level));
-    localStorage.setItem("game-mode", "private-room");
-    // Store lobby player names so LudoBoard can use them
-    localStorage.setItem(
-      "lobby-player-names",
-      JSON.stringify(updatedLobby.players.map((p) => p.name))
-    );
+      localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
+      localStorage.setItem("joined-room", game.id);
+      localStorage.setItem("room-code", updatedLobby.code);
+      localStorage.setItem("room-name", updatedLobby.name);
+      localStorage.setItem("player-count", String(updatedLobby.players.length));
+      localStorage.setItem("ludo-level", String(updatedLobby.level));
+      localStorage.setItem("game-mode", "private-room");
+      localStorage.setItem(
+        "lobby-player-names",
+        JSON.stringify(updatedLobby.players.map((p) => p.name))
+      );
 
       onJoinGame(game.id, updatedLobby.level, updatedLobby.players.length);
     } catch (requestError) {
