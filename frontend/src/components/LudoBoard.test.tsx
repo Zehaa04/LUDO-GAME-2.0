@@ -213,6 +213,26 @@ describe("LudoBoard", () => {
     expect(gameApi.skipMove).not.toHaveBeenCalled();
   });
 
+  it("adds bot realtime move messages to recent actions without a board overlay", async () => {
+    const { container } = render(<LudoBoard />);
+
+    await waitFor(() => expect(gameSocket.subscribeToGameEvents).toHaveBeenCalled());
+
+    const handleGameEvent = gameSocket.subscribeToGameEvents.mock.calls[0][0];
+    act(() => {
+      handleGameEvent({
+        type: "PIECE_MOVED",
+        playerId: "AI_Turtle",
+        playerColor: "green",
+        actionMessage: "AI_Turtle moved piece 2",
+      });
+    });
+
+    const recentActions = screen.getByText("Recent actions").closest(".action-history-card");
+    expect(recentActions).toHaveTextContent("AI_Turtle moved piece 2");
+    expect(container.querySelector(".event-notification-card")).toBeNull();
+  });
+
   it("unwraps nested game state payloads from realtime updates", () => {
     const wrapped = {
       id: "game-1",

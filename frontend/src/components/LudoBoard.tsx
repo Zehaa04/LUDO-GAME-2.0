@@ -1403,6 +1403,32 @@ function LudoBoard() {
     }, AI_EVENT_VISIBLE_MS);
   };
 
+  const getRealtimeActionType = (eventType: unknown): ActionEntry["type"] => {
+    switch (String(eventType ?? "").toUpperCase()) {
+      case "DICE_ROLLED":
+        return "roll";
+      case "TURN_SKIPPED":
+        return "skip";
+      case "PIECE_CAPTURED":
+        return "capture";
+      case "PIECE_MOVED":
+        return "move";
+      default:
+        return "move";
+    }
+  };
+
+  const getRealtimeActionColor = (event: any): Color | undefined => {
+    if (event?.playerColor) {
+      return normalizeColor(event.playerColor);
+    }
+
+    const player = backendSnapshotRef.current?.players?.find((entry) =>
+      namesMatch(entry.name, String(event?.playerId ?? event?.playerName ?? "")),
+    );
+    return player ? normalizeColor(player.color) : undefined;
+  };
+
   const refreshGameStateAfterActionError = async (message: string) => {
     const shouldRefresh =
       message === "Forbidden player action" ||
@@ -1818,8 +1844,17 @@ function LudoBoard() {
       if (event?.type === "DICE_ROLLED") {
         showDiceValue(event?.diceValue);
       }
-      if (event?.message) {
-        setStatusMessage(String(event.message));
+
+      const actionMessage = event?.actionMessage || event?.message;
+      if (actionMessage) {
+        const message = String(actionMessage);
+        setStatusMessage(message);
+        pushAction(
+          message,
+          getRealtimeActionType(event?.type),
+          undefined,
+          getRealtimeActionColor(event),
+        );
       }
     }, backendGameId);
 
@@ -2724,6 +2759,11 @@ function LudoBoard() {
 
           <div className="action-history-card side-panel-card">
             <div className="action-history-header">Recent actions</div>
+            {recentEvent && (
+              <div className="recent-action-notice">
+                {recentEvent.message}
+              </div>
+            )}
             <ul>
               {actionHistory.length > 0 ? (
                 actionHistory.map((entry) => (
@@ -2789,13 +2829,6 @@ function LudoBoard() {
             </button>
           </section>
         </section>
-
-        {/* Event notification card for AI moves and random events */}
-        {recentEvent && (
-          <div className="event-notification-card">
-            <p>{recentEvent.message}</p>
-          </div>
-        )}
 
         <aside className="player-side player-side-right">
           {renderPlayerCard("blue")}
