@@ -49,6 +49,27 @@ describe("RandomEventService — Trigger Logic", () => {
   });
 });
 
+describe("RandomEventService — Earthquake", () => {
+  test("skips figures that are too close to their entry point", () => {
+    const service = new RandomEventService();
+    const players = makePlayers();
+    const board = makeBoard();
+
+    players.forEach((player) => {
+      const entryIndex = player.color === "Blue" ? 0 : 13;
+      player.figures.forEach((figure, index) => {
+        const tileIndex = (entryIndex + index + 52) % 52;
+        board.placeFigure(figure, `TRACK_${tileIndex}`);
+      });
+    });
+
+    const result = service["applyEarthquake"](players, board);
+
+    expect(result.type).toBe(RandomEventType.EARTHQUAKE);
+    expect(result.affected).toEqual([]);
+  });
+});
+
 describe("RandomEventService — Shield", () => {
 
   test("sets isShielded on one figure per player", () => {

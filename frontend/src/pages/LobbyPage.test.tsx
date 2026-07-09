@@ -147,6 +147,36 @@ describe("LobbyPage", () => {
     expect(localStorage.getItem("player-count")).toBe("2");
   });
 
+  it("uses the lobby host id for add-bot requests from guest sessions", async () => {
+    localStorage.setItem("ludo-user", "Guest-1234");
+    localStorage.setItem("ludo-guest-id", "guest-11111111-1111-4111-8111-111111111111");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(backendLobby()))
+      .mockResolvedValueOnce(jsonResponse(backendLobby({
+        players: [
+          { id: "player-1", name: "Guest-1234", isHost: true },
+          { id: "bot-id", name: "AI_RED", isHost: false },
+        ],
+      })))
+      .mockResolvedValueOnce(jsonResponse({ id: "game-1" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LobbyPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Create Lobby/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Create Lobby$/ }));
+
+    await screen.findByText("My Room");
+    fireEvent.click(screen.getByRole("button", { name: /Add Bot/i }));
+
+    await screen.findByText("AI_RED");
+
+    const addBotRequest = fetchMock.mock.calls[1];
+    expect(addBotRequest[1]?.headers).not.toHaveProperty("X-Guest-Id");
+    expect(JSON.parse(addBotRequest[1]?.body as string)).toMatchObject({ adminId: "player-1" });
+  });
+
   it("deletes the active lobby when the host requests it", async () => {
     localStorage.setItem("ludo-user", "Emrah");
     const fetchMock = vi.fn()
