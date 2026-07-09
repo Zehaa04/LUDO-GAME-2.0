@@ -19,7 +19,9 @@ export interface RuleConfig {
 export interface RuleContext {
   readonly board:                  IBoardReader;
   readonly movedPieceIdsThisCycle: ReadonlySet<number>;
+  readonly activeFigureIds:        ReadonlySet<number>;
   readonly intermediatePath:       string[];
+  readonly lastMovedFigureId?:     number | null;
 }
 
 // -----------------------------------------------------------------------
@@ -307,9 +309,15 @@ export class RuleEngine {
     context: RuleContext,
   ): ValidationResult {
     if (!this.restrictedMovements) return { valid: true };
-    if (context.movedPieceIdsThisCycle.has(figure.id)) {
+
+    const alreadyMovedThisRound = context.movedPieceIdsThisCycle.has(figure.id);
+    const activeCount = context.activeFigureIds.size;
+    const movedCount = context.movedPieceIdsThisCycle.size;
+
+    if (alreadyMovedThisRound && (activeCount === 0 || movedCount < activeCount)) {
       return this.reject(RejectionReason.RESTRICTED_PIECE_ALREADY_MOVED);
     }
+
     return { valid: true };
   }
 

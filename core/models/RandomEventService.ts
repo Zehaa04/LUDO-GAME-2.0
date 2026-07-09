@@ -40,7 +40,7 @@ export class RandomEventService {
   private turnCount:         number = 0;
 
   // Keep random events rare enough that they feel like interruptions instead of a full game mechanic.
-  private static readonly MAX_EVENTS_PER_GAME = 5;
+  private static readonly MAX_EVENTS_PER_GAME = 20;
   private static readonly BASE_PROBABILITY  = 0.03; // 3% base chance
   private static readonly MAX_PROBABILITY   = 0.10; // 10% max chance late game
 
@@ -159,6 +159,8 @@ export class RandomEventService {
       case RandomEventType.FIRE:       return this.applyFire(players, board);
       case RandomEventType.SHIELD:     return this.applyShield(players);
       case RandomEventType.LIGHTNING:  return this.applyLightning(players);
+      default:
+        throw new Error(`Unknown event type: ${type}`);
     }
   }
 

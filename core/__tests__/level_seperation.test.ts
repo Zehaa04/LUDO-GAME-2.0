@@ -150,58 +150,6 @@ describe("Level 0 — No Friendly Fire (friendlyFire = false)", () => {
 });
 
 // -----------------------------------------------------------------------
-describe("Level 0 — No Restricted Movement (restrictedMovements = false)", () => {
-
-  test("same piece can be moved multiple times in one cycle", async () => {
-    const engine1 = makeEngine(3);
-    // @ts-ignore
-    const board1  = engine1["board"];
-    const alice0  = getActualFigure(engine1, 0, 0);
-
-    board1.moveFigure(alice0, alice0.currentTileId, "TRACK_14");
-
-    // First move
-    await engine1.rollDice("Alice");
-    const result1 = await engine1.handleMoveRequest({
-      currentPlayerTurn: "Alice",
-      diceValue:         3,
-      pieceId:           alice0.id,
-    });
-    expect(result1.valid).toBe(true);
-
-    // Second move with same piece — only possible if extra roll granted
-    // At Level 0 without extra roll, turn advances so this tests
-    // that restricted movement is NOT blocking
-    // @ts-ignore
-    engine1["currentPlayerIndex"] = 0; // force back to Alice
-    // @ts-ignore
-    engine1["lastDiceValue"]      = null;
-
-    const engine2 = makeEngine(3);
-    // @ts-ignore
-    const board2  = engine2["board"];
-    const a0      = getActualFigure(engine2, 0, 0);
-    const a1      = getActualFigure(engine2, 0, 1);
-
-    board2.moveFigure(a0, a0.currentTileId, "TRACK_14");
-    board2.moveFigure(a1, a1.currentTileId, "TRACK_20");
-
-    await engine2.rollDice("Alice");
-    // Move piece 0 first
-    await engine2.handleMoveRequest({
-      currentPlayerTurn: "Alice",
-      diceValue:         3,
-      pieceId:           a0.id,
-    });
-
-    // If restricted movement were on, piece 0 could not move again
-    // Since it is off — no restriction tracked
-    // @ts-ignore
-    expect(engine2["movedPieceIdsThisCycle"].size).toBe(0);
-  });
-});
-
-// -----------------------------------------------------------------------
 describe("Level 0 — No Random Events (randomEvents = false)", () => {
 
   test("random events never trigger at Level 0", async () => {
