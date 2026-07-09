@@ -374,7 +374,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/add-bot`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders(false) },
+        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
         credentials: "include",
         body: JSON.stringify({ adminId: activeLobby.hostId }),
       });
@@ -405,7 +405,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/player/${playerId}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders(false) },
+        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
         credentials: "include",
         body: JSON.stringify({ adminId: activeLobby.hostId }),
       });
@@ -457,7 +457,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/start`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders(false) },
+        headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
         credentials: "include",
         body: JSON.stringify({ adminId: activeLobby.hostId }),
       });
@@ -832,23 +832,6 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
             <button className="ghost-btn add-player-btn" onClick={handleAddOfflinePlayer}>
               Add Player
             </button>
-
-            <label>Game Level</label>
-            <select
-              className="level-selector"
-              value={selectedLevel}
-              onChange={(event) => setSelectedLevel(Number(event.target.value))}
-            >
-              {levelOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-
-            <p className="level-tooltip">
-              {levelOptions.find((option) => option.value === selectedLevel)?.tooltip}
-            </p>
 
             <div className="modal-actions">
               <button className="ghost-btn" onClick={() => setShowOfflineLobby(false)}>
