@@ -2111,3 +2111,160 @@
     min-height: 52px;
   }
 }
+/* =========================
+   MOBILE ONLY BOARD FIX
+   - Dice + Level + Skip in one row
+   - Player cards 2 next to each other
+   - Rest below
+========================= */
+@media (max-width: 560px) {
+  .ludo-table-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .center-zone {
+    grid-column: 1 / -1 !important;
+    order: -1 !important;
+  }
+
+  .dice-bottom-panel {
+    display: grid !important;
+    grid-template-columns: 70px 1fr 1fr !important;
+    grid-template-areas:
+      "dice level skip"
+      "message message message" !important;
+    gap: 8px !important;
+    padding: 10px !important;
+  }
+
+  .compact-dice {
+    grid-area: dice !important;
+    width: 70px !important;
+    height: 70px !important;
+    border-radius: 18px !important;
+  }
+
+  .dice-face {
+    width: 42px !important;
+    height: 42px !important;
+    gap: 4px !important;
+    padding: 5px !important;
+  }
+
+  .dice-pip {
+    width: 7px !important;
+    height: 7px !important;
+  }
+
+  .compact-level-center {
+    grid-area: level !important;
+    width: 100% !important;
+    height: 52px !important;
+    min-height: 52px !important;
+    border-radius: 14px !important;
+  }
+
+  .compact-level-center strong {
+    font-size: 20px !important;
+  }
+
+  .compact-skip-button {
+    grid-area: skip !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 52px !important;
+    min-height: 52px !important;
+    border-radius: 14px !important;
+    font-size: 13px !important;
+    padding: 0 8px !important;
+  }
+
+  .compact-message {
+    grid-area: message !important;
+    min-height: 48px !important;
+    padding: 10px 12px !important;
+    border-radius: 14px !important;
+  }
+
+  .compact-message strong {
+    font-size: 15px !important;
+    white-space: normal !important;
+  }
+
+  .player-side-left,
+  .player-side-right {
+    display: contents !important;
+  }
+
+  .player-card {
+    grid-column: span 1 !important;
+    min-height: 78px !important;
+    padding: 9px !important;
+    border-radius: 16px !important;
+  }
+
+  .player-avatar-wrap {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 12px !important;
+  }
+
+  .player-avatar-wrap img {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 10px !important;
+  }
+
+  .player-card-topline strong {
+    font-size: 13px !important;
+  }
+
+  .player-card-stats {
+    margin-top: 7px !important;
+    gap: 5px !important;
+  }
+
+  .player-card-stats small {
+    font-size: 8px !important;
+    padding: 4px 6px !important;
+  }
+
+  .action-history-card,
+  .game-controls-card {
+    grid-column: 1 / -1 !important;
+  }
+
+  .side-control-button {
+    min-height: 44px !important;
+    font-size: 13px !important;
+    border-radius: 14px !important;
+    padding: 9px 12px !important;
+  }
+}
+/* =========================
+   MOBILE PLAYER ORDER FIX
+   Players first, Recent Actions below
+========================= */
+@media (max-width: 560px) {
+  .player-side-left,
+  .player-side-right {
+    display: contents !important;
+  }
+
+  .player-card {
+    order: 1 !important;
+    grid-column: span 1 !important;
+  }
+
+  .player-side .action-history-card,
+  .action-history-card {
+    order: 2 !important;
+    grid-column: 1 / -1 !important;
+  }
+
+  .game-controls-card {
+    order: 3 !important;
+    grid-column: 1 / -1 !important;
+  }
+}
