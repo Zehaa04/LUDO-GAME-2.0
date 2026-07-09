@@ -1258,6 +1258,27 @@ function LudoBoard() {
     return `${backendSnapshot.currentPlayerName}: move`;
   }, [backendSnapshot, connectionError, statusMessage]);
 
+  const formatActionMessage = (message: string) => {
+    const cleanedMessage = message.trim();
+
+    const movedMatch = cleanedMessage.match(/^(.+?) moved (?:a piece|piece \d+)(?: to tile .+)?$/i);
+    if (movedMatch) {
+      return `${movedMatch[1]} moved a piece`;
+    }
+
+    const capturedMatch = cleanedMessage.match(/^(.+?) captured (.+?)'s piece(?: \d+)?(?: on tile .+)?$/i);
+    if (capturedMatch) {
+      return `${capturedMatch[1]} captured ${capturedMatch[2]}'s piece`;
+    }
+
+    const skippedMatch = cleanedMessage.match(/^(.+?) skipped (?:turn|the turn)$/i);
+    if (skippedMatch) {
+      return `${skippedMatch[1]} skipped the turn`;
+    }
+
+    return cleanedMessage;
+  };
+
   const pushAction = (
     message: string,
     type: ActionEntry["type"],
@@ -1265,10 +1286,11 @@ function LudoBoard() {
     color?: Color
   ) => {
     const now = Date.now();
+    const actionMessage = formatActionMessage(message);
     setActionHistory((prev) => {
       const alreadyShown = prev.some(
         (action) =>
-          action.message === message &&
+          action.message === actionMessage &&
           action.type === type &&
           now - action.timestamp < ACTION_DEDUPE_WINDOW_MS
       );
@@ -1280,7 +1302,7 @@ function LudoBoard() {
       return [
         {
           id: now + Math.floor(Math.random() * 1000),
-          message,
+          message: actionMessage,
           type,
           cellKey,
           color,
@@ -1383,14 +1405,15 @@ function LudoBoard() {
     color?: Color,
     addToHistory = true
   ) => {
-    setStatusMessage(message);
+    const actionMessage = formatActionMessage(message);
+    setStatusMessage(actionMessage);
     setRecentEvent({
-      message,
+      message: actionMessage,
       timestamp: Date.now(),
     });
 
     if (addToHistory) {
-      pushAction(message, type, undefined, color);
+      pushAction(actionMessage, type, undefined, color);
     }
 
     if (eventTimeoutRef.current) {

@@ -213,7 +213,7 @@ describe("LudoBoard", () => {
     expect(gameApi.skipMove).not.toHaveBeenCalled();
   });
 
-  it("adds bot realtime move messages to recent actions without a board overlay", async () => {
+  it("adds helpful bot realtime move messages to recent actions without a board overlay", async () => {
     const { container } = render(<LudoBoard />);
 
     await waitFor(() => expect(gameSocket.subscribeToGameEvents).toHaveBeenCalled());
@@ -224,12 +224,20 @@ describe("LudoBoard", () => {
         type: "PIECE_MOVED",
         playerId: "AI_Turtle",
         playerColor: "green",
-        actionMessage: "AI_Turtle moved piece 2",
+        actionMessage: "AI_Turtle moved piece 2 to tile 20(BOARD)",
+      });
+      handleGameEvent({
+        type: "PIECE_MOVED",
+        playerId: "AI_Turtle",
+        playerColor: "green",
+        actionMessage: "AI_Turtle moved a piece",
       });
     });
 
     const recentActions = screen.getByText("Recent actions").closest(".action-history-card");
-    expect(recentActions).toHaveTextContent("AI_Turtle moved piece 2");
+    expect(recentActions).toHaveTextContent("AI_Turtle moved a piece");
+    expect(recentActions).not.toHaveTextContent("20(BOARD)");
+    expect(screen.getAllByText("AI_Turtle moved a piece")).toHaveLength(1);
     expect(container.querySelector(".event-notification-card")).toBeNull();
   });
 
