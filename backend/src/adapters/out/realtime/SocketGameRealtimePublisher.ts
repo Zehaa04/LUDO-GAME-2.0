@@ -19,4 +19,12 @@ export class SocketGameRealtimePublisher implements IGameRealtimePublisher {
     this.io?.emit("game:updated", game);
     this.io?.to(getGameRoom(game.id)).emit("game:updated", game);
   }
+
+  gameAction(gameId: string, eventType: string, payload: object): void {
+    this.io?.to(getGameRoom(gameId)).emit("game:event", {
+      type: eventType,
+      gameId,
+      ...payload,
+    });
+  }
 }

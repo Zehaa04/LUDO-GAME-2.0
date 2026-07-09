@@ -11,6 +11,8 @@ import { MoveResponse } from "./Move";
 
 // Full config received from Frontend via SocketAdapter/Controller
 export interface GameConfig {
+  gameId?: string;
+
   // Rule flags
   noSafeSpace:         boolean;
   friendlyFire:        boolean;
@@ -20,6 +22,7 @@ export interface GameConfig {
   // Players
   playerNames:         string[];
   numOfAiPlayers:      number;
+  aiPlayerNames?:      string[]; // Optional: explicit AI player names (e.g., "AI_RED", "AI_BLUE")
 
   // Session metadata — Game level concern, not passed to GameEngine
   gameFormat:          GameFormat;
@@ -50,7 +53,7 @@ export class Game {
     gameRepository: IGameRepository,
   ) {
     // --- Generate session identity ---
-    this.gameId      = uuidv4();
+    this.gameId      = config.gameId ?? uuidv4();
     this.startedAt   = new Date();
     this.gameFormat  = config.gameFormat;
     this.mode        = config.mode;
@@ -68,6 +71,7 @@ export class Game {
       randomEvents:        config.randomEvents,
       playerNames:         config.playerNames,
       numOfAiPlayers:      config.numOfAiPlayers,
+      aiPlayerNames:       config.aiPlayerNames || [],
     };
 
     // --- Initialize GameEngine ---
@@ -108,6 +112,10 @@ export class Game {
 
   public getSnapshot(): GameSnapshot {
     return this.gameEngine.getSnapshot();
+  }
+
+  public restoreFromSnapshot(snapshot: GameSnapshot): void {
+    this.gameEngine.restoreFromSnapshot(snapshot);
   }
 
   public getFinalScores(): PlayerScore[] {

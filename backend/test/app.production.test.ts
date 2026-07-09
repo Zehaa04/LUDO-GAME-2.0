@@ -134,6 +134,7 @@ describe("production app behavior", () => {
     const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
       gameCreated: jest.fn(),
       gameUpdated: jest.fn(),
+      gameAction: jest.fn(),
     };
     const app = createApp({ gameService, realtimePublisher });
 
@@ -149,6 +150,7 @@ describe("production app behavior", () => {
     const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
       gameCreated: jest.fn(),
       gameUpdated: jest.fn(),
+      gameAction: jest.fn(),
     };
     const gameService = {
       createGame: jest.fn(async () => {
@@ -170,6 +172,7 @@ describe("production app behavior", () => {
     const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
       gameCreated: jest.fn(),
       gameUpdated: jest.fn(),
+      gameAction: jest.fn(),
     };
     const gameService = {
       createGame: jest.fn(),

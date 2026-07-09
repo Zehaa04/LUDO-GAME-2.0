@@ -86,7 +86,7 @@ export class LobbyService {
     const admin = lobby.players.find((p) => p.id === adminId);
     if (!admin?.isHost) throw new Error("Only host can kick players");
 
-    const target = lobby.players.find((p) => p.id === playerId);
+    const target = lobby.players.find((p) => p.id === playerId || p.name === playerId);
     if (!target) throw new Error("Player not found in lobby");
     if (target.isHost) throw new Error("Cannot kick the host");
 
@@ -98,14 +98,14 @@ export class LobbyService {
     return updatedLobby;
   }
 
-  async addBotToLobby(lobbyId: string, hostPlayerId: string): Promise<LobbyState> {
+  async addBotToLobby(lobbyId: string, hostIdentifier: string): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const lobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
       if (!lobby) throw new Error("Lobby not found");
       if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
       if (lobby.players.length >= 4) throw new Error("Lobby is full");
 
-      const host = lobby.players.find((p) => p.id === hostPlayerId);
+      const host = lobby.players.find((p) => p.id === hostIdentifier || p.name === hostIdentifier);
       if (!host?.isHost) throw new Error("Only host can add bots");
 
       const usedColors = lobby.players
@@ -150,11 +150,11 @@ export class LobbyService {
     }
 
     const playerNames = humanPlayers.map((p) => p.name);
-    const numOfAiPlayers = botPlayers.length;
+    const botPlayerNames = botPlayers.map((p) => p.name);
 
     const level = lobby.level as 0 | 1 | 2 | 3 | 4;
-    const game = numOfAiPlayers > 0
-      ? await this.gameService.createGame(playerNames, level, numOfAiPlayers)
+    const game = botPlayerNames.length > 0
+      ? await this.gameService.createGameWithBots(playerNames, botPlayerNames, level)
       : await this.gameService.createGame(playerNames, level);
 
     await (this.prisma as any).$transaction(async (tx: any) => {

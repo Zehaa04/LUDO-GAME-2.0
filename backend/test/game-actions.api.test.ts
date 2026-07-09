@@ -42,6 +42,7 @@ const buildApp = (overrides: Partial<Record<keyof GameService, jest.Mock>> = {})
   const realtimePublisher: jest.Mocked<IGameRealtimePublisher> = {
     gameCreated: jest.fn(),
     gameUpdated: jest.fn(),
+    gameAction: jest.fn(),
   };
 
   return {

@@ -48,6 +48,14 @@ const buildService = (initialLobby = lobby()) => {
       board: {},
       level: 2,
     }),
+    createGameWithBots: jest.fn().mockResolvedValue({
+      id: "game-1",
+      status: "ACTIVE",
+      players: ["Alice", "AI_RED"],
+      currentTurn: "Alice",
+      board: {},
+      level: 2,
+    }),
   } as unknown as jest.Mocked<GameService>;
 
   const service = new LobbyService(
@@ -188,7 +196,7 @@ describe("SVC-021 LobbyService", () => {
 
     await service.startLobby("lobby-1", "host-id");
 
-    expect(gameService.createGame).toHaveBeenCalledWith(["Alice"], 2, 1);
+    expect(gameService.createGameWithBots).toHaveBeenCalledWith(["Alice"], ["AI_RED"], 2);
   });
 
   it.each([

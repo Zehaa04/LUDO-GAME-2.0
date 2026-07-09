@@ -15,6 +15,7 @@ import {
 type LobbyProps = {
   onJoinGame: (gameId: string, level: number, playerCount: number) => void;
   onCreateGame: (players: number) => void;
+  onViewLeaderboard?: () => void;
   isDarkMode?: boolean;
 };
 
@@ -51,6 +52,7 @@ type BackendLobby = {
   status: "WAITING" | "STARTED" | "CANCELLED";
   gameId?: string;
   level: number;
+  maxPlayers?: number;
 };
 
 const LOBBIES_KEY = "ludo-lobbies";
@@ -124,6 +126,13 @@ function getSavedLevel() {
   return 0;
 }
 
+function resetGameSessionState() {
+  localStorage.removeItem("game-id");
+  localStorage.removeItem("joined-room");
+  localStorage.removeItem("game-status");
+  localStorage.removeItem("finished-game-id");
+}
+
 function mapBackendLobby(
   lobby: BackendLobby,
   name: string,
@@ -167,14 +176,17 @@ function getBotLabel(player: LobbyPlayer | null): string {
   return player.isAdmin ? "Admin" : "Joined";
 }
 
-export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
+export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProps) {
   const user = localStorage.getItem("ludo-user") || "Guest";
 
   const [showCreateRoom, setShowCreateRoom] = useState(false);
+  const [showOfflineLobby, setShowOfflineLobby] = useState(false);
+  const [showPlayOptions, setShowPlayOptions] = useState(false);
   const [showRules, setShowRules] = useState(false);
 
   const [roomName, setRoomName] = useState("");
   const [players, setPlayers] = useState(4);
+  const [offlinePlayers, setOfflinePlayers] = useState(["Fox", "Turtle", "Owl", "Rabbit"]);
   const [selectedLevel, setSelectedLevel] = useState(getSavedLevel);
 
   const [joinCode, setJoinCode] = useState("");
@@ -296,13 +308,14 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
 
   const handleCreateLobby = async () => {
     clearMessages();
+    resetGameSessionState();
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/lobby`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ hostName: user, level: selectedLevel }),
+        body: JSON.stringify({ hostName: user, level: selectedLevel, maxPlayers: players }),
       });
 
       const data = await response.json();
@@ -311,7 +324,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       }
 
       const newLobby = mapBackendLobby(
-        data,
+        { ...data, maxPlayers: data.maxPlayers ?? players },
         roomName.trim() || "My Room",
         players,
       );
@@ -354,7 +367,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         throw new Error(data.error || "Invalid Code");
       }
 
-      const updatedLobby = mapBackendLobby(data, `Lobby ${data.code}`, 4);
+      const updatedLobby = mapBackendLobby(data, `Lobby ${data.code}`, data.maxPlayers ?? 4);
       saveLobby(updatedLobby);
       localStorage.setItem(ACTIVE_LOBBY_KEY, updatedLobby.code);
       localStorage.setItem("room-name", updatedLobby.name);
@@ -369,6 +382,12 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
       setError(requestError instanceof Error ? requestError.message : "Invalid Code");
     }
 
+  };
+
+  const handleJoinFocus = () => {
+    clearMessages();
+    setJoinCode("");
+    setTimeout(() => document.getElementById("join-code")?.focus(), 0);
   };
 
   const handleCopyCode = async () => {
@@ -419,6 +438,37 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     }
   };
 
+  const handleKickPlayer = async (playerId: string) => {
+    if (!activeLobby) return;
+
+    clearMessages();
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/player/${playerId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ adminId: activeLobby.hostId }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to remove player");
+      }
+
+      const updatedLobby = mapBackendLobby(
+        data,
+        activeLobby.name,
+        activeLobby.maxPlayers,
+      );
+
+      saveLobby(updatedLobby);
+      setActiveLobby(updatedLobby);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Failed to remove player");
+    }
+  };
+
   const handleLeaveLobby = () => {
     clearMessages();
     if (activeLobby) leaveLobbyRoom(activeLobby.id);
@@ -431,6 +481,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     if (!activeLobby) return;
 
     clearMessages();
+    resetGameSessionState();
 
     const currentUser = activeLobby.players.find((player) => player.name === user);
 
@@ -495,6 +546,43 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
     window.location.assign("/");
   };
 
+  const handleOfflinePlayerChange = (index: number, value: string) => {
+    setOfflinePlayers((current) => {
+      const next = [...current];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const handleAddOfflinePlayer = () => {
+    if (offlinePlayers.length >= 4) return;
+    const nextLabel = `Player ${offlinePlayers.length + 1}`;
+    setOfflinePlayers((current) => [...current, nextLabel]);
+  };
+
+  const handleRemoveOfflinePlayer = (index: number) => {
+    setOfflinePlayers((current) => current.filter((_, currentIndex) => currentIndex !== index));
+  };
+
+  const handleStartOfflineLobby = () => {
+    resetGameSessionState();
+
+    const cleanedPlayers = offlinePlayers.filter(Boolean).slice(0, 4);
+    if (cleanedPlayers.length < 2) {
+      setError("At least 2 players are required for an offline lobby.");
+      return;
+    }
+
+    localStorage.setItem("player-count", String(cleanedPlayers.length));
+    localStorage.setItem("ludo-level", String(selectedLevel));
+    localStorage.setItem("lobby-player-names", JSON.stringify(cleanedPlayers));
+    localStorage.setItem("game-mode", "offline");
+    localStorage.removeItem("room-code");
+    localStorage.removeItem("ludo-active-lobby");
+    setShowOfflineLobby(false);
+    onCreateGame(cleanedPlayers.length);
+  };
+
   return (
     <div className="lobby-page">
       {!isOnline && (
@@ -535,6 +623,9 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
           <button className="small-btn" onClick={() => { window.location.href = "/settings"; }}>
             Settings
           </button>
+          <button className="small-btn" onClick={() => onViewLeaderboard?.()}>
+            Leaderboard
+          </button>
         </div>
       </header>
 
@@ -550,8 +641,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             <span className="badge">Online Lobby</span>
             <h2>Start your next match</h2>
             <p>
-              Generate a 6-character invite code, share it with friends and start
-              when at least two players have joined.
+              Create a private lobby, share the code, and build a match with up to four players.
             </p>
 
             <div className="join-code-box">
@@ -594,38 +684,13 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
 
           <div className="modes-list">
             <button
-              onClick={() => {
-                localStorage.setItem("game-mode", "ai");
-                onCreateGame(2);
-              }}
-              className="mode-item"
-            >
-              <span className="mode-icon">✦</span>
-              <div>
-                <strong>1 vs AI</strong>
-                <p>Play instantly against an AI opponent.</p>
-              </div>
-            </button>
-
-            <button
-              onClick={() => handleJoinStaticRoom(rooms[0])}
-              className="mode-item"
-            >
-              <span className="mode-icon">◉</span>
-              <div>
-                <strong>Online Match</strong>
-                <p>Join a ready online room and start quickly.</p>
-              </div>
-            </button>
-
-            <button
-              onClick={() => setShowCreateRoom(true)}
+              onClick={() => setShowPlayOptions(true)}
               className="mode-item"
             >
               <span className="mode-icon">◆</span>
               <div>
-                <strong>Create Lobby</strong>
-                <p>Create a private lobby with an invite code.</p>
+                <strong>Play</strong>
+                <p>Create a private lobby or join one with an invite code.</p>
               </div>
             </button>
           </div>
@@ -654,6 +719,7 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
               <div className="players-list">
                 {Array.from({ length: activeLobby.maxPlayers }, (_, index) => {
                   const player = activeLobby.players[index];
+                  const isHost = player?.isAdmin;
 
                   return (
                     <div
@@ -664,10 +730,19 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
                         {getPlayerAvatar(player)}
                       </span>
 
-                      <div>
+                      <div className="player-meta">
                         <strong>{player ? player.name : "Waiting..."}</strong>
                         <p>{getBotLabel(player)}</p>
                       </div>
+
+                      {player && !isHost && (
+                        <button
+                          className="player-action-btn"
+                          onClick={() => handleKickPlayer(player.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -697,41 +772,6 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
             </div>
           )}
 
-          <div className="available-room">
-            <div className="room-header-line">
-              <div>
-                <h4>Available Room</h4>
-                <p>Join an open room and start playing online.</p>
-              </div>
-
-              <span className="room-label">1 room</span>
-            </div>
-
-            {rooms.map((room) => (
-              <div className={"game-item compact-room " + room.color} key={room.code}>
-                <div className="room-info">
-                  <span className="room-status-dot" />
-
-                  <div>
-                    <strong>{room.name}</strong>
-
-                    <p>
-                      {room.currentPlayers}/{room.maxPlayers} players online
-                    </p>
-
-                    <div className="room-meta">
-                      <span className="room-level">Level {room.level}</span>
-                      <span className="room-players">Code {room.code}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <button onClick={() => handleJoinStaticRoom(room)}>
-                  Join
-                </button>
-              </div>
-            ))}
-          </div>
         </section>
       </main>
 
@@ -779,10 +819,95 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
         </div>
       )}
 
+      {showPlayOptions && (
+        <div className="modal-overlay">
+          <div className="create-room-modal">
+            <h2>Play</h2>
+            <p>Choose to create a lobby or join one with a code.</p>
+
+            <div className="play-option-grid">
+              <button className="play-option-card" onClick={() => { setShowPlayOptions(false); setShowCreateRoom(true); }}>
+                <strong>Create Lobby</strong>
+                <span>Generate a code and invite friends.</span>
+              </button>
+              <button className="play-option-card" onClick={() => { setShowPlayOptions(false); setShowOfflineLobby(true); }}>
+                <strong>Offline Lobby</strong>
+                <span>Local players can play turn by turn on one device.</span>
+              </button>
+            </div>
+
+            <div className="modal-actions">
+              <button className="ghost-btn" onClick={() => setShowPlayOptions(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showOfflineLobby && (
+        <div className="modal-overlay">
+          <div className="create-room-modal">
+            <h2>Offline Lobby</h2>
+            <p>Set up a local game for players physically present in the venue. No bots, just real players.</p>
+
+            <label>Players</label>
+            <div className="offline-player-list">
+              {offlinePlayers.map((player, index) => (
+                <div className="offline-player-card" key={`offline-player-${index}`}>
+                  <div className="offline-player-header">
+                    <span className="offline-player-label">{player}</span>
+                    <button className="player-action-btn" onClick={() => handleRemoveOfflinePlayer(index)}>
+                      ×
+                    </button>
+                  </div>
+                  <input
+                    value={player}
+                    onChange={(event) => handleOfflinePlayerChange(index, event.target.value)}
+                    placeholder={`Player ${index + 1}`}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <button className="ghost-btn add-player-btn" onClick={handleAddOfflinePlayer}>
+              Add Player
+            </button>
+
+            <label>Game Level</label>
+            <select
+              className="level-selector"
+              value={selectedLevel}
+              onChange={(event) => setSelectedLevel(Number(event.target.value))}
+            >
+              {levelOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <p className="level-tooltip">
+              {levelOptions.find((option) => option.value === selectedLevel)?.tooltip}
+            </p>
+
+            <div className="modal-actions">
+              <button className="ghost-btn" onClick={() => setShowOfflineLobby(false)}>
+                Cancel
+              </button>
+
+              <button className="primary-btn" onClick={handleStartOfflineLobby}>
+                Start Offline Game
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showCreateRoom && (
         <div className="modal-overlay">
           <div className="create-room-modal">
-            <h2>Create Your Lobby</h2>
+            <h2>Create Lobby</h2>
             <p>Choose players, level and generate a private invite code.</p>
 
             <label>Room Name</label>
@@ -799,7 +924,10 @@ export function Lobby({ onJoinGame, onCreateGame }: LobbyProps) {
                 <button
                   key={count}
                   className={players === count ? "active" : ""}
-                  onClick={() => setPlayers(count)}
+                  onClick={() => {
+                    setPlayers(count);
+                    localStorage.setItem("player-count", String(count));
+                  }}
                 >
                   {count} Players
                 </button>
