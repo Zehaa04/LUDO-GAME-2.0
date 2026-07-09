@@ -1957,6 +1957,57 @@
   transform: translateY(0) scale(0.97);
 }
 
+.clickable-dice.rolling {
+  opacity: 1;
+  cursor: wait;
+  animation: dice-shell-roll 0.36s ease-in-out infinite;
+}
+
+.clickable-dice.rolling:disabled::after {
+  content: "ROLL";
+  color: #f8fafc;
+}
+
+.compact-dice.rolling .dice-face {
+  animation: dice-face-roll 0.42s ease-in-out infinite;
+}
+
+.compact-dice.rolling .dice-pip.visible {
+  animation: dice-pip-pop 0.18s ease-out both;
+}
+
+@keyframes dice-shell-roll {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-4px) rotate(-4deg);
+  }
+  65% {
+    transform: translateY(2px) rotate(4deg);
+  }
+}
+
+@keyframes dice-face-roll {
+  0%, 100% {
+    transform: rotate(-9deg) scale(0.96);
+  }
+  50% {
+    transform: rotate(10deg) scale(1.04);
+  }
+}
+
+@keyframes dice-pip-pop {
+  from {
+    transform: scale(0.45);
+    opacity: 0.25;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 /* =========================
    MOVEMENT + COLLISION FEEDBACK
 ========================= */

@@ -63,7 +63,7 @@ describe("LudoBoard", () => {
     render(<LudoBoard />);
 
     await waitFor(() => {
-      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest", "Turtle"], 0);
+      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest", "Turtle"], []);
       expect(gameSocket.joinGameRoom).toHaveBeenCalledWith("game-1", "Guest");
     });
 
@@ -177,6 +177,19 @@ describe("LudoBoard", () => {
     });
 
     expect(gameApi.skipMove).not.toHaveBeenCalled();
+  });
+
+  it("creates bot matches with one human player and backend bot names", async () => {
+    localStorage.setItem("game-mode", "bot-match");
+    localStorage.setItem("lobby-player-names", JSON.stringify(["Guest"]));
+    localStorage.setItem("lobby-bot-names", JSON.stringify(["Turtle", "Owl"]));
+    localStorage.setItem("player-count", "3");
+
+    render(<LudoBoard />);
+
+    await waitFor(() => {
+      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest"], ["Turtle", "Owl"]);
+    });
   });
 
   it("does not execute AI turns from the browser", async () => {

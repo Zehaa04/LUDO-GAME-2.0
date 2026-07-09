@@ -203,11 +203,12 @@ async function requestJson<T>(
 export async function createGame(
   level: number,
   playerNames: string[] = DEFAULT_PLAYER_NAMES,
-  _numOfAiPlayers = 0
+  botPlayerNames: string[] = []
 ): Promise<GameSnapshot> {
   const data = await requestJson<any>("/api/games", "POST", {
     level,
     playerNames,
+    botPlayerNames,
   });
 
   return normalizeGameSnapshot(data);
