@@ -28,6 +28,9 @@ export interface BotTurnResult {
   snapshot: GameSnapshot;
 }
 
+const BOT_TURN_START_DELAY_MS = 1200;
+const BOT_AFTER_ROLL_DELAY_MS = 800;
+
 export class BotService {
   private readonly bots = new Map<string, Map<string, BotInstance>>();
   private readonly games = new Map<string, Game>();
@@ -105,8 +108,8 @@ export class BotService {
           break;
         }
 
-        // Small delay to allow polling to detect events individually
-        await new Promise(resolve => setTimeout(resolve, 900));
+        // Small delay to allow clients to render turn changes individually.
+        await new Promise(resolve => setTimeout(resolve, BOT_TURN_START_DELAY_MS));
 
         const diceValue = beforeRoll.lastDiceValue ?? await game.rollDice(bot.playerName);
 
@@ -131,6 +134,8 @@ export class BotService {
           diceValue,
           actionMessage,
         });
+
+        await new Promise(resolve => setTimeout(resolve, BOT_AFTER_ROLL_DELAY_MS));
 
         const afterRoll = game.getSnapshot();
 

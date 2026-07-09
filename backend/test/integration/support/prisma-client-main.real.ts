@@ -52,11 +52,12 @@ export class PrismaClient {
 
       if (data.players?.create) {
         await this.prisma.$executeRawUnsafe(
-          'INSERT INTO "player_lobby" ("player_id", "lobby_id", "host", "joined_at") VALUES ($1::uuid, $2::uuid, $3, $4)',
+          'INSERT INTO "player_lobby" ("player_id", "lobby_id", "host", "joined_at", "owner_id") VALUES ($1::uuid, $2::uuid, $3, $4, $5)',
           data.players.create.playerId,
           data.id,
           data.players.create.host,
           data.players.create.joinedAt,
+          data.players.create.ownerId ?? null,
         );
       }
 
@@ -90,12 +91,30 @@ export class PrismaClient {
   readonly playerLobby = {
     create: async ({ data }: any) => {
       await this.prisma.$executeRawUnsafe(
-        'INSERT INTO "player_lobby" ("player_id", "lobby_id", "host", "joined_at") VALUES ($1::uuid, $2::uuid, $3, $4)',
+        'INSERT INTO "player_lobby" ("player_id", "lobby_id", "host", "joined_at", "owner_id") VALUES ($1::uuid, $2::uuid, $3, $4, $5)',
         data.playerId,
         data.lobbyId,
         data.host,
         data.joinedAt,
+        data.ownerId ?? null,
       );
+    },
+    findUnique: async ({ where, select }: any) => {
+      const rows = await this.prisma.$queryRawUnsafe<any[]>(
+        'SELECT "owner_id" FROM "player_lobby" WHERE "player_id" = $1::uuid AND "lobby_id" = $2::uuid LIMIT 1',
+        where.playerId_lobbyId.playerId,
+        where.playerId_lobbyId.lobbyId,
+      );
+
+      if (!rows[0]) {
+        return null;
+      }
+
+      if (select?.ownerId) {
+        return { ownerId: rows[0].owner_id };
+      }
+
+      return { ownerId: rows[0].owner_id };
     },
     delete: async ({ where }: any) => {
       await this.prisma.$executeRawUnsafe(

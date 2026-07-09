@@ -130,6 +130,7 @@ export function createApp({
     app.get("/api/lobby/:code", asyncHandler(lobbyCtrl.getLobbyByCode.bind(lobbyCtrl)));
     app.post("/api/lobby/:code/join", asyncHandler(lobbyCtrl.joinLobby.bind(lobbyCtrl)));
     app.delete("/api/lobby/:id/player/:playerId", asyncHandler(lobbyCtrl.kickPlayer.bind(lobbyCtrl)));
+    app.post("/api/lobby/:id/leave", asyncHandler(lobbyCtrl.leaveLobby.bind(lobbyCtrl)));
     app.post("/api/lobby/:id/start", asyncHandler(lobbyCtrl.startLobby.bind(lobbyCtrl)));
     app.delete("/api/lobby/:id", asyncHandler(lobbyCtrl.deleteLobby.bind(lobbyCtrl)));
     app.post("/api/lobby/:id/add-bot", asyncHandler(lobbyCtrl.addBot.bind(lobbyCtrl)));

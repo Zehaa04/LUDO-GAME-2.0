@@ -130,6 +130,12 @@ function saveLobby(lobby: LobbyRoom) {
   localStorage.setItem(LOBBIES_KEY, JSON.stringify(lobbies));
 }
 
+function removeSavedLobby(code: string) {
+  const lobbies = readLobbies();
+  delete lobbies[code];
+  localStorage.setItem(LOBBIES_KEY, JSON.stringify(lobbies));
+}
+
 function getLobby(code: string) {
   const lobbies = readLobbies();
   return lobbies[code] || null;
@@ -494,11 +500,35 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     }
   };
 
-  const handleLeaveLobby = () => {
+  const handleLeaveLobby = async () => {
     clearMessages();
-    if (activeLobby) leaveLobbyRoom(activeLobby.id);
+    if (!activeLobby) return;
+
+    const currentPlayer = activeLobby.players.find((player) => player.name === user);
+
+    try {
+      if (currentPlayer) {
+        const response = await fetch(`${API_BASE_URL}/api/lobby/${activeLobby.id}/leave`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
+          credentials: "include",
+          body: JSON.stringify({ playerId: currentPlayer.id, playerName: currentPlayer.name }),
+        });
+
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || "Failed to leave lobby");
+        }
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Failed to leave lobby");
+      return;
+    }
+
+    leaveLobbyRoom(activeLobby.id);
     localStorage.removeItem(ACTIVE_LOBBY_KEY);
     localStorage.removeItem("room-code");
+    removeSavedLobby(activeLobby.code);
     setActiveLobby(null);
   };
 

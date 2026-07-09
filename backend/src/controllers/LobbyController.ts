@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { z } from "zod";
-import { LobbyService } from "../application/services/LobbyService";
+import { LobbyActor, LobbyService } from "../application/services/LobbyService";
 import { ILobbyRealtimePublisher } from "../ports/ILobbyRealtimePublisher";
 import { getRequestIdentity } from "../utils/requestIdentity";
 
@@ -33,8 +33,20 @@ const addBotSchema = z.object({
   playerName: z.string().min(1).optional(),
 });
 
-const getActorId = (req: Request, fallback?: string) =>
-  getRequestIdentity(req)?.id || fallback;
+const leaveLobbySchema = z.object({
+  playerId: z.string().min(1).optional(),
+  playerName: z.string().min(1).optional(),
+}).refine((data) => data.playerId || data.playerName, {
+  message: "playerId or playerName is required",
+});
+
+const getLobbyActor = (req: Request, fallback?: string): LobbyActor => {
+  const identity = getRequestIdentity(req);
+  return {
+    playerId: identity?.source === "auth" ? identity.id : fallback,
+    ownerId: identity?.id,
+  };
+};
 
 // ── Controller ───────────────────────────────────────────────────────────────
 
@@ -133,8 +145,8 @@ export class LobbyController {
       res.status(400).json({ error: "Validation error", details: parsed.error.issues });
       return;
     }
-    const adminId = getActorId(req, parsed.data.adminId);
-    if (!adminId) {
+    const actor = getLobbyActor(req, parsed.data.adminId);
+    if (!actor.playerId && !actor.ownerId) {
       res.status(400).json({ error: "Validation error" });
       return;
     }
@@ -143,7 +155,7 @@ export class LobbyController {
       const lobby = await this.lobbyService.kickPlayer(
         req.params.id,
         req.params.playerId,
-        adminId,
+        actor,
       );
       this.realtimePublisher?.lobbyUpdated(lobby);
       res.json(lobby);
@@ -173,8 +185,8 @@ export class LobbyController {
       res.status(400).json({ error: "Validation error", details: parsed.error.issues });
       return;
     }
-    const adminId = getActorId(req, parsed.data.adminId);
-    if (!adminId) {
+    const actor = getLobbyActor(req, parsed.data.adminId);
+    if (!actor.playerId && !actor.ownerId) {
       res.status(400).json({ error: "Validation error" });
       return;
     }
@@ -182,7 +194,7 @@ export class LobbyController {
     try {
       const game = await this.lobbyService.startLobby(
         req.params.id,
-        adminId,
+        actor,
       );
       if (this.realtimePublisher) {
         const lobby = await this.lobbyService.getLobbyById(req.params.id);
@@ -218,14 +230,14 @@ export class LobbyController {
       res.status(400).json({ error: "Validation error", details: parsed.error.issues });
       return;
     }
-    const adminId = getActorId(req, parsed.data.adminId);
-    if (!adminId) {
+    const actor = getLobbyActor(req, parsed.data.adminId);
+    if (!actor.playerId && !actor.ownerId) {
       res.status(400).json({ error: "Validation error" });
       return;
     }
 
     try {
-      await this.lobbyService.deleteLobby(req.params.id, adminId);
+      await this.lobbyService.deleteLobby(req.params.id, actor);
       this.realtimePublisher?.lobbyDeleted(req.params.id);
       res.status(204).send();
     } catch (err: any) {
@@ -248,16 +260,15 @@ export class LobbyController {
       return;
     }
 
-    const identity = getRequestIdentity(req);
-    const hostIdentifier = identity?.id || parsed.data.adminId || parsed.data.playerName;
+    const actor = getLobbyActor(req, parsed.data.adminId || parsed.data.playerName);
 
-    if (!hostIdentifier) {
+    if (!actor.playerId && !actor.ownerId) {
       res.status(400).json({ error: "Validation error" });
       return;
     }
 
     try {
-      const lobby = await this.lobbyService.addBotToLobby(req.params.id, hostIdentifier);
+      const lobby = await this.lobbyService.addBotToLobby(req.params.id, actor);
       this.realtimePublisher?.lobbyUpdated(lobby);
       res.json(lobby);
     } catch (err: any) {
@@ -271,6 +282,48 @@ export class LobbyController {
       }
       if (err.message.includes("full") || err.message.includes("accepting")) {
         res.status(409).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async leaveLobby(req: Request, res: Response): Promise<void> {
+    const parsed = leaveLobbySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Validation error", details: parsed.error.issues });
+      return;
+    }
+
+    try {
+      const lobby = await this.lobbyService.leaveLobby(
+        req.params.id,
+        parsed.data.playerId || parsed.data.playerName!,
+        getLobbyActor(req, parsed.data.playerId || parsed.data.playerName),
+      );
+
+      if (!lobby) {
+        this.realtimePublisher?.lobbyDeleted(req.params.id);
+        res.status(204).send();
+        return;
+      }
+
+      this.realtimePublisher?.lobbyUpdated(lobby);
+      res.json(lobby);
+    } catch (err: any) {
+      if (
+        err.message === "Lobby not found" ||
+        err.message === "Player not found in lobby"
+      ) {
+        res.status(404).json({ error: err.message });
+        return;
+      }
+      if (err.message === "Lobby is not accepting players") {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      if (err.message === "Only the player can leave the lobby") {
+        res.status(403).json({ error: err.message });
         return;
       }
       throw err;

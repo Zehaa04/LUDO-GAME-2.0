@@ -25,6 +25,7 @@ const buildService = (initialLobby = lobby()) => {
     getLobbyById: jest.fn().mockResolvedValue(initialLobby),
     addPlayerToLobby: jest.fn().mockResolvedValue(undefined),
     removePlayerFromLobby: jest.fn().mockResolvedValue(undefined),
+    getLobbyPlayerOwner: jest.fn().mockResolvedValue(null),
     updateLobbyStatus: jest.fn().mockResolvedValue(undefined),
     deleteLobby: jest.fn().mockResolvedValue(undefined),
   };
@@ -77,7 +78,7 @@ describe("SVC-021 LobbyService", () => {
     const result = await service.createLobby("Alice", 3, "host-id", "owner-host");
 
     expect(result).toMatchObject({ id: "lobby-1", level: 2 });
-    expect(lobbyRepository.createLobby).toHaveBeenCalledWith("Alice", 3, prisma, "host-id");
+    expect(lobbyRepository.createLobby).toHaveBeenCalledWith("Alice", 3, prisma, "host-id", "owner-host");
   });
 
   it("joins a waiting lobby inside a transaction and returns the updated lobby", async () => {
@@ -94,12 +95,12 @@ describe("SVC-021 LobbyService", () => {
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(playerRepository.findOrCreateByNickname).toHaveBeenCalledWith("Charlie", { tx: true });
-    expect(lobbyRepository.addPlayerToLobby).toHaveBeenCalledWith("lobby-1", "charlie-id", { tx: true });
+    expect(lobbyRepository.addPlayerToLobby).toHaveBeenCalledWith("lobby-1", "charlie-id", { tx: true }, undefined);
     expect(result.players.map((player) => player.name)).toEqual(["Alice", "Charlie"]);
   });
 
   it("joins with an authenticated player identity", async () => {
-    const { service, playerRepository } = buildService();
+    const { service, playerRepository, lobbyRepository } = buildService();
 
     await service.joinLobby("A7K9B", "Charlie", "charlie-id", "owner-charlie");
     expect(playerRepository.findOrCreateByIdentity).toHaveBeenCalledWith(
@@ -107,6 +108,7 @@ describe("SVC-021 LobbyService", () => {
       "Charlie",
       { tx: true },
     );
+    expect(lobbyRepository.addPlayerToLobby).toHaveBeenCalledWith("lobby-1", "charlie-id", { tx: true }, "owner-charlie");
   });
 
   it.each([
@@ -137,6 +139,74 @@ describe("SVC-021 LobbyService", () => {
 
     expect(lobbyRepository.removePlayerFromLobby).toHaveBeenCalledWith("lobby-1", "bob-id", prisma);
     expect(result.players).toHaveLength(1);
+  });
+
+  it("rejects guest host actions when the owner id does not match the host", async () => {
+    const { service, lobbyRepository } = buildService();
+    lobbyRepository.getLobbyPlayerOwner.mockResolvedValueOnce("owner-alice");
+
+    await expect(
+      service.addBotToLobby("lobby-1", { playerId: "host-id", ownerId: "owner-bob" }),
+    ).rejects.toThrow("Only host can add bots");
+  });
+
+  it("allows guest host actions when the owner id matches the host", async () => {
+    const updated = lobby({
+      players: [
+        ...lobby().players,
+        { id: "bot-id", name: "AI_RED", isHost: false, joinedAt: new Date() },
+      ],
+    });
+    const { service, lobbyRepository, playerRepository } = buildService();
+    lobbyRepository.getLobbyPlayerOwner.mockResolvedValue("owner-alice");
+    lobbyRepository.getLobbyById.mockResolvedValueOnce(lobby()).mockResolvedValueOnce(updated);
+    playerRepository.findOrCreateByNickname.mockResolvedValueOnce({ id: "bot-id", nickname: "AI_RED" });
+
+    await expect(
+      service.addBotToLobby("lobby-1", { playerId: "host-id", ownerId: "owner-alice" }),
+    ).resolves.toMatchObject({ players: expect.arrayContaining([expect.objectContaining({ name: "AI_RED" })]) });
+  });
+
+  it("uses the resolved player id when kicking by player name", async () => {
+    const updated = lobby({
+      players: [{ id: "host-id", name: "Alice", isHost: true, joinedAt: new Date("2026-06-21T10:00:00Z") }],
+    });
+    const { service, lobbyRepository, prisma } = buildService();
+    lobbyRepository.getLobbyById.mockResolvedValueOnce(lobby()).mockResolvedValueOnce(updated);
+
+    await service.kickPlayer("lobby-1", "Bob", "host-id");
+
+    expect(lobbyRepository.removePlayerFromLobby).toHaveBeenCalledWith("lobby-1", "bob-id", prisma);
+  });
+
+  it("lets a non-host player leave and returns the updated lobby", async () => {
+    const updated = lobby({
+      players: [{ id: "host-id", name: "Alice", isHost: true, joinedAt: new Date("2026-06-21T10:00:00Z") }],
+    });
+    const { service, lobbyRepository, prisma } = buildService();
+    lobbyRepository.getLobbyById.mockResolvedValueOnce(lobby()).mockResolvedValueOnce(updated);
+
+    const result = await service.leaveLobby("lobby-1", "bob-id");
+
+    expect(lobbyRepository.removePlayerFromLobby).toHaveBeenCalledWith("lobby-1", "bob-id", prisma);
+    expect(result?.players).toHaveLength(1);
+  });
+
+  it("rejects leaving another guest player's slot", async () => {
+    const { service, lobbyRepository } = buildService();
+    lobbyRepository.getLobbyPlayerOwner.mockResolvedValueOnce("owner-bob");
+
+    await expect(
+      service.leaveLobby("lobby-1", "bob-id", { playerId: "bob-id", ownerId: "owner-alice" }),
+    ).rejects.toThrow("Only the player can leave the lobby");
+  });
+
+  it("deletes the lobby when the host leaves", async () => {
+    const { service, lobbyRepository, prisma } = buildService();
+
+    await expect(service.leaveLobby("lobby-1", "host-id")).resolves.toBeNull();
+
+    expect(lobbyRepository.deleteLobby).toHaveBeenCalledWith("lobby-1", prisma);
   });
 
   it("adds a bot when the lobby host requests it", async () => {

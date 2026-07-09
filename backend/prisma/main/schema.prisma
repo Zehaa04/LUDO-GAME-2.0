@@ -90,6 +90,7 @@ model PlayerLobby {
   host       Boolean
   joinedAt   DateTime @default(now()) @map("joined_at") @db.Timestamptz()
   localXp    Int      @default(0) @map("local_xp")
+  ownerId    String?  @map("owner_id") @db.VarChar(128)
 
   player     Player   @relation(fields: [playerId], references: [id])
   lobby      Lobby    @relation(fields: [lobbyId], references: [id])
