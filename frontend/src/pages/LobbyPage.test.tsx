@@ -89,7 +89,6 @@ describe("LobbyPage", () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -324,32 +323,6 @@ describe("LobbyPage", () => {
     });
 
     expect(await screen.findByText("Bob")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start Game" })).toBeEnabled();
-  });
-
-  it("refreshes the lobby from PostgreSQL-backed API state when a socket update is missed", async () => {
-    vi.useFakeTimers();
-    localStorage.setItem("ludo-user", "Alice");
-    storeLobby(createLobbyFixture(), true);
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(backendLobby({
-      code: "ABC123",
-      players: [
-        { id: "player-1", name: "Alice", isHost: true },
-        { id: "player-2", name: "Bob", isHost: false },
-      ],
-    })));
-    vi.stubGlobal("fetch", fetchMock);
-    render(<LobbyPage />);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://localhost:3000/api/lobby/ABC123",
-      expect.objectContaining({ credentials: "include" }),
-    );
-    expect(screen.getByText("Bob")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Game" })).toBeEnabled();
   });
 

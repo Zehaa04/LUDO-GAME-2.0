@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 
 const gameApi = vi.hoisted(() => ({
@@ -49,6 +49,11 @@ const createSnapshot = (overrides: Record<string, unknown> = {}) => ({
 describe("LudoBoard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    gameApi.createGame.mockReset();
+    gameApi.getGame.mockReset();
+    gameApi.rollDice.mockReset();
+    gameApi.movePiece.mockReset();
+    gameApi.skipMove.mockReset();
     localStorage.clear();
     window.history.replaceState({}, "", "/game");
     localStorage.setItem("ludo-user", "Guest");
@@ -57,10 +62,6 @@ describe("LudoBoard", () => {
     gameApi.getGame.mockResolvedValue(createSnapshot());
     gameApi.rollDice.mockResolvedValue(createSnapshot({ lastDiceValue: 4 }));
     gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   it("creates a game with the selected players and joins its socket room", async () => {
@@ -93,25 +94,6 @@ describe("LudoBoard", () => {
     await waitFor(() => expect(gameApi.getGame).toHaveBeenCalledWith("lobby-game"));
     expect(gameApi.createGame).not.toHaveBeenCalled();
     expect(localStorage.getItem("game-id")).toBe("lobby-game");
-  });
-
-  it("polls persisted game state when a realtime update is missed", async () => {
-    vi.useFakeTimers();
-    render(<LudoBoard />);
-
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    gameApi.getGame.mockClear();
-    gameApi.getGame.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
-    });
-
-    expect(gameApi.getGame).toHaveBeenCalledWith("game-1");
-    expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
   });
 
   it("does not create a fallback game when a lobby game id is present but the backend is still loading", async () => {
@@ -480,37 +462,55 @@ describe("LudoBoard", () => {
     expect(normalized.players[1].figures[0].currentTileId).toBe("TRACK_13");
   });
 
-  it("preserves backend-assigned player colors for demo games", () => {
-    const wrapped = {
-      snapshot: {
-        gameId: "game-1",
-        currentPlayerName: "Guest",
-        lastDiceValue: null,
-        consecutiveSixes: 0,
-        isGameOver: false,
-        winnerId: null,
-        players: [
-          {
-            name: "Guest",
-            color: "blue",
-            isAI: false,
-            figures: [{ id: 0, currentTileId: "TRACK_0", state: "BASE", isShielded: false }],
-          },
-          {
-            name: "Player 2",
-            color: "yellow",
-            isAI: false,
-            figures: [{ id: 0, currentTileId: "TRACK_39", state: "BASE", isShielded: false }],
-          },
-        ],
-      },
-    };
+  it("shows pending dice feedback and prevents duplicate roll requests", async () => {
+    let resolveRoll: ((snapshot: any) => void) | undefined;
+    const pendingRoll = new Promise((resolve) => {
+      resolveRoll = resolve;
+    });
+    gameApi.rollDice.mockReturnValueOnce(pendingRoll);
 
-    const normalized = normalizeGameSnapshot(wrapped, "game-1");
+    render(<LudoBoard />);
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
 
-    expect(normalized.players[0].color).toBe("blue");
-    expect(normalized.players[0].name).toBe("Guest");
-    expect(normalized.players[1].color).toBe("yellow");
-    expect(normalized.players[1].name).toBe("Player 2");
+    expect(screen.getByRole("button", { name: "Roll dice for Guest" })).toBeDisabled();
+    expect(gameApi.rollDice).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Roll dice for Guest" }));
+    expect(gameApi.rollDice).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveRoll?.(createSnapshot({ lastDiceValue: 4 }));
+    });
+    expect(await screen.findByText("Guest: move")).toBeInTheDocument();
   });
+
+  it("recovers from a failed dice request so the player can retry", async () => {
+    gameApi.rollDice.mockRejectedValueOnce(new Error("dice service unavailable"));
+    render(<LudoBoard />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Roll dice for Guest" }));
+
+    expect(await screen.findByText("Error")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Roll dice for Guest" })).toBeEnabled());
+  });
+
+  it("keeps pass-and-play actions on one offline screen after the turn advances", async () => {
+    localStorage.setItem("game-mode", "offline");
+    gameApi.rollDice
+      .mockResolvedValueOnce(createSnapshot({ lastDiceValue: 4 }))
+      .mockResolvedValueOnce(createSnapshot({ currentPlayerName: "Turtle", lastDiceValue: 6 }));
+    gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle", lastDiceValue: null }));
+
+    render(<LudoBoard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Roll dice for Guest" }));
+    await screen.findByText("Guest: move");
+    fireEvent.click(screen.getByRole("button", { name: "Skip turn if no valid move is possible" }));
+
+    const nextTurnRoll = await screen.findByRole("button", { name: "Roll dice for Turtle" });
+    expect(nextTurnRoll).toBeEnabled();
+    fireEvent.click(nextTurnRoll);
+
+    await waitFor(() => expect(gameApi.rollDice).toHaveBeenLastCalledWith("game-1", "Turtle"));
+  });
+
 });

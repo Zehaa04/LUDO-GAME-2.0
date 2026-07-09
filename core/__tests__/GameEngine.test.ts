@@ -131,6 +131,68 @@ describe("GameEngine — rollDice", () => {
     await engine2.rollDice("Alice");
     expect(engine2.getSnapshot().consecutiveSixes).toBe(0);
   });
+
+  test("penalizes the last moved piece and advances the turn after three consecutive sixes", async () => {
+    const engine = new GameEngine(
+      "game-three-sixes",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue] },
+      makeDiceSequence(6, 6, 6),
+      makeRepo(),
+      () => {},
+    );
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+
+    await expect(engine.rollDice("Alice")).resolves.toBe(0);
+
+    const snapshot = engine.getSnapshot();
+    const alice = snapshot.players.find((player) => player.name === "Alice")!;
+    expect(alice.figures.find((figure) => figure.id === 0)?.currentTileId).toBe("Red_BASE_0");
+    expect(snapshot.currentPlayerName).toBe("Bob");
+    expect(snapshot.lastDiceValue).toBeNull();
+    expect(snapshot.consecutiveSixes).toBe(0);
+  });
+});
+
+// -----------------------------------------------------------------------
+// Snapshot restoration
+// -----------------------------------------------------------------------
+describe("CORE-040 GameEngine snapshot restoration", () => {
+  test("restores turn, dice, figures, and shields without duplicating board occupancy", async () => {
+    const config = { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue] };
+    const source = new GameEngine("game-restore", config, makeDiceSequence(6), makeRepo(), () => {});
+
+    await source.rollDice("Alice");
+    const moved = await source.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+    const snapshot = moved.snapshot!;
+    snapshot.currentPlayerName = "Bob";
+    snapshot.lastDiceValue = null;
+    snapshot.consecutiveSixes = 0;
+    snapshot.players[0].figures[0].isShielded = true;
+
+    const restored = new GameEngine("game-restore", config, makeDiceSequence(6), makeRepo(), () => {});
+    restored.restoreFromSnapshot(snapshot);
+    // A replay/reconnect can apply the same persisted snapshot twice.
+    restored.restoreFromSnapshot(snapshot);
+
+    const restoredSnapshot = restored.getSnapshot();
+    expect(restoredSnapshot.currentPlayerName).toBe("Bob");
+    expect(restoredSnapshot.lastDiceValue).toBeNull();
+    expect(restoredSnapshot.players).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        name: "Alice",
+        figures: expect.arrayContaining([
+          expect.objectContaining({ id: 0, currentTileId: snapshot.players[0].figures[0].currentTileId, isShielded: true }),
+        ]),
+      }),
+    ]));
+
+    await expect(restored.rollDice("Bob")).resolves.toBe(6);
+    expect(restored.getSnapshot().currentPlayerName).toBe("Bob");
+  });
 });
 
 // -----------------------------------------------------------------------

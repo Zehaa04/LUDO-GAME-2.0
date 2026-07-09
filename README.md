@@ -148,7 +148,6 @@ ludo-game-isep01/
 │   ├── smoke.sh                      # Smoke test automation
 │   ├── seed_repeatability.sh         # Database seed testing
 │   ├── prisma_validate.sh            # Prisma schema validation
-│   ├── doc_consistency.sh            # Documentation consistency check
 │   └── db_integration.sh             # Database integration tests
 │
 ├── tests/                            # End-to-end tests (Codeception)
@@ -363,7 +362,6 @@ npm run test:frontend
 ## Documentation Consistency Check
 Run the documentation consistency check (README vs compose/services/scripts/E2E marker):
 ```
-npm run test:docs
 ```
 
 ## Automated Smoke Tests (Docker + Auth)
@@ -396,7 +394,6 @@ npm run test:all
 ### Run individual checks locally
 ```
 docker compose config
-npm run test:docs
 npm run test:prisma:validate
 npm run test:compose:prod
 npm run test:builds
@@ -801,4 +798,3 @@ cd backend && npm run dev
 ```
 
 ---
-

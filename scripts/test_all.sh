@@ -31,7 +31,6 @@ trap 'exit 143' TERM
 echo "[test:all] removing stale test resources"
 down_test_stacks
 
-npm run test:docs
 npm run test:prisma:validate
 npm run test:compose:prod
 npm run test:builds

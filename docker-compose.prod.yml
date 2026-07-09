@@ -14,7 +14,7 @@ x-backend-environment: &backend-environment
   KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://192.168.64.139:8080/realms/isep-01/protocol/openid-connect/certs}
   FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
   AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
-  DICE_SERVICE_URL: http://dice-service:3005
+  DICE_SERVICE_URL: ${DICE_SERVICE_URL:-http://dice-service:3005}
 
 x-backend-service: &backend-service
   build:
@@ -94,9 +94,6 @@ services:
   backend:
     <<: *backend-service
 
-  backend-2:
-    <<: *backend-service
-
   backend-load-balancer:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -106,8 +103,6 @@ services:
       - ./infrastructure/nginx/backend.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       backend:
-        condition: service_started
-      backend-2:
         condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/health || exit 1"]

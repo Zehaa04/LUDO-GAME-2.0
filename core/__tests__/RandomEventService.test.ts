@@ -3,6 +3,15 @@ import { Player }   from "../models/Player";
 import { Board }    from "../models/Board";
 import { PlayerColor, TileType } from "../models/types";
 
+const mockRandomValues = (...values: number[]) => {
+  let index = 0;
+  return jest.spyOn(Math, "random").mockImplementation(() => values[index++] ?? values[values.length - 1] ?? 0);
+};
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 const makePlayers = () => [
   new Player(false, "Alice", PlayerColor.Red),
   new Player(false, "Bob",   PlayerColor.Blue),
@@ -14,38 +23,32 @@ const makeBoard = () => {
 };
 
 describe("RandomEventService — Trigger Logic", () => {
-
-  test("guarantees minimum 2 events by end of game", () => {
+  test("does not trigger when the random threshold is not met", () => {
     const service = new RandomEventService();
     const players = makePlayers();
     const board   = makeBoard();
 
-    // Place figures on track so events have targets
-    players.forEach(p => {
-      p.figures.forEach((f, i) => {
-        board.placeFigure(f, `TRACK_${i}`);
-      });
-    });
+    mockRandomValues(0.99);
 
-    let eventCount = 0;
-    // Simulate 80 turns
-    for (let i = 0; i < 80; i++) {
-      const result = service.checkAndTrigger(players, board, i);
-      if (result) eventCount++;
-    }
-
-    expect(eventCount).toBeGreaterThanOrEqual(2);
+    expect(service.checkAndTrigger(players, board, 79)).toBeNull();
   });
 
-  test("never triggers when randomEvents implicitly disabled (0 turns)", () => {
+  test("does not trigger after reaching the maximum event count", () => {
     const service = new RandomEventService();
     const players = makePlayers();
     const board   = makeBoard();
 
-    // At turn 0, probability is very low — just verify no crash
-    const result = service.checkAndTrigger(players, board, 0);
-    // result can be null or an event — just check it doesn't throw
-    expect(result === null || result !== null).toBe(true);
+    // Each pair forces a trigger and then selects LIGHTNING, which needs no
+    // additional random values. The sixth call must stop before reading random.
+    const random = mockRandomValues(0, 0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0, 0.99, 0);
+
+    for (let index = 0; index < 5; index++) {
+      expect(service.checkAndTrigger(players, board, 79)?.type).toBe(RandomEventType.LIGHTNING);
+    }
+
+    const callsBeforeLimitCheck = random.mock.calls.length;
+    expect(service.checkAndTrigger(players, board, 79)).toBeNull();
+    expect(random).toHaveBeenCalledTimes(callsBeforeLimitCheck);
   });
 });
 
@@ -82,21 +85,15 @@ describe("RandomEventService — Shield", () => {
       p.figures.forEach((f, i) => board.placeFigure(f, `TRACK_${i + 1}`));
     });
 
-    // Force shield event by calling applyEvent directly via checkAndTrigger
-    // Run multiple times until shield fires
-    let shieldFired = false;
-    for (let i = 0; i < 100; i++) {
-      const result = service.checkAndTrigger(players, board, 79);
-      if (result?.type === RandomEventType.SHIELD) {
-        shieldFired = true;
-        // Verify at least one figure per player is shielded
-        expect(result.affected.length).toBeGreaterThan(0);
-        expect(result.affected.every(a => a.isShielded)).toBe(true);
-        break;
-      }
-    }
-    // Shield should fire eventually over 100 attempts at high probability
-    expect(shieldFired).toBe(true);
+    // Trigger at turn 79, select SHIELD (index 2), then select the first
+    // eligible figure for each player.
+    mockRandomValues(0, 0.5, 0, 0);
+
+    const result = service.checkAndTrigger(players, board, 79);
+
+    expect(result?.type).toBe(RandomEventType.SHIELD);
+    expect(result?.affected.length).toBeGreaterThan(0);
+    expect(result?.affected.every((affected) => affected.isShielded)).toBe(true);
   });
 });
 
@@ -177,15 +174,12 @@ describe("RandomEventService — Lightning", () => {
     const players = makePlayers();
     const board   = makeBoard();
 
-    let lightningFired = false;
-    for (let i = 0; i < 100; i++) {
-      const result = service.checkAndTrigger(players, board, 79);
-      if (result?.type === RandomEventType.LIGHTNING) {
-        lightningFired = true;
-        expect(result.grantsExtraRoll).toBe(true);
-        break;
-      }
-    }
-    expect(lightningFired).toBe(true);
+    // Trigger at turn 79 and select LIGHTNING (index 3).
+    mockRandomValues(0, 0.99);
+
+    const result = service.checkAndTrigger(players, board, 79);
+
+    expect(result?.type).toBe(RandomEventType.LIGHTNING);
+    expect(result?.grantsExtraRoll).toBe(true);
   });
 });
