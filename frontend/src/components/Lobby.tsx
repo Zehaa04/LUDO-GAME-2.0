@@ -1,11 +1,11 @@
 ﻿import "./Lobby.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   clearKeycloakSession,
   hasKeycloakSessionHint,
   logoutFromKeycloak,
 } from "../auth/keycloak";
-import { getGuestRequestHeaders } from "../auth/guestIdentity";
+import { getGuestRequestHeaders, isGuestSession } from "../auth/guestIdentity";
 import { API_BASE_URL } from "../config";
 import {
   joinLobbyRoom,
@@ -202,6 +202,41 @@ function getBotLabel(player: LobbyPlayer | null): string {
   return player.isAdmin ? "Admin" : "Joined";
 }
 
+function isBotLobbyPlayer(player: LobbyPlayer): boolean {
+  return Boolean(player.isBot) || player.name.startsWith("AI_");
+}
+
+function shouldCloseGuestLobbyOnExit(lobby: LobbyRoom, currentUser: string): boolean {
+  const currentPlayer = lobby.players.find((player) => player.name === currentUser);
+  if (!currentPlayer || isBotLobbyPlayer(currentPlayer)) {
+    return false;
+  }
+
+  return !lobby.players.some((player) => player.name !== currentUser && !isBotLobbyPlayer(player));
+}
+
+function clearSavedActiveLobby(lobby: LobbyRoom) {
+  leaveLobbyRoom(lobby.id);
+  localStorage.removeItem(ACTIVE_LOBBY_KEY);
+  localStorage.removeItem("room-code");
+  removeSavedLobby(lobby.code);
+}
+
+function requestLobbyLeave(lobby: LobbyRoom, currentUser: string, keepalive = false) {
+  const currentPlayer = lobby.players.find((player) => player.name === currentUser);
+  if (!currentPlayer) {
+    return;
+  }
+
+  void fetch(`${API_BASE_URL}/api/lobby/${lobby.id}/leave`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getGuestRequestHeaders() },
+    credentials: "include",
+    keepalive,
+    body: JSON.stringify({ playerId: currentPlayer.id, playerName: currentPlayer.name }),
+  }).catch(() => undefined);
+}
+
 export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProps) {
   const user = localStorage.getItem("ludo-user") || "Guest";
 
@@ -223,6 +258,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
     const savedCode = localStorage.getItem(ACTIVE_LOBBY_KEY);
     return savedCode ? getLobby(savedCode) : null;
   });
+  const restoredActiveLobbyRef = useRef(activeLobby);
 
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -331,6 +367,36 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
       if (activeLobby) leaveLobbyRoom(activeLobby.id);
     };
   }, [activeLobby?.id]);
+
+  useEffect(() => {
+    const restoredLobby = restoredActiveLobbyRef.current;
+    if (!activeLobby || !restoredLobby || restoredLobby.id !== activeLobby.id) {
+      return;
+    }
+
+    restoredActiveLobbyRef.current = null;
+    if (!isGuestSession() || !shouldCloseGuestLobbyOnExit(activeLobby, user)) {
+      return;
+    }
+
+    requestLobbyLeave(activeLobby, user);
+    clearSavedActiveLobby(activeLobby);
+    setActiveLobby(null);
+  }, [activeLobby?.id, user]);
+
+  useEffect(() => {
+    if (!activeLobby || !isGuestSession() || !shouldCloseGuestLobbyOnExit(activeLobby, user)) {
+      return;
+    }
+
+    const closeGuestLobby = () => {
+      requestLobbyLeave(activeLobby, user, true);
+      clearSavedActiveLobby(activeLobby);
+    };
+
+    window.addEventListener("pagehide", closeGuestLobby);
+    return () => window.removeEventListener("pagehide", closeGuestLobby);
+  }, [activeLobby, user]);
 
   const clearMessages = () => {
     setError("");
@@ -525,10 +591,7 @@ export function Lobby({ onJoinGame, onCreateGame, onViewLeaderboard }: LobbyProp
       return;
     }
 
-    leaveLobbyRoom(activeLobby.id);
-    localStorage.removeItem(ACTIVE_LOBBY_KEY);
-    localStorage.removeItem("room-code");
-    removeSavedLobby(activeLobby.code);
+    clearSavedActiveLobby(activeLobby);
     setActiveLobby(null);
   };
 
