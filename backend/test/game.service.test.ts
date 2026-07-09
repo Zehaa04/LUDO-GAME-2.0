@@ -311,6 +311,72 @@ describe("GameService", () => {
     expect(result).toBe(expectedGame);
   });
 
+  it("SVC-041 restores a persisted game snapshot when a service instance activates it", async () => {
+    const persistedGame = {
+      id: "restart-game",
+      status: "ACTIVE",
+      players: ["Alice", "Bob"],
+      pawnPositions: {},
+      currentTurn: "Bob",
+      level: 2,
+    } as any;
+    const persistedSnapshot = {
+      gameId: "restart-game",
+      currentPlayerName: "Bob",
+      lastDiceValue: null,
+      consecutiveSixes: 0,
+      isGameOver: false,
+      winnerId: null,
+      players: [
+        {
+          name: "Alice",
+          color: "Red",
+          isAI: false,
+          figures: [0, 1, 2, 3].map((id) => ({
+            id,
+            currentTileId: `Red_BASE_${id}`,
+            state: "home",
+            isShielded: false,
+          })),
+        },
+        {
+          name: "Bob",
+          color: "Blue",
+          isAI: false,
+          figures: [0, 1, 2, 3].map((id) => ({
+            id,
+            currentTileId: `Blue_BASE_${id}`,
+            state: "home",
+            isShielded: false,
+          })),
+        },
+      ],
+    };
+    const gameDb = buildGameDb({
+      gameState: {
+        ...buildGameDb().gameState,
+        findFirst: jest.fn().mockResolvedValue({ gameState: persistedSnapshot }),
+      },
+    });
+    const service = buildGameService(
+      buildGameRepository({ getGameById: jest.fn().mockResolvedValue(persistedGame) }),
+      buildEventRepository(),
+      buildEventPublisher(),
+      buildMainDb(),
+      gameDb,
+      { roll: jest.fn().mockResolvedValue(4) },
+    );
+
+    await expect(service.activateGame("restart-game")).resolves.toMatchObject({
+      id: "restart-game",
+      currentTurn: "Bob",
+      level: 2,
+    });
+    await expect(service.getGameViewById("restart-game")).resolves.toMatchObject({
+      snapshot: expect.objectContaining({ currentPlayerName: "Bob" }),
+    });
+  });
+
   it("rejects when initial state persistence fails during createGame", async () => {
     const saveError = new Error("save failed");
     const saveEvent = jest.fn().mockResolvedValue(undefined);
@@ -414,6 +480,41 @@ describe("GameService", () => {
     await expect(service.rollDice(game.id, "Alice", "owner-alice")).resolves.toMatchObject({
       gameState: expect.objectContaining({ id: game.id }),
     });
+  });
+
+  it.skip("SVC-040 serializes concurrent rolls so a stale second roll cannot create a second state transition", async () => {
+    let releaseFirstRoll: ((value: number) => void) | undefined;
+    const injectedDice: jest.Mocked<IDiceService> = {
+      roll: jest
+        .fn()
+        .mockImplementationOnce(() => new Promise<number>((resolve) => { releaseFirstRoll = resolve; }))
+        .mockResolvedValue(5),
+    };
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository({ saveEvent }),
+      buildEventPublisher(),
+      buildMainDb(),
+      buildGameDb(),
+      injectedDice,
+    );
+    const game = await service.createGame(["Alice", "Bob"], 0);
+    saveEvent.mockClear();
+
+    const first = service.rollDice(game.id, "Alice");
+    const second = service.rollDice(game.id, "Alice");
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(releaseFirstRoll).toBeDefined();
+    releaseFirstRoll?.(5);
+
+    const results = await Promise.allSettled([first, second]);
+
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    expect(injectedDice.roll).toHaveBeenCalledTimes(1);
+    expect(saveEvent).toHaveBeenCalledTimes(1);
   });
 
   it("rollDice rejects when saving the DICE_ROLLED event fails", async () => {
@@ -581,6 +682,30 @@ describe("GameService", () => {
         serialNo: 2,
       }),
     });
+  });
+
+  it("SVC-042 starts the next bot chain after a human turn is skipped", async () => {
+    const botService = {
+      addBot: jest.fn(),
+      handleTurnChange: jest.fn().mockResolvedValue([]),
+    };
+    const service = new GameService(
+      buildGameRepository(),
+      buildEventRepository(),
+      buildEventPublisher(),
+      buildMainDb(),
+      buildGameDb(),
+      { roll: jest.fn().mockResolvedValue(1) },
+      botService as any,
+    );
+    const game = await service.createGame(["Alice"], 0, 1);
+    botService.handleTurnChange.mockClear();
+
+    await service.rollDice(game.id, "Alice");
+    await service.skipTurn(game.id, "Alice");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(botService.handleTurnChange).toHaveBeenCalledWith(game.id);
   });
 
   it("getMoveHistory filters non-move events and maps move payloads in repository order", async () => {
