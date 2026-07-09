@@ -179,6 +179,9 @@ export class GameEngine {
   // Returns dice value to forward to Frontend
 public async rollDice(playerName: string): Promise<number> {
   this.assertCurrentPlayer(playerName);
+  if (this.lastDiceValue !== null) {
+    throw new Error("Move or skip before rolling again.");
+  }
 
   const diceValue = await this.diceService.roll();
 
