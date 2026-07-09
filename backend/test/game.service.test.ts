@@ -482,7 +482,7 @@ describe("GameService", () => {
     });
   });
 
-  it.skip("SVC-040 serializes concurrent rolls so a stale second roll cannot create a second state transition", async () => {
+  it("SVC-040 serializes concurrent rolls so a stale second roll cannot create a second state transition", async () => {
     let releaseFirstRoll: ((value: number) => void) | undefined;
     const injectedDice: jest.Mocked<IDiceService> = {
       roll: jest
