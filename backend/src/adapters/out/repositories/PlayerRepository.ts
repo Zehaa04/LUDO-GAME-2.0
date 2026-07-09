@@ -4,7 +4,15 @@ import { IPlayerDeletionRepository } from "../../../ports/IPlayerDeletionReposit
 import { IPlayerRepository, PlayerIdentity } from "../../../ports/IPlayerRepository";
 
 export class PlayerRepository implements IPlayerRepository, IPlayerDeletionRepository {
+  private static readonly MAX_NICKNAME_LENGTH = 255;
+
   constructor(private readonly prisma: MainPrismaClient) {}
+
+  private buildCollisionNickname(nickname: string, id: string): string {
+    const suffix = `-${id.slice(0, 8)}`;
+    const baseMaxLength = PlayerRepository.MAX_NICKNAME_LENGTH - suffix.length;
+    return `${nickname.slice(0, baseMaxLength)}${suffix}`;
+  }
 
   async findOrCreateByNickname(nickname: string, tx?: any): Promise<PlayerIdentity> {
     const dbClient = tx || this.prisma;
@@ -30,7 +38,7 @@ export class PlayerRepository implements IPlayerRepository, IPlayerDeletionRepos
 
     const nicknameOwner = await (dbClient as any).player.findUnique({ where: { nickname } });
     const availableNickname = nicknameOwner
-      ? `${nickname}-${id.slice(0, 8)}`.slice(0, 255)
+      ? this.buildCollisionNickname(nickname, id)
       : nickname;
     const player = await (dbClient as any).player.create({
       data: { id, nickname: availableNickname },

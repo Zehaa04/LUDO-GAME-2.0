@@ -1376,3 +1376,377 @@
     box-sizing: border-box;
   }
 }
+
+/* =========================
+   RESPONSIVE POLISH
+========================= */
+.lobby-page,
+.lobby-page *,
+.lobby-page *::before,
+.lobby-page *::after {
+  box-sizing: border-box;
+}
+
+.lobby-page {
+  width: 100%;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.lobby-header,
+.lobby-layout,
+.lobby-alert {
+  width: min(100%, 1180px);
+}
+
+.lobby-header,
+.brand-row,
+.hero-card,
+.panel,
+.modes-card,
+.created-lobby-card,
+.create-room-modal,
+.rules-modal,
+.game-item,
+.mode-item,
+.compact-room,
+.join-code-box,
+.players-list,
+.play-option-grid,
+.level-choice-grid {
+  min-width: 0;
+}
+
+.lobby-header h1,
+.hero-text h2 {
+  letter-spacing: 0;
+}
+
+.lobby-header {
+  align-items: center;
+}
+
+.header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.small-btn,
+.primary-btn,
+.ghost-btn,
+.game-item button,
+.player-options button,
+.play-option-card,
+.player-action-btn,
+.rules-close-btn,
+.created-lobby-actions button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.hero-text,
+.compact-room .room-info,
+.player-chip,
+.player-chip > div:not(.player-avatar) {
+  min-width: 0;
+}
+
+.subtitle,
+.hero-text p {
+  max-width: 720px;
+}
+
+.preview-card {
+  flex: 0 0 auto;
+}
+
+.compact-room {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.compact-room button,
+.game-item button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.player-chip strong,
+.player-chip p {
+  overflow-wrap: anywhere;
+}
+
+.play-option-grid,
+.level-choice-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+
+.play-option-card {
+  max-width: none;
+}
+
+.level-choice-card {
+  min-height: auto;
+}
+
+.modal-overlay {
+  overflow-x: hidden;
+  overflow-y: auto;
+  align-items: flex-start;
+}
+
+.create-room-modal,
+.rules-modal {
+  width: min(100%, 720px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wide-modal {
+  width: min(100%, 880px);
+}
+
+.network-banner {
+  width: min(calc(100% - 24px), 680px);
+  text-align: center;
+  white-space: normal;
+}
+
+@media (max-width: 900px) {
+  .lobby-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .brand-row,
+  .hero-card {
+    align-items: flex-start;
+  }
+
+  .hero-card {
+    flex-direction: column;
+  }
+
+  .preview-card {
+    width: 100%;
+    height: auto;
+    min-height: 210px;
+  }
+
+  .modern-board {
+    width: min(180px, 58vw);
+    height: min(180px, 58vw);
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  .actions > button,
+  .header-actions > button {
+    flex: 1 1 180px;
+  }
+
+  .game-item,
+  .compact-room,
+  .room-header-line,
+  .created-lobby-header {
+    align-items: stretch;
+  }
+
+  .game-item {
+    flex-direction: column;
+  }
+
+  .game-item button,
+  .compact-room button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 850px) {
+  .lobby-header .header-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .lobby-header .header-actions > button,
+  .lobby-header .header-actions > a {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 42px;
+    min-height: 42px;
+    padding: 0 10px;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    line-height: 1.1;
+  }
+}
+
+@media (max-width: 620px) {
+  .lobby-page {
+    padding: 14px;
+  }
+
+  .brand-row {
+    gap: 12px;
+  }
+
+  .lobby-header h1 {
+    font-size: clamp(30px, 10vw, 38px);
+  }
+
+  .subtitle,
+  .hero-text p {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .hero-text h2 {
+    font-size: clamp(28px, 9vw, 36px);
+  }
+
+  .actions,
+  .modal-actions,
+  .created-lobby-actions,
+  .join-code-row,
+  .player-options.three-options {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .actions > button,
+  .modal-actions > button,
+  .created-lobby-actions > button,
+  .join-code-row > button {
+    width: 100%;
+  }
+
+  .room-header-line,
+  .compact-room,
+  .created-lobby-header {
+    flex-direction: column;
+  }
+
+  .room-label {
+    width: fit-content;
+  }
+
+  .join-code-row input {
+    min-width: 0;
+    letter-spacing: 2px;
+    text-align: center;
+  }
+
+  .players-list,
+  .play-option-grid,
+  .level-choice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .player-chip {
+    padding: 12px;
+  }
+
+  .player-avatar {
+    width: 42px;
+    height: 42px;
+    font-size: 21px;
+  }
+
+  .create-room-modal,
+  .rules-modal {
+    max-height: calc(100dvh - 28px);
+    padding: 24px;
+  }
+}
+
+@media (max-width: 380px) {
+  .lobby-page {
+    padding: 10px;
+  }
+
+  .brand-row {
+    align-items: flex-start;
+  }
+
+  .ludo-logo {
+    width: 50px;
+    height: 50px;
+  }
+
+  .logo-dice {
+    font-size: 25px;
+  }
+
+  .small-btn,
+  .primary-btn,
+  .ghost-btn,
+  .game-item button {
+    padding-inline: 14px;
+    font-size: 14px;
+  }
+
+  .panel-title {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .invite-code-box strong {
+    font-size: 22px;
+    letter-spacing: 2px;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 950px) {
+  .lobby-page {
+    padding: 12px;
+  }
+
+  .lobby-header {
+    margin-bottom: 14px;
+  }
+
+  .hero-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
+    align-items: center;
+  }
+
+  .preview-card {
+    min-height: 160px;
+  }
+
+  .modern-board {
+    width: 130px;
+    height: 130px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ludo-logo,
+  .logo-ring,
+  .logo-dice,
+  .preview-card,
+  .primary-btn,
+  .ghost-btn,
+  .small-btn,
+  .mode-item,
+  .play-option-card,
+  .game-item button {
+    animation: none;
+    transition: none;
+  }
+}

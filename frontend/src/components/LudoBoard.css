@@ -2111,3 +2111,153 @@
     min-height: 52px;
   }
 }
+
+/* =========================
+   MOBILE GAME LAYOUT
+========================= */
+@media (max-width: 560px) {
+  .game-board-page {
+    padding: 8px;
+    overflow: auto;
+    align-items: flex-start;
+  }
+
+  .ludo-table-layout {
+    width: min(100%, 760px);
+    height: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .center-zone {
+    grid-column: 1 / -1;
+    order: -1;
+    min-width: 0;
+  }
+
+  .premium-board-frame {
+    width: min(100%, 92vw, 520px);
+  }
+
+  .dice-bottom-panel {
+    display: grid;
+    grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "dice level skip"
+      "message message message";
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .compact-dice {
+    grid-area: dice;
+    width: 70px;
+    height: 70px;
+    border-radius: 18px;
+  }
+
+  .dice-face {
+    width: 42px;
+    height: 42px;
+    gap: 4px;
+    padding: 5px;
+  }
+
+  .dice-pip {
+    width: 7px;
+    height: 7px;
+  }
+
+  .compact-level-center {
+    grid-area: level;
+    width: 100%;
+    min-width: 0;
+    height: 52px;
+    min-height: 52px;
+    border-radius: 14px;
+  }
+
+  .compact-level-center strong {
+    font-size: 20px;
+  }
+
+  .compact-skip-button {
+    grid-area: skip;
+    width: 100%;
+    min-width: 0;
+    height: 52px;
+    min-height: 52px;
+    border-radius: 14px;
+    font-size: 13px;
+    padding: 0 8px;
+  }
+
+  .compact-message {
+    grid-area: message;
+    min-height: 48px;
+    padding: 10px 12px;
+    border-radius: 14px;
+  }
+
+  .compact-message strong {
+    font-size: 15px;
+    white-space: normal;
+  }
+
+  .player-side-left,
+  .player-side-right {
+    display: contents;
+  }
+
+  .player-card {
+    order: 1;
+    grid-column: span 1;
+    min-height: 78px;
+    padding: 9px;
+    border-radius: 16px;
+  }
+
+  .player-avatar-wrap {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .player-avatar-wrap img {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .player-card-topline strong {
+    font-size: 13px;
+  }
+
+  .player-card-stats {
+    margin-top: 7px;
+    gap: 5px;
+  }
+
+  .player-card-stats small {
+    font-size: 8px;
+    padding: 4px 6px;
+  }
+
+  .player-side .action-history-card,
+  .action-history-card {
+    order: 2;
+    grid-column: 1 / -1;
+  }
+
+  .game-controls-card {
+    order: 3;
+    grid-column: 1 / -1;
+  }
+
+  .side-control-button {
+    min-height: 44px;
+    font-size: 13px;
+    border-radius: 14px;
+    padding: 9px 12px;
+  }
+}
