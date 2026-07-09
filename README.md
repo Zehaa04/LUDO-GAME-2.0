@@ -86,8 +86,19 @@ ludo-game-isep01/
 │   │   └── types/                    # TypeScript type definitions
 │   └── test/                         # Backend tests
 │
+├── cli/                              # Python CLI client
+│   ├── src/
+│   │   ├── api_client.py             # REST API client
+│   │   ├── websocket_client.py       # WebSocket client for real-time updates
+│   │   └── config.py                 # CLI configuration
+│   ├── main.py                       # CLI entry point
+│   └── requirements.txt              # Python dependencies
+│
 ├── core/                             # Domain core (no external dependencies)
 │   ├── __tests__/                    # Core unit tests
+│   ├── bot/                          # AI/Bot player implementation
+│   │   ├── SimpleBot.ts              # Basic AI player logic
+│   │   └── MoveExecutor.ts           # Bot move execution
 │   ├── domain/                       # Domain events & payloads
 │   ├── models/                       # Domain models
 │   │   ├── Board.ts                  # Game board logic
@@ -114,6 +125,7 @@ ludo-game-isep01/
 │   ├── public/
 │   │   └── rules/                    # Game rules translations (JSON)
 │   └── src/
+│       ├── auth/                     # Keycloak authentication
 │       ├── components/               # Reusable UI components
 │       ├── game/                     # Game logic & rules (TypeScript)
 │       ├── pages/                    # Page components
@@ -121,20 +133,42 @@ ludo-game-isep01/
 │       │   ├── LobbyPage.tsx         # Lobby management
 │       │   ├── LevelsPage.tsx        # Level selection
 │       │   └── RulesPage.tsx         # Rules display
-│       └── styles/                   # Global styles
+│       ├── styles/                   # Global styles
+│       └── utils/                    # Helper utilities
+│
+├── grafana/                          # Monitoring & observability
+│   ├── dashboards/                   # Grafana dashboard configurations
+│   └── datasources/                  # Prometheus datasource config
 │
 ├── keycloak/                         # Keycloak authentication configuration
+│   └── import/                       # Realm import configuration
 │
 ├── scripts/                          # Automation scripts
+│   ├── test_all.sh                   # Complete test suite runner
 │   ├── smoke.sh                      # Smoke test automation
-│   └── ...                           # Other helper scripts
+│   ├── seed_repeatability.sh         # Database seed testing
+│   ├── prisma_validate.sh            # Prisma schema validation
+│   ├── doc_consistency.sh            # Documentation consistency check
+│   └── db_integration.sh             # Database integration tests
 │
 ├── tests/                            # End-to-end tests (Codeception)
-│   └── acceptance/                   # E2E test suites
+│   ├── acceptance/                   # E2E test suites
+│   ├── composer.json                 # Codeception dependencies
+│   └── codeception.yml               # Codeception configuration
 │
+├── .opencode/                        # Opencode AI assistant configuration
+├── docs/                             # Documentation templates
+├── entrypoint.sh                     # Backend container startup script
+├── alerts.yaml                       # Prometheus alerting rules
+├── promotheus.yaml                   # Prometheus scraping configuration
 ├── docker-compose.yml                # Main Docker Compose configuration
-├── docker-compose.test.yml           # Test-specific Docker configuration
-└── package.json                       # Local validation script entrypoints
+├── docker-compose.prod.yml           # Production deployment configuration
+├── docker-compose.test.yml           # E2E test Docker configuration
+├── docker-compose.smoke.yml          # Smoke test Docker configuration
+├── docker-compose.db-test.yml        # Database test Docker configuration
+├── .env.example                      # Environment variables template
+├── .env.vm.example                   # VM deployment environment template
+└── package.json                       # Root npm scripts & dependencies
 ```
 
 ## Technology Stack
@@ -142,14 +176,20 @@ ludo-game-isep01/
 |------|-----------|
 | Backend | Node.js (TypeScript) |
 | Core | TypeScript |
-| Frontend | React |
+| Frontend | React (Vite) |
 | Mobile | Not currently active (the former React Native module was removed) |
-| CLI | Python |
-| Database | PostgreSQL |
+| CLI | Python 3 |
+| Database | PostgreSQL 15 |
+| ORM | Prisma |
 | Authentication | Keycloak |
-| Testing | Codeception |
+| Real-time | Socket.IO |
+| API Documentation | Swagger/OpenAPI |
+| Testing (Backend/Frontend/Core) | Jest, Vitest |
+| Testing (E2E) | Codeception + Selenium |
+| Monitoring | Prometheus + Grafana |
+| Containerization | Docker & Docker Compose |
 | Project Management | Trello |
-| Version Control | GitLab |
+| Version Control | Git |
 
 
 ## Getting Started (Docker)
@@ -167,6 +207,9 @@ docker compose up --build -d
 ### Access services
 - Frontend: http://localhost:5173
 - Backend health: http://localhost:3000/health
+- Backend readiness: http://localhost:3000/ready
+- Backend API docs: http://localhost:3000/api-docs
+- Dice service: http://localhost:3005
 - Keycloak: http://192.168.64.139:8080 (course server, realm `isep-01`)
 - Postgres (main DB): `docker compose exec db-main psql -U ludo -d ludo_main`
 - Postgres (game DB): `docker compose exec db-game psql -U ludo -d ludo_game`
@@ -183,7 +226,8 @@ docker compose down -v
 Notes:
 - Postgres data is stored in the `db_main_data` and `db_game_data` Docker volumes.
 - If a port is already in use, edit the `ports` section in `docker-compose.yml`.
-- The default development Compose file starts frontend, backend, and both databases. The production Compose file also starts the Dice service.
+- The default development Compose file starts frontend, backend, and both databases. The production Compose file also starts the Dice service with health checks.
+- Dice service is built as a separate container in both dev and prod configurations.
 
 ## VM Deployment
 The university VM currently used for shared manual testing is:
@@ -250,6 +294,8 @@ Keycloak must allow the VM frontend URL in the `frontend` client:
 - redirect URI: `http://192.168.64.131:5173/auth/callback`
 - web origin: `http://192.168.64.131:5173`
 
+Backend container uses `entrypoint.sh` to automatically run Prisma migrations on startup.
+
 ## E2E Tests (Codeception)
 The minimal E2E setup uses Codeception + Selenium in Docker.
 
@@ -283,6 +329,26 @@ What it checks right now:
 - `/health` responds with `status: ok`
 - `/api/games` supports list/create/get + 404
 - `/protected` returns 401 without a token (auth boundary sanity; no Keycloak login automation yet)
+
+## CLI Client (Python)
+The CLI client provides a command-line interface for playing Ludo.
+
+Install dependencies:
+```
+cd cli
+pip install -r requirements.txt
+```
+
+Run the CLI:
+```
+python main.py
+```
+
+The CLI supports:
+- REST API communication with backend
+- Real-time updates via WebSocket
+- Game state visualization in terminal
+- Bot player integration
 
 ## Frontend Unit Tests (Vitest + React Testing Library)
 These tests cover the login page reachability flow:
@@ -482,6 +548,19 @@ Defined in `/core/game.types.ts`:
 - `toTile`: number
 - `timestamp`: Date
 
+## Environment Configuration
+Copy the environment template and configure as needed:
+```
+cp .env.example .env
+```
+
+Key environment variables:
+- `KEYCLOAK_URL`: Keycloak server URL
+- `KEYCLOAK_REALM`: Keycloak realm name
+- `CORS_ORIGIN`: Allowed CORS origins
+- `VITE_API_URL`: Backend API URL for frontend
+- `VITE_SOCKET_URL`: WebSocket server URL for frontend
+
 ## DB and DB-Schema Setup
 After pulling, run the following from 'backend/' folder:
 
@@ -496,6 +575,8 @@ After pulling, run the following from 'backend/' folder:
 8. `npx prisma migrate deploy --schema=prisma/main/schema.prisma`
 9. `npx prisma migrate deploy --schema=prisma/game/schema.prisma`
 10. `npx prisma db seed` (demo data)
+
+Note: When running in Docker containers, migrations are automatically applied via `entrypoint.sh`.
 
 To check if the Demo data has been generated
 
@@ -514,6 +595,15 @@ To add a new language, copy `frontend/public/rules/template.json`, rename it to 
 
 The rules page loads the selected language from `/rules/{lang}.json` and saves the selected language in localStorage.
 
+## Docker Configuration
+
+All services are containerized with dedicated Dockerfiles:
+- `backend/Dockerfile` - Node.js backend with Prisma
+- `frontend/Dockerfile` - React/Vite frontend
+- `dice-service/Dockerfile` - Isolated dice microservice
+
+The backend uses `entrypoint.sh` to automatically run database migrations on container startup before starting the server.
+
 ## Docker Production
 
 For Launching the full setup using prod.yaml:
@@ -523,8 +613,9 @@ For Launching the full setup using prod.yaml:
 2. To check if everything is working, `curl http://localhost:3000/ready | jq`  
 -> Response should be "ok" for all four services. For Keycloak to return "ok", the device needs to be in the HAWHof's Network (physically or through VPN)
 
-3. You can shut it down with: `docker compose -f docker-compose.prod.yml down
-(PS: Dice Service is also now served in a Docker Container)
+3. You can shut it down with: `docker compose -f docker-compose.prod.yml down`
+
+Note: Dice service is containerized and started automatically in production configuration.
 
 ---
 
@@ -532,15 +623,17 @@ For Launching the full setup using prod.yaml:
 
 The backend exposes metrics via Prometheus. Grafana visualizes them.
 
+**Note:** Grafana and Prometheus are NOT included in the main `docker-compose.yml`. They must be started manually.
+
+### Configuration Files
+- `promotheus.yaml`: Prometheus scraping configuration (note: filename typo preserved for compatibility)
+- `alerts.yaml`: Prometheus alerting rules
+- `grafana/dashboards/ludo-dashboard.json`: Pre-configured Grafana dashboard
+- `grafana/datasources/datasource.yaml`: Prometheus datasource configuration
+
 ### Start Grafana & Prometheus
 
-**Option A: Using Docker Compose (recommended)**
-
-```bash
-docker-compose up -d
-```
-
-**Option B: Manual start**
+**Manual start**
 
 ```bash
 docker run -d --name ludo-grafana -p 3001:3000 grafana/grafana:latest
@@ -639,7 +732,12 @@ cd ../core && npm run build && cd ../backend
 
 #### `promotheus.yaml` not found
 
-Create `promotheus.yaml` in root folder:
+The file `promotheus.yaml` already exists in the root folder. It configures Prometheus to scrape:
+- Backend metrics on port 3000
+- Dice service metrics on port 3005
+- Node exporter metrics on port 9100
+
+If you need to modify it:
 
 ```yaml
 global:
