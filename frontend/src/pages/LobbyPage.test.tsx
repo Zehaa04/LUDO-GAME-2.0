@@ -147,7 +147,7 @@ describe("LobbyPage", () => {
     expect(localStorage.getItem("player-count")).toBe("2");
   });
 
-  it("uses the lobby host id for add-bot requests from guest sessions", async () => {
+  it("uses the lobby host id and guest id for add-bot requests from guest sessions", async () => {
     localStorage.setItem("ludo-user", "Guest-1234");
     localStorage.setItem("ludo-guest-id", "guest-11111111-1111-4111-8111-111111111111");
     const fetchMock = vi.fn()
@@ -173,7 +173,7 @@ describe("LobbyPage", () => {
     await screen.findByText("AI_RED");
 
     const addBotRequest = fetchMock.mock.calls[1];
-    expect(addBotRequest[1]?.headers).not.toHaveProperty("X-Guest-Id");
+    expect(addBotRequest[1]?.headers).toHaveProperty("X-Guest-Id", "guest-11111111-1111-4111-8111-111111111111");
     expect(JSON.parse(addBotRequest[1]?.body as string)).toMatchObject({ adminId: "player-1" });
   });
 

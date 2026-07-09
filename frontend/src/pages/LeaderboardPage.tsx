@@ -15,6 +15,10 @@ type LeaderboardResponse = {
   requestingPlayer: LeaderboardEntry | null;
 };
 
+function isGuestNickname(value: string | null | undefined): boolean {
+  return Boolean(value && /^Guest(?:-[A-Z0-9]+)?$/i.test(value));
+}
+
 function LeaderboardPage() {
   const navigate = useNavigate();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
@@ -25,12 +29,13 @@ function LeaderboardPage() {
   const nickname = useMemo(() => {
     return localStorage.getItem("ludo-user") || "";
   }, []);
+  const isGuestUser = isGuestNickname(nickname);
 
   useEffect(() => {
     const loadLeaderboard = async () => {
       try {
         setLoading(true);
-        const endpoint = nickname && nickname !== "Guest"
+        const endpoint = nickname && !isGuestUser
           ? `${API_BASE_URL}/api/leaderboard/global?nickname=${encodeURIComponent(nickname)}`
           : `${API_BASE_URL}/api/leaderboard/global`;
 
@@ -63,7 +68,7 @@ function LeaderboardPage() {
             <p className="eyebrow">Leaderboard</p>
             <h1>Top 5 Players</h1>
             <p className="leaderboard-subtitle">
-              {nickname && nickname !== "Guest"
+              {nickname && !isGuestUser
                 ? `Your personal rank is highlighted for ${nickname}.`
                 : "Guest players see the global top 5 ranking."}
             </p>
@@ -78,7 +83,7 @@ function LeaderboardPage() {
           <>
             <div className="leaderboard-list">
               {entries.map((entry) => {
-                const isCurrentUser = nickname && nickname !== "Guest" && entry.nickname === nickname;
+                const isCurrentUser = nickname && !isGuestUser && entry.nickname === nickname;
                 return (
                   <div className={`leaderboard-row ${isCurrentUser ? "is-current" : ""}`} key={entry.rank}>
                     <div className="leaderboard-rank">#{entry.rank}</div>
