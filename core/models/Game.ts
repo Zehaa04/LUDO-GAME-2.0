@@ -167,7 +167,7 @@ export class Game {
 
     if (totalPlayers < 2 || totalPlayers > 4) {
       throw new Error(
-        `Ludo requires 2–4 players total. Got ${totalPlayers}.`
+        `Ludo requires 2-4 players total. Got ${totalPlayers}.`
       );
     }
 

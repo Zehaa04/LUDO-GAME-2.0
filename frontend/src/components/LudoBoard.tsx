@@ -667,6 +667,26 @@ function getPlayerNames() {
   return names;
 }
 
+function getBotPlayerNames() {
+  if (localStorage.getItem("game-mode") !== "bot-match") {
+    return [];
+  }
+
+  try {
+    const botNames = localStorage.getItem("lobby-bot-names");
+    if (botNames) {
+      const parsed = JSON.parse(botNames);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((name) => String(name).trim()).slice(0, 3);
+      }
+    }
+  } catch {
+    return [];
+  }
+
+  return [];
+}
+
 function isBackendFinishedTile(tileId?: string) {
   if (!tileId) return false;
 
@@ -1412,7 +1432,7 @@ function LudoBoard() {
       const createdGame = await createGame(
         selectedLevelNumber,
         getPlayerNames(),
-        0
+        getBotPlayerNames()
       );
 
       const normalizedCreatedGame = normalizeGameSnapshot(createdGame, "", backendSnapshotRef.current);

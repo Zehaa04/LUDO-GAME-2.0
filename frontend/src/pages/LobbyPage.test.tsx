@@ -123,9 +123,7 @@ describe("LobbyPage", () => {
       target: { value: "Friday Match" },
     });
     fireEvent.click(screen.getByRole("button", { name: "3 Players" }));
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "2" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /Level 2 Medium/i }));
     fireEvent.click(screen.getByRole("button", { name: /^Create Lobby$/ }));
 
     await screen.findByText("Friday Match");
@@ -172,15 +170,33 @@ describe("LobbyPage", () => {
     expect(screen.queryByText("Friday Match")).not.toBeInTheDocument();
   });
 
-  it("opens the offline lobby with editable player cards", () => {
+  it("opens the local friends lobby with editable player cards", () => {
     render(<LobbyPage />);
 
     fireEvent.click(screen.getByRole("button", { name: /Play/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Offline Lobby/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Local Friends/i }));
 
-    expect(screen.getByText(/Offline Lobby/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Local Friends/i })).toBeInTheDocument();
     expect(screen.getByText(/Fox/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Add Player/i })).toBeInTheDocument();
+  });
+
+  it("starts a bot match with selected backend bot opponents", () => {
+    localStorage.setItem("ludo-user", "Emrah");
+    render(<LobbyPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Play Bots/i }));
+    fireEvent.click(screen.getByRole("button", { name: /2 Bots/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Level 3 Hard/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Start Bot Match/i }));
+
+    expect(localStorage.getItem("game-mode")).toBe("bot-match");
+    expect(localStorage.getItem("player-count")).toBe("3");
+    expect(localStorage.getItem("ludo-level")).toBe("3");
+    expect(localStorage.getItem("lobby-player-names")).toBe(JSON.stringify(["Emrah"]));
+    expect(localStorage.getItem("lobby-bot-names")).toBe(JSON.stringify(["Turtle", "Owl"]));
+    expect(mockNavigate).toHaveBeenCalledWith("/game");
   });
 
   it("stores selected player count when starting AI mode", () => {

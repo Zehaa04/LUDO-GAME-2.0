@@ -11,6 +11,7 @@ const levelEnum = z.number().int().min(0).max(4);
 const createGameSchema = z.object({
   /** Optional list of player names to seat immediately */
   playerNames: z.array(z.string().min(1).max(50)).min(1).max(4).optional(),
+  botPlayerNames: z.array(z.string().min(1).max(50)).max(3).optional().default([]),
   level: levelEnum.optional().default(0),
 });
 
@@ -145,7 +146,7 @@ export class GamesController {
       return;
     }
 
-    const { playerNames, level } = parsed.data;
+    const { playerNames, botPlayerNames, level } = parsed.data;
     const safeLevel = ([0, 1, 2, 3, 4].includes(level) ? level : 0) as
       | 0
       | 1
@@ -164,7 +165,14 @@ export class GamesController {
       names = ["Player 1", "Player 2"];
     }
 
-    const game = await this.gameService.createGame(names, safeLevel);
+    if (names.length + botPlayerNames.length < 2 || names.length + botPlayerNames.length > 4) {
+      res.status(400).json({ error: "A game needs 2-4 total players." });
+      return;
+    }
+
+    const game = botPlayerNames.length > 0
+      ? await this.gameService.createGameWithBots(names, botPlayerNames, safeLevel)
+      : await this.gameService.createGame(names, safeLevel);
     const gameView = await this.gameService.getGameViewById(game.id) ?? game;
     this.realtimePublisher?.gameCreated(gameView);
     res.status(201).json(gameView);

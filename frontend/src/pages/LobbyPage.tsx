@@ -22,7 +22,8 @@ function LobbyPage() {
         localStorage.removeItem("joined-room");
         localStorage.setItem("player-count", String(players));
 
-        if (localStorage.getItem("game-mode") === "offline") {
+        const gameMode = localStorage.getItem("game-mode");
+        if (gameMode === "offline" || gameMode === "bot-match") {
           const level = Number(localStorage.getItem("ludo-level") || "0");
           localStorage.setItem(
             "ludo-settings",

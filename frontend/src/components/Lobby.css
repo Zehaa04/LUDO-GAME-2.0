@@ -420,6 +420,10 @@
   animation: modalPop 0.25s ease;
 }
 
+.wide-modal {
+  max-width: 880px;
+}
+
 .create-room-modal h2 {
   margin: 0;
   font-size: 36px;
@@ -506,7 +510,7 @@
 
 .play-option-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 14px;
   margin-top: 18px;
   align-items: stretch;
@@ -576,6 +580,154 @@
 .add-player-btn {
   margin-top: 12px;
   width: 100%;
+}
+
+.bot-preview-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.bot-preview-list span {
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(96, 165, 250, 0.14);
+  border: 1px solid rgba(147, 197, 253, 0.22);
+  color: #dbeafe;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.level-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.level-choice-card {
+  position: relative;
+  min-height: 190px;
+  padding: 15px;
+  border-radius: 20px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.07);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.level-choice-card:hover,
+.level-choice-card.active {
+  transform: translateY(-2px);
+  border-color: rgba(255, 221, 99, 0.72);
+  background: rgba(255,255,255,0.11);
+  box-shadow: 0 16px 38px rgba(0,0,0,0.28);
+}
+
+.level-choice-card.active::after {
+  content: "";
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #ffdd63;
+  box-shadow: 0 0 0 5px rgba(255, 221, 99, 0.16);
+}
+
+.level-choice-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.level-choice-icon {
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.14);
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.level-choice-number {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: rgba(255, 221, 99, 0.15);
+  color: #ffdd63;
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.level-choice-difficulty {
+  display: block;
+  margin-bottom: 8px;
+  color: #bfdbfe;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.level-choice-card strong {
+  display: block;
+  min-height: 42px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.level-choice-rules {
+  display: block;
+  margin-top: 12px;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 650;
+}
+
+.level-choice-0 {
+  background:
+    radial-gradient(circle at top right, rgba(97, 145, 255, 0.28), transparent 48%),
+    rgba(255,255,255,0.07);
+}
+
+.level-choice-1 {
+  background:
+    radial-gradient(circle at top right, rgba(161, 106, 255, 0.28), transparent 48%),
+    rgba(255,255,255,0.07);
+}
+
+.level-choice-2 {
+  background:
+    radial-gradient(circle at top right, rgba(245, 158, 11, 0.26), transparent 48%),
+    rgba(255,255,255,0.07);
+}
+
+.level-choice-3 {
+  background:
+    radial-gradient(circle at top right, rgba(248, 113, 113, 0.26), transparent 48%),
+    rgba(255,255,255,0.07);
+}
+
+.level-choice-4 {
+  background:
+    radial-gradient(circle at top right, rgba(34, 197, 94, 0.22), transparent 48%),
+    rgba(255,255,255,0.07);
 }
 
 /* =========================
