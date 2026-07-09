@@ -6,6 +6,23 @@ export const GameStatus = {
   Cancelled: "Cancelled",
 } as const;
 
+// Keep the mapped integration client compatible with the generated Prisma
+// module used by production adapters.
+export const GameFormat = {
+  Individual: "Individual",
+  OneVOne: "OneVOne",
+  OneVTeam: "OneVTeam",
+  TeamVTeam: "TeamVTeam",
+  OneVAI: "OneVAI",
+  OneVAITeam: "OneVAITeam",
+  TeamVAITeam: "TeamVAITeam",
+} as const;
+
+export const Mode = {
+  Offline: "Offline",
+  Online: "Online",
+} as const;
+
 const toDbGameStatus = (status: string) => (status === GameStatus.InProgress ? "In-progress" : status);
 const fromDbGameStatus = (status: string) => (status === "In-progress" ? GameStatus.InProgress : status);
 

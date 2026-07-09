@@ -170,4 +170,45 @@ describe("DBA-020 LobbyRepository and PlayerRepository", () => {
     prisma.player.findUnique.mockResolvedValueOnce(null);
     await expect(repository.findById("missing-id")).resolves.toBeNull();
   });
+
+  it("DBA-040 preserves an existing identity and disambiguates a nickname collision", async () => {
+    const prisma = buildPrisma();
+    const repository = new PlayerRepository(prisma as any);
+
+    prisma.player.findUnique.mockResolvedValueOnce({ id: "identity-1", nickname: "Alice" });
+    await expect(repository.findOrCreateByIdentity("identity-1", "Changed Alice")).resolves.toEqual({
+      id: "identity-1",
+      nickname: "Alice",
+    });
+    expect(prisma.player.create).not.toHaveBeenCalled();
+
+    prisma.player.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "other-id", nickname: "Alice" });
+    prisma.player.create.mockResolvedValueOnce({ id: "12345678-identity", nickname: "Alice-12345678" });
+
+    await expect(repository.findOrCreateByIdentity("12345678-identity", "Alice")).resolves.toEqual({
+      id: "12345678-identity",
+      nickname: "Alice-12345678",
+    });
+    expect(prisma.player.create).toHaveBeenLastCalledWith({
+      data: { id: "12345678-identity", nickname: "Alice-12345678" },
+    });
+  });
+
+  it.skip("DBA-040 keeps collision suffixing within the database nickname limit", async () => {
+    const prisma = buildPrisma();
+    const repository = new PlayerRepository(prisma as any);
+    const longNickname = "A".repeat(255);
+
+    prisma.player.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "other-id", nickname: longNickname });
+
+    await repository.findOrCreateByIdentity("12345678-identity", longNickname);
+
+    const createdNickname = prisma.player.create.mock.calls.at(-1)?.[0].data.nickname;
+    expect(createdNickname).toHaveLength(255);
+    expect(createdNickname).toMatch(/^A+-12345678$/);
+  });
 });

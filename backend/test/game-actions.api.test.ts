@@ -25,6 +25,9 @@ const gameState = {
 const buildApp = (overrides: Partial<Record<keyof GameService, jest.Mock>> = {}) => {
   const gameService = {
     getGameViewById: jest.fn().mockResolvedValue(undefined),
+    createGame: jest.fn().mockResolvedValue(gameState),
+    createGameWithBots: jest.fn().mockResolvedValue(gameState),
+    activateGame: jest.fn().mockResolvedValue(gameState),
     rollDice: jest.fn().mockResolvedValue({ diceValue: 6, gameState }),
     movePiece: jest.fn().mockResolvedValue({
       valid: true,
@@ -216,5 +219,58 @@ describe("API-020 game action endpoints", () => {
     expect(gameService.movePiece).not.toHaveBeenCalled();
     expect(gameService.skipTurn).not.toHaveBeenCalled();
     expect(realtimePublisher.gameUpdated).not.toHaveBeenCalled();
+  });
+});
+
+describe("API-041 create and activate game contracts", () => {
+  it("rejects invalid total player counts before creating a game", async () => {
+    const { app, gameService } = buildApp();
+
+    const tooFew = await request(app)
+      .post("/api/games")
+      .send({ playerNames: ["Alice"], botPlayerNames: [] });
+    const tooMany = await request(app)
+      .post("/api/games")
+      .send({ playerNames: ["Alice", "Bob", "Carol", "Denny"], botPlayerNames: ["AI_RED"] });
+
+    expect(tooFew).toMatchObject({ status: 400, body: { error: "A game needs 2-4 total players." } });
+    expect(tooMany).toMatchObject({ status: 400, body: { error: "A game needs 2-4 total players." } });
+    expect(gameService.createGame).not.toHaveBeenCalled();
+    expect(gameService.createGameWithBots).not.toHaveBeenCalled();
+  });
+
+  it("uses the authenticated display name for the first human slot and creates bot games", async () => {
+    const { app, gameService, realtimePublisher } = buildApp();
+
+    const res = await request(app)
+      .post("/api/games")
+      .set("Authorization", "Bearer token")
+      .send({ playerNames: ["Spoofed", "Bob"], botPlayerNames: ["AI_RED"], level: 2 });
+
+    expect(res.status).toBe(201);
+    expect(gameService.createGameWithBots).toHaveBeenCalledWith(
+      ["KeycloakAlice", "Bob"],
+      ["AI_RED"],
+      2,
+    );
+    expect(realtimePublisher.gameCreated).toHaveBeenCalledWith(gameState);
+  });
+
+  it("activates a persisted game and reports a missing persisted game", async () => {
+    const { app, gameService } = buildApp();
+
+    const activated = await request(app).post("/api/games/game-1/activate");
+    expect(activated).toMatchObject({
+      status: 200,
+      body: { message: "Game activated", gameState },
+    });
+    expect(gameService.activateGame).toHaveBeenCalledWith("game-1");
+
+    gameService.activateGame.mockResolvedValueOnce(null);
+    const missing = await request(app).post("/api/games/missing/activate");
+    expect(missing).toMatchObject({
+      status: 404,
+      body: { error: "Game not found in database" },
+    });
   });
 });

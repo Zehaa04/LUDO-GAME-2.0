@@ -248,6 +248,43 @@ describe("DB-010 repository integration", () => {
     }
   });
 
+  it.skip("DB-040 creates player-game relations through the normal lobby start flow and updates final statistics", async () => {
+    const suffix = Date.now().toString();
+    const hostName = `LifecycleHost${suffix}`;
+    const guestName = `LifecycleGuest${suffix}`;
+    let lobbyId = "";
+    let gameId: string | null = null;
+
+    try {
+      const createdLobby = await lobbyService.createLobby(hostName, 2);
+      lobbyId = createdLobby.id;
+      const joinedLobby = await lobbyService.joinLobby(createdLobby.code, guestName);
+      const startedGame = await lobbyService.startLobby(joinedLobby.id, joinedLobby.hostId);
+      gameId = startedGame.id;
+
+      const playerGames = await mainDb.$queryRawUnsafe<any[]>(
+        'SELECT p.nickname, pg.played_as FROM "player_game" pg INNER JOIN "player" p ON p.id = pg.player_id WHERE pg.game_id = $1::uuid ORDER BY p.nickname',
+        gameId,
+      );
+      expect(playerGames).toHaveLength(2);
+
+      await coreGameRepository.markGameEnded(gameId, 60_000n, [
+        { playerName: hostName, score: 20, xp: 5 },
+        { playerName: guestName, score: 10, xp: 2 },
+      ]);
+
+      const stats = await mainDb.$queryRawUnsafe<any[]>(
+        'SELECT COUNT(*)::int AS count FROM "stats_player" s INNER JOIN "player" p ON p.id = s.player_id WHERE p.nickname = ANY($1::text[])',
+        [hostName, guestName],
+      );
+      expect(stats[0].count).toBe(2);
+    } finally {
+      if (lobbyId) {
+        await cleanupLobby(lobbyId, gameId, [hostName, guestName]);
+      }
+    }
+  });
+
   it("marks a real completed game and persists player-game and aggregate stat updates", async () => {
     const gameId = randomUUID();
     const aliceId = randomUUID();

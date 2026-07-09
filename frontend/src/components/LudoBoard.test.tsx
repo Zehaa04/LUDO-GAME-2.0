@@ -49,6 +49,11 @@ const createSnapshot = (overrides: Record<string, unknown> = {}) => ({
 describe("LudoBoard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    gameApi.createGame.mockReset();
+    gameApi.getGame.mockReset();
+    gameApi.rollDice.mockReset();
+    gameApi.movePiece.mockReset();
+    gameApi.skipMove.mockReset();
     localStorage.clear();
     window.history.replaceState({}, "", "/game");
     localStorage.setItem("ludo-user", "Guest");
@@ -367,8 +372,6 @@ describe("LudoBoard", () => {
     expect(normalized.players[1].color).toBe("yellow");
   });
 
-  });
-
   it("renders backend player names in player cards instead of overriding them with saved local names", async () => {
     localStorage.setItem("ludo-user", "Guest");
     gameApi.createGame.mockResolvedValue(
@@ -429,5 +432,57 @@ describe("LudoBoard", () => {
     expect(normalized.players[0].figures[0].currentTileId).toBe("TRACK_0");
     expect(normalized.players[1].figures).toHaveLength(1);
     expect(normalized.players[1].figures[0].currentTileId).toBe("TRACK_13");
-  }
-);
+  });
+
+  it("shows pending dice feedback and prevents duplicate roll requests", async () => {
+    let resolveRoll: ((snapshot: any) => void) | undefined;
+    const pendingRoll = new Promise((resolve) => {
+      resolveRoll = resolve;
+    });
+    gameApi.rollDice.mockReturnValueOnce(pendingRoll);
+
+    render(<LudoBoard />);
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
+
+    expect(screen.getByRole("button", { name: "Roll dice for Guest" })).toBeDisabled();
+    expect(gameApi.rollDice).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Roll dice for Guest" }));
+    expect(gameApi.rollDice).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveRoll?.(createSnapshot({ lastDiceValue: 4 }));
+    });
+    expect(await screen.findByText("Guest: move")).toBeInTheDocument();
+  });
+
+  it("recovers from a failed dice request so the player can retry", async () => {
+    gameApi.rollDice.mockRejectedValueOnce(new Error("dice service unavailable"));
+    render(<LudoBoard />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Roll dice for Guest" }));
+
+    expect(await screen.findByText("Error")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Roll dice for Guest" })).toBeEnabled());
+  });
+
+  it("keeps pass-and-play actions on one offline screen after the turn advances", async () => {
+    localStorage.setItem("game-mode", "offline");
+    gameApi.rollDice
+      .mockResolvedValueOnce(createSnapshot({ lastDiceValue: 4 }))
+      .mockResolvedValueOnce(createSnapshot({ currentPlayerName: "Turtle", lastDiceValue: 6 }));
+    gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle", lastDiceValue: null }));
+
+    render(<LudoBoard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Roll dice for Guest" }));
+    await screen.findByText("Guest: move");
+    fireEvent.click(screen.getByRole("button", { name: "Skip turn if no valid move is possible" }));
+
+    const nextTurnRoll = await screen.findByRole("button", { name: "Roll dice for Turtle" });
+    expect(nextTurnRoll).toBeEnabled();
+    fireEvent.click(nextTurnRoll);
+
+    await waitFor(() => expect(gameApi.rollDice).toHaveBeenLastCalledWith("game-1", "Turtle"));
+  });
+
+});

@@ -130,4 +130,38 @@ describe("BotService", () => {
 
     await expect(service.handleTurnChange("game-1")).resolves.toEqual([]);
   });
+
+  it("SVC-042 skips a bot turn after a bot decision failure and releases the game", async () => {
+    const makeSmartMove = jest.fn().mockRejectedValue(new Error("bot decision failed"));
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove });
+
+    const afterRoll = { ...botSnapshot, lastDiceValue: 2 };
+    const afterSkip = { ...humanSnapshot, currentPlayerName: "Alice" };
+    const game = {
+      getGameEngine: jest.fn().mockReturnValue({}),
+      getSnapshot: jest
+        .fn()
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(afterRoll)
+        .mockReturnValueOnce(afterSkip)
+        .mockReturnValue(afterSkip),
+      rollDice: jest.fn().mockResolvedValue(2),
+      skipMove: jest.fn().mockReturnValue(afterSkip),
+    } as any;
+    const service = new BotService({ roll: jest.fn() }, eventRepository);
+
+    service.addBot("game-1", game);
+    const turns = await service.handleTurnChange("game-1");
+
+    expect(makeSmartMove).toHaveBeenCalledTimes(1);
+    expect(game.skipMove).toHaveBeenCalledWith("AI_1");
+    expect(turns).toEqual([]);
+    expect(eventRepository.saveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "TURN_SKIPPED",
+        payload: { playerId: "AI_1" },
+      }),
+    );
+  });
 });
