@@ -186,6 +186,7 @@ const ACTION_DEDUPE_WINDOW_MS = 2500;
 const DICE_DISPLAY_VISIBLE_MS = 2200;
 const DICE_ROLL_ANIMATION_MS = 850;
 const DICE_ROLL_FRAME_MS = 90;
+const AUTO_SKIP_DELAY_MS = 1800;
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => {
@@ -1257,6 +1258,27 @@ function LudoBoard() {
     return `${backendSnapshot.currentPlayerName}: move`;
   }, [backendSnapshot, connectionError, statusMessage]);
 
+  const formatActionMessage = (message: string) => {
+    const cleanedMessage = message.trim();
+
+    const movedMatch = cleanedMessage.match(/^(.+?) moved (?:a piece|piece \d+)(?: to tile .+)?$/i);
+    if (movedMatch) {
+      return `${movedMatch[1]} moved a piece`;
+    }
+
+    const capturedMatch = cleanedMessage.match(/^(.+?) captured (.+?)'s piece(?: \d+)?(?: on tile .+)?$/i);
+    if (capturedMatch) {
+      return `${capturedMatch[1]} captured ${capturedMatch[2]}'s piece`;
+    }
+
+    const skippedMatch = cleanedMessage.match(/^(.+?) skipped (?:turn|the turn)$/i);
+    if (skippedMatch) {
+      return `${skippedMatch[1]} skipped the turn`;
+    }
+
+    return cleanedMessage;
+  };
+
   const pushAction = (
     message: string,
     type: ActionEntry["type"],
@@ -1264,10 +1286,11 @@ function LudoBoard() {
     color?: Color
   ) => {
     const now = Date.now();
+    const actionMessage = formatActionMessage(message);
     setActionHistory((prev) => {
       const alreadyShown = prev.some(
         (action) =>
-          action.message === message &&
+          action.message === actionMessage &&
           action.type === type &&
           now - action.timestamp < ACTION_DEDUPE_WINDOW_MS
       );
@@ -1279,7 +1302,7 @@ function LudoBoard() {
       return [
         {
           id: now + Math.floor(Math.random() * 1000),
-          message,
+          message: actionMessage,
           type,
           cellKey,
           color,
@@ -1374,8 +1397,6 @@ function LudoBoard() {
       }
       return;
     }
-
-    showDiceValue(snapshot.lastDiceValue);
   };
 
   const showGameplayEvent = (
@@ -1384,14 +1405,15 @@ function LudoBoard() {
     color?: Color,
     addToHistory = true
   ) => {
-    setStatusMessage(message);
+    const actionMessage = formatActionMessage(message);
+    setStatusMessage(actionMessage);
     setRecentEvent({
-      message,
+      message: actionMessage,
       timestamp: Date.now(),
     });
 
     if (addToHistory) {
-      pushAction(message, type, undefined, color);
+      pushAction(actionMessage, type, undefined, color);
     }
 
     if (eventTimeoutRef.current) {
@@ -1402,6 +1424,60 @@ function LudoBoard() {
       setRecentEvent(null);
       eventTimeoutRef.current = null;
     }, AI_EVENT_VISIBLE_MS);
+  };
+
+  const getRealtimeActionType = (eventType: unknown): ActionEntry["type"] => {
+    switch (String(eventType ?? "").toUpperCase()) {
+      case "DICE_ROLLED":
+        return "roll";
+      case "TURN_SKIPPED":
+        return "skip";
+      case "PIECE_CAPTURED":
+        return "capture";
+      case "PIECE_MOVED":
+        return "move";
+      default:
+        return "move";
+    }
+  };
+
+  const getRealtimeActionColor = (event: any): Color | undefined => {
+    if (event?.playerColor) {
+      return normalizeColor(event.playerColor);
+    }
+
+    const player = backendSnapshotRef.current?.players?.find((entry) =>
+      namesMatch(entry.name, String(event?.playerId ?? event?.playerName ?? "")),
+    );
+    return player ? normalizeColor(player.color) : undefined;
+  };
+
+  const refreshGameStateAfterActionError = async (message: string) => {
+    const shouldRefresh =
+      message === "Forbidden player action" ||
+      /^Not .+'s turn\. Current: .+\.$/.test(message) ||
+      message === "Dice must be rolled before a move request." ||
+      message.startsWith("Dice mismatch.") ||
+      message === "Cannot skip before rolling dice." ||
+      message.startsWith("Cannot skip");
+
+    if (!shouldRefresh || !backendGameId) {
+      return false;
+    }
+
+    try {
+      const latestGame = await getGame(backendGameId);
+      const normalizedLatestGame = normalizeGameSnapshot(
+        latestGame,
+        backendGameId,
+        backendSnapshotRef.current,
+      );
+      commitBackendSnapshot(normalizedLatestGame);
+      setStatusMessage(`${message} Game state refreshed.`);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   useEffect(() => {
@@ -1791,8 +1867,17 @@ function LudoBoard() {
       if (event?.type === "DICE_ROLLED") {
         showDiceValue(event?.diceValue);
       }
-      if (event?.message) {
-        setStatusMessage(String(event.message));
+
+      const actionMessage = event?.actionMessage || event?.message;
+      if (actionMessage) {
+        const message = String(actionMessage);
+        setStatusMessage(message);
+        pushAction(
+          message,
+          getRealtimeActionType(event?.type),
+          undefined,
+          getRealtimeActionColor(event),
+        );
       }
     }, backendGameId);
 
@@ -1880,6 +1965,7 @@ function LudoBoard() {
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId, backendSnapshotRef.current);
 
       commitBackendSnapshot(normalizedSnapshot);
+      showDiceValue(normalizedSnapshot.lastDiceValue);
       pushAction(
         `${normalizedSnapshot.currentPlayerName} rolled ${normalizedSnapshot.lastDiceValue}`,
         "roll",
@@ -1905,7 +1991,9 @@ function LudoBoard() {
         error instanceof Error ? error.message : "Roll dice failed.";
 
       setConnectionError(message);
-      setStatusMessage(message);
+      if (!(await refreshGameStateAfterActionError(message))) {
+        setStatusMessage(message);
+      }
       clearDiceValue();
       playGameSound("error");
     } finally {
@@ -2042,7 +2130,9 @@ function LudoBoard() {
       const message = error instanceof Error ? error.message : "Move failed.";
 
       setConnectionError(message);
-      setStatusMessage(message);
+      if (!(await refreshGameStateAfterActionError(message))) {
+        setStatusMessage(message);
+      }
       playGameSound("error");
     } finally {
       setIsBusy(false);
@@ -2083,7 +2173,9 @@ function LudoBoard() {
           : "Cannot skip — a valid move exists. You must move a piece.";
 
       setConnectionError(message);
-      setStatusMessage(message);
+      if (!(await refreshGameStateAfterActionError(message))) {
+        setStatusMessage(message);
+      }
       playGameSound("error");
     } finally {
       setIsBusy(false);
@@ -2151,7 +2243,7 @@ function LudoBoard() {
           void handleSkipMove(backendSnapshotRef.current);
         }
       })();
-    }, 1200);
+    }, AUTO_SKIP_DELAY_MS);
 
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2690,6 +2782,11 @@ function LudoBoard() {
 
           <div className="action-history-card side-panel-card">
             <div className="action-history-header">Recent actions</div>
+            {recentEvent && (
+              <div className="recent-action-notice">
+                {recentEvent.message}
+              </div>
+            )}
             <ul>
               {actionHistory.length > 0 ? (
                 actionHistory.map((entry) => (
@@ -2755,13 +2852,6 @@ function LudoBoard() {
             </button>
           </section>
         </section>
-
-        {/* Event notification card for AI moves and random events */}
-        {recentEvent && (
-          <div className="event-notification-card">
-            <p>{recentEvent.message}</p>
-          </div>
-        )}
 
         <aside className="player-side player-side-right">
           {renderPlayerCard("blue")}

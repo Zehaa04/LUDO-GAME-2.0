@@ -240,6 +240,18 @@ export const swaggerSpec = {
         responses: { "200": { description: "Updated LobbyState" }, "403": { description: "Forbidden" }, "404": { description: "Not found" } },
       },
     },
+    "/api/lobby/{id}/leave": {
+      post: {
+        summary: "Leave lobby",
+        tags: ["Lobby"],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { type: "object", properties: { playerId: { type: "string" }, playerName: { type: "string" } } } } },
+        },
+        responses: { "200": { description: "Updated LobbyState" }, "204": { description: "Lobby closed" }, "400": { description: "Validation error" }, "404": { description: "Not found" } },
+      },
+    },
     "/api/lobby/{id}/start": {
       post: {
         summary: "Start game (admin only)",

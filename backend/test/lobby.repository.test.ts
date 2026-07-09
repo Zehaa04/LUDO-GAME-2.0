@@ -31,6 +31,7 @@ const buildPrisma = () => ({
   },
   playerLobby: {
     create: jest.fn().mockResolvedValue(undefined),
+    findUnique: jest.fn().mockResolvedValue({ ownerId: "owner-1" }),
     delete: jest.fn().mockResolvedValue(undefined),
   },
   player: {
@@ -127,6 +128,12 @@ describe("DBA-020 LobbyRepository and PlayerRepository", () => {
     await repository.addPlayerToLobby("lobby-1", "player-1");
     expect(prisma.playerLobby.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ lobbyId: "lobby-1", playerId: "player-1", host: false }),
+    });
+
+    await expect(repository.getLobbyPlayerOwner("lobby-1", "player-1")).resolves.toBe("owner-1");
+    expect(prisma.playerLobby.findUnique).toHaveBeenCalledWith({
+      where: { playerId_lobbyId: { playerId: "player-1", lobbyId: "lobby-1" } },
+      select: { ownerId: true },
     });
 
     await repository.removePlayerFromLobby("lobby-1", "player-1");

@@ -44,6 +44,7 @@ const buildApp = (overrides: Partial<Record<keyof LobbyService, jest.Mock>> = {}
     getLobbyById: jest.fn().mockResolvedValue(lobby),
     joinLobby: jest.fn().mockResolvedValue(lobby),
     kickPlayer: jest.fn().mockResolvedValue(lobby),
+    leaveLobby: jest.fn().mockResolvedValue(lobby),
     addBotToLobby: jest.fn().mockResolvedValue(lobby),
     startLobby: jest.fn().mockResolvedValue(game),
     deleteLobby: jest.fn().mockResolvedValue(undefined),
@@ -135,20 +136,30 @@ describe("API-021 lobby routes", () => {
       .delete("/api/lobby/lobby-1/player/bob-id")
       .send({ adminId: "host-id" });
     expect(kickRes.status).toBe(200);
-    expect(lobbyService.kickPlayer).toHaveBeenCalledWith("lobby-1", "bob-id", "host-id");
+    expect(lobbyService.kickPlayer).toHaveBeenCalledWith(
+      "lobby-1",
+      "bob-id",
+      expect.objectContaining({ playerId: "host-id" }),
+    );
 
     const startRes = await request(app)
       .post("/api/lobby/lobby-1/start")
       .send({ adminId: "host-id" });
     expect(startRes.status).toBe(201);
     expect(startRes.body).toMatchObject({ id: "game-1", status: "ACTIVE" });
-    expect(lobbyService.startLobby).toHaveBeenCalledWith("lobby-1", "host-id");
+    expect(lobbyService.startLobby).toHaveBeenCalledWith(
+      "lobby-1",
+      expect.objectContaining({ playerId: "host-id" }),
+    );
 
     const deleteRes = await request(app)
       .delete("/api/lobby/lobby-1")
       .send({ adminId: "host-id" });
     expect(deleteRes.status).toBe(204);
-    expect(lobbyService.deleteLobby).toHaveBeenCalledWith("lobby-1", "host-id");
+    expect(lobbyService.deleteLobby).toHaveBeenCalledWith(
+      "lobby-1",
+      expect.objectContaining({ playerId: "host-id" }),
+    );
   });
 
   it("uses the authenticated subject for host actions", async () => {
@@ -167,9 +178,19 @@ describe("API-021 lobby routes", () => {
       .set("Authorization", "Bearer token")
       .send({ adminId: "body-player" });
 
-    expect(lobbyService.kickPlayer).toHaveBeenCalledWith("lobby-1", "bob-id", "auth-player");
-    expect(lobbyService.startLobby).toHaveBeenCalledWith("lobby-1", "auth-player");
-    expect(lobbyService.addBotToLobby).toHaveBeenCalledWith("lobby-1", "auth-player");
+    expect(lobbyService.kickPlayer).toHaveBeenCalledWith(
+      "lobby-1",
+      "bob-id",
+      { playerId: "auth-player", ownerId: "auth-player" },
+    );
+    expect(lobbyService.startLobby).toHaveBeenCalledWith(
+      "lobby-1",
+      { playerId: "auth-player", ownerId: "auth-player" },
+    );
+    expect(lobbyService.addBotToLobby).toHaveBeenCalledWith(
+      "lobby-1",
+      { playerId: "auth-player", ownerId: "auth-player" },
+    );
   });
 
   it("allows a guest host to add a bot with the lobby host id", async () => {
@@ -177,10 +198,80 @@ describe("API-021 lobby routes", () => {
 
     const res = await request(app)
       .post("/api/lobby/lobby-1/add-bot")
+      .set("X-Guest-Id", "guest-11111111-1111-4111-8111-111111111111")
       .send({ adminId: "host-id" });
 
     expect(res.status).toBe(200);
-    expect(lobbyService.addBotToLobby).toHaveBeenCalledWith("lobby-1", "host-id");
+    expect(lobbyService.addBotToLobby).toHaveBeenCalledWith(
+      "lobby-1",
+      {
+        playerId: "host-id",
+        ownerId: "guest-11111111-1111-4111-8111-111111111111",
+      },
+    );
+  });
+
+  it("allows a guest host to kick, start, and delete with the lobby host id", async () => {
+    const { app, lobbyService } = buildApp();
+
+    await request(app)
+      .delete("/api/lobby/lobby-1/player/bob-id")
+      .set("X-Guest-Id", "guest-11111111-1111-4111-8111-111111111111")
+      .send({ adminId: "host-id" });
+    await request(app)
+      .post("/api/lobby/lobby-1/start")
+      .set("X-Guest-Id", "guest-11111111-1111-4111-8111-111111111111")
+      .send({ adminId: "host-id" });
+    await request(app)
+      .delete("/api/lobby/lobby-1")
+      .set("X-Guest-Id", "guest-11111111-1111-4111-8111-111111111111")
+      .send({ adminId: "host-id" });
+
+    const guestHostActor = {
+      playerId: "host-id",
+      ownerId: "guest-11111111-1111-4111-8111-111111111111",
+    };
+    expect(lobbyService.kickPlayer).toHaveBeenCalledWith("lobby-1", "bob-id", guestHostActor);
+    expect(lobbyService.startLobby).toHaveBeenCalledWith("lobby-1", guestHostActor);
+    expect(lobbyService.deleteLobby).toHaveBeenCalledWith("lobby-1", guestHostActor);
+  });
+
+  it("removes a player from a lobby when they leave", async () => {
+    const { app, lobbyService, lobbyRealtimePublisher } = buildApp();
+
+    const res = await request(app)
+      .post("/api/lobby/lobby-1/leave")
+      .set("X-Guest-Id", "guest-22222222-2222-4222-8222-222222222222")
+      .send({ playerId: "bob-id", playerName: "Bob" });
+
+    expect(res.status).toBe(200);
+    expect(lobbyService.leaveLobby).toHaveBeenCalledWith(
+      "lobby-1",
+      "bob-id",
+      {
+        playerId: "bob-id",
+        ownerId: "guest-22222222-2222-4222-8222-222222222222",
+      },
+    );
+    expect(lobbyRealtimePublisher.lobbyUpdated).toHaveBeenCalledWith(lobby);
+  });
+
+  it("broadcasts a lobby deletion when the leaving player closes the lobby", async () => {
+    const { app, lobbyService, lobbyRealtimePublisher } = buildApp({
+      leaveLobby: jest.fn().mockResolvedValue(null),
+    });
+
+    const res = await request(app)
+      .post("/api/lobby/lobby-1/leave")
+      .send({ playerId: "host-id" });
+
+    expect(res.status).toBe(204);
+    expect(lobbyService.leaveLobby).toHaveBeenCalledWith(
+      "lobby-1",
+      "host-id",
+      expect.objectContaining({ playerId: "host-id" }),
+    );
+    expect(lobbyRealtimePublisher.lobbyDeleted).toHaveBeenCalledWith("lobby-1");
   });
 
   it.each([
@@ -193,6 +284,7 @@ describe("API-021 lobby routes", () => {
     ["start", () => request(buildApp().app).post("/api/lobby/lobby-1/start").send({})],
     ["delete", () => request(buildApp().app).delete("/api/lobby/lobby-1").send({})],
     ["add bot", () => request(buildApp().app).post("/api/lobby/lobby-1/add-bot").send({})],
+    ["leave", () => request(buildApp().app).post("/api/lobby/lobby-1/leave").send({})],
   ])("returns 400 for invalid %s payloads", async (_name, requestFactory) => {
     const res = await requestFactory();
     expect(res.status).toBe(400);

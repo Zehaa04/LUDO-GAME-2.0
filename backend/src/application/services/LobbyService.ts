@@ -24,6 +24,11 @@ export interface LobbyState {
   createdAt: Date;
 }
 
+export interface LobbyActor {
+  playerId?: string;
+  ownerId?: string;
+}
+
 /**
  * Production-ready lobby service with database persistence.
  * Lobbies are pre-game waiting rooms. A lobby transitions to STARTED when
@@ -46,7 +51,13 @@ export class LobbyService {
     hostPlayerId?: string,
     ownerId?: string,
   ): Promise<LobbyState> {
-    const lobby = await this.lobbyRepository.createLobby(hostName, level, this.prisma, hostPlayerId || undefined);
+    const lobby = await this.lobbyRepository.createLobby(
+      hostName,
+      level,
+      this.prisma,
+      hostPlayerId || undefined,
+      ownerId,
+    );
     this.rememberLobbyOwner(lobby.id, hostName, ownerId);
     return lobby;
   }
@@ -81,7 +92,7 @@ export class LobbyService {
         player = await this.playerRepository.findOrCreateByNickname(playerName, tx);
       }
 
-      await this.lobbyRepository.addPlayerToLobby(lobby.id, player.id, tx);
+      await this.lobbyRepository.addPlayerToLobby(lobby.id, player.id, tx, ownerId);
 
       const updatedLobby = await this.lobbyRepository.getLobbyById(lobby.id, tx);
       if (!updatedLobby) throw new Error("Failed to fetch updated lobby after join");
@@ -94,18 +105,17 @@ export class LobbyService {
   async kickPlayer(
     lobbyId: string,
     playerId: string,
-    adminId: string,
+    actor: LobbyActor | string,
   ): Promise<LobbyState> {
     const lobby = await this._requireLobby(lobbyId);
 
-    const admin = lobby.players.find((p) => p.id === adminId);
-    if (!admin?.isHost) throw new Error("Only host can kick players");
+    await this.requireHost(lobby, actor, "Only host can kick players");
 
     const target = lobby.players.find((p) => p.id === playerId || p.name === playerId);
     if (!target) throw new Error("Player not found in lobby");
     if (target.isHost) throw new Error("Cannot kick the host");
 
-    await this.lobbyRepository.removePlayerFromLobby(lobbyId, playerId, this.prisma);
+    await this.lobbyRepository.removePlayerFromLobby(lobbyId, target.id, this.prisma);
 
     const updatedLobby = await this.lobbyRepository.getLobbyById(lobbyId, this.prisma);
     if (!updatedLobby) throw new Error("Failed to fetch updated lobby after kick");
@@ -113,15 +123,43 @@ export class LobbyService {
     return updatedLobby;
   }
 
-  async addBotToLobby(lobbyId: string, hostIdentifier: string): Promise<LobbyState> {
+  async leaveLobby(
+    lobbyId: string,
+    playerIdentifier: string,
+    actor: LobbyActor | string = playerIdentifier,
+  ): Promise<LobbyState | null> {
+    const lobby = await this._requireLobby(lobbyId);
+    if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
+
+    const target = lobby.players.find((p) => p.id === playerIdentifier || p.name === playerIdentifier);
+    if (!target) throw new Error("Player not found in lobby");
+    if (!(await this.actorOwnsPlayer(lobbyId, target, actor))) {
+      throw new Error("Only the player can leave the lobby");
+    }
+
+    if (target.isHost) {
+      await this.lobbyRepository.deleteLobby(lobbyId, this.prisma);
+      this.lobbyPlayerOwners.delete(lobbyId);
+      return null;
+    }
+
+    await this.lobbyRepository.removePlayerFromLobby(lobbyId, target.id, this.prisma);
+    this.lobbyPlayerOwners.get(lobbyId)?.delete(target.name);
+
+    const updatedLobby = await this.lobbyRepository.getLobbyById(lobbyId, this.prisma);
+    if (!updatedLobby) throw new Error("Failed to fetch updated lobby after leave");
+
+    return updatedLobby;
+  }
+
+  async addBotToLobby(lobbyId: string, actor: LobbyActor | string): Promise<LobbyState> {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const lobby = await this.lobbyRepository.getLobbyById(lobbyId, tx);
       if (!lobby) throw new Error("Lobby not found");
       if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
       if (lobby.players.length >= 4) throw new Error("Lobby is full");
 
-      const host = lobby.players.find((p) => p.id === hostIdentifier || p.name === hostIdentifier);
-      if (!host?.isHost) throw new Error("Only host can add bots");
+      await this.requireHost(lobby, actor, "Only host can add bots", tx);
 
       const usedColors = lobby.players
         .map((p) => p.name.split("_")[1]?.toUpperCase())
@@ -149,11 +187,10 @@ export class LobbyService {
     });
   }
 
-  async startLobby(lobbyId: string, adminId: string): Promise<GameState> {
+  async startLobby(lobbyId: string, actor: LobbyActor | string): Promise<GameState> {
     const lobby = await this._requireLobby(lobbyId);
 
-    const admin = lobby.players.find((p) => p.id === adminId);
-    if (!admin?.isHost) throw new Error("Only host can start the game");
+    await this.requireHost(lobby, actor, "Only host can start the game");
     if (lobby.status !== "WAITING") throw new Error("Lobby is not in waiting state");
     if (lobby.players.length < 2) throw new Error("Need at least 2 players to start");
 
@@ -172,21 +209,19 @@ export class LobbyService {
       ? await this.gameService.createGameWithBots(playerNames, botPlayerNames, level)
       : await this.gameService.createGame(playerNames, level);
 
-    const lobbyOwners = this.lobbyPlayerOwners.get(lobbyId);
-    if (lobbyOwners) {
-      this.gameService.registerPlayerOwners(
-        game.id,
-        humanPlayers
-          .map((player) => ({
-            playerName: player.name,
-            ownerId: lobbyOwners.get(player.name),
-          }))
-          .filter((owner): owner is { playerName: string; ownerId: string } =>
-            Boolean(owner.ownerId),
-          ),
-      );
-      this.lobbyPlayerOwners.delete(lobbyId);
+    const playerOwners = await Promise.all(
+      humanPlayers.map(async (player) => ({
+        playerName: player.name,
+        ownerId: await this.getKnownLobbyOwner(lobbyId, player),
+      })),
+    );
+    const registeredOwners = playerOwners.filter(
+      (owner): owner is { playerName: string; ownerId: string } => Boolean(owner.ownerId),
+    );
+    if (registeredOwners.length > 0) {
+      this.gameService.registerPlayerOwners(game.id, registeredOwners);
     }
+    this.lobbyPlayerOwners.delete(lobbyId);
 
     await (this.prisma as any).$transaction(async (tx: any) => {
       await this.lobbyRepository.updateLobbyStatus(lobbyId, "STARTED", game.id, tx);
@@ -195,11 +230,10 @@ export class LobbyService {
     return game;
   }
 
-  async deleteLobby(lobbyId: string, adminId: string): Promise<void> {
+  async deleteLobby(lobbyId: string, actor: LobbyActor | string): Promise<void> {
     const lobby = await this._requireLobby(lobbyId);
 
-    const admin = lobby.players.find((p) => p.id === adminId);
-    if (!admin?.isHost) throw new Error("Only host can delete the lobby");
+    await this.requireHost(lobby, actor, "Only host can delete the lobby");
 
     await this.lobbyRepository.deleteLobby(lobbyId, this.prisma);
     this.lobbyPlayerOwners.delete(lobbyId);
@@ -211,6 +245,89 @@ export class LobbyService {
     const lobby = await this.lobbyRepository.getLobbyById(id, this.prisma);
     if (!lobby) throw new Error("Lobby not found");
     return lobby;
+  }
+
+  private normalizeActor(actor: LobbyActor | string): LobbyActor {
+    return typeof actor === "string" ? { playerId: actor } : actor;
+  }
+
+  private async requireHost(
+    lobby: LobbyState,
+    actor: LobbyActor | string,
+    message: string,
+    tx?: any,
+  ): Promise<LobbyPlayer> {
+    const player = await this.findActorPlayer(lobby, actor, tx);
+    if (!player?.isHost) throw new Error(message);
+    return player;
+  }
+
+  private async findActorPlayer(
+    lobby: LobbyState,
+    actorInput: LobbyActor | string,
+    tx?: any,
+  ): Promise<LobbyPlayer | undefined> {
+    const actor = this.normalizeActor(actorInput);
+
+    if (actor.playerId) {
+      const directPlayer = lobby.players.find((p) => p.id === actor.playerId || p.name === actor.playerId);
+      if (directPlayer && (await this.actorOwnsPlayer(lobby.id, directPlayer, actor, tx))) {
+        return directPlayer;
+      }
+    }
+
+    if (actor.ownerId) {
+      for (const player of lobby.players) {
+        if (await this.playerOwnerMatches(lobby.id, player, actor.ownerId, tx)) {
+          return player;
+        }
+      }
+    }
+
+    return undefined;
+  }
+
+  private async actorOwnsPlayer(
+    lobbyId: string,
+    player: LobbyPlayer,
+    actorInput: LobbyActor | string,
+    tx?: any,
+  ): Promise<boolean> {
+    const actor = this.normalizeActor(actorInput);
+    const matchesPlayerId = actor.playerId === player.id || actor.playerId === player.name;
+    if (!matchesPlayerId && !actor.ownerId) {
+      return false;
+    }
+
+    if (!actor.ownerId) {
+      return matchesPlayerId;
+    }
+
+    const expectedOwnerId = await this.getKnownLobbyOwner(lobbyId, player, tx);
+    if (expectedOwnerId) {
+      return expectedOwnerId === actor.ownerId;
+    }
+
+    return matchesPlayerId;
+  }
+
+  private async playerOwnerMatches(
+    lobbyId: string,
+    player: LobbyPlayer,
+    ownerId: string,
+    tx?: any,
+  ): Promise<boolean> {
+    const expectedOwnerId = await this.getKnownLobbyOwner(lobbyId, player, tx);
+    return expectedOwnerId === ownerId;
+  }
+
+  private async getKnownLobbyOwner(lobbyId: string, player: LobbyPlayer, tx?: any): Promise<string | null> {
+    const rememberedOwnerId = this.lobbyPlayerOwners.get(lobbyId)?.get(player.name);
+    if (rememberedOwnerId) {
+      return rememberedOwnerId;
+    }
+
+    return this.lobbyRepository.getLobbyPlayerOwner(lobbyId, player.id, tx);
   }
 
   private rememberLobbyOwner(lobbyId: string, playerName: string, ownerId?: string): void {
