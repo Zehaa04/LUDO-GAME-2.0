@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { GameService } from "../application/services/GameService";
 import { IGameRealtimePublisher } from "../ports/IGameRealtimePublisher";
+import { getRequestIdentity } from "../utils/requestIdentity";
 
 // â”€â”€ Zod schemas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -10,6 +11,7 @@ const levelEnum = z.number().int().min(0).max(4);
 const createGameSchema = z.object({
   /** Optional list of player names to seat immediately */
   playerNames: z.array(z.string().min(1).max(50)).min(1).max(4).optional(),
+  botPlayerNames: z.array(z.string().min(1).max(50)).max(3).optional().default([]),
   level: levelEnum.optional().default(0),
 });
 
@@ -30,6 +32,42 @@ const skipTurnSchema = z.object({
 const getAuthenticatedName = (req: Request) => {
   const auth = (req as any).auth;
   return (auth?.preferred_username || auth?.name || auth?.email) as string | undefined;
+};
+
+const getActionPlayerName = (_req: Request, requestedPlayerName: string) => {
+  // The core engine uses the game player slot/name, which may differ from a
+  // Keycloak username. Authorization belongs in the lobby/session layer; action
+  // execution must use the canonical player name from the game snapshot.
+  return requestedPlayerName;
+};
+
+const handleGameActionError = (err: unknown, res: Response): boolean => {
+  const message = err instanceof Error ? err.message : String(err);
+
+  if (message === "Game not found or not loaded in memory" || message === "Game not found") {
+    res.status(404).json({ error: message });
+    return true;
+  }
+
+  if (message === "Forbidden player action") {
+    res.status(403).json({ error: message });
+    return true;
+  }
+
+  const isGameplayConflict =
+    /^Not .+'s turn\. Current: .+\.$/.test(message) ||
+    message === "Dice must be rolled before a move request." ||
+    message.startsWith("Dice mismatch.") ||
+    message === "Cannot skip before rolling dice." ||
+    message.startsWith("Cannot skip") ||
+    /has already ended\.$/.test(message);
+
+  if (isGameplayConflict) {
+    res.status(409).json({ error: message });
+    return true;
+  }
+
+  return false;
 };
 
 // â”€â”€ Controller â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -108,7 +146,7 @@ export class GamesController {
       return;
     }
 
-    const { playerNames, level } = parsed.data;
+    const { playerNames, botPlayerNames, level } = parsed.data;
     const safeLevel = ([0, 1, 2, 3, 4].includes(level) ? level : 0) as
       | 0
       | 1
@@ -127,7 +165,14 @@ export class GamesController {
       names = ["Player 1", "Player 2"];
     }
 
-    const game = await this.gameService.createGame(names, safeLevel);
+    if (names.length + botPlayerNames.length < 2 || names.length + botPlayerNames.length > 4) {
+      res.status(400).json({ error: "A game needs 2-4 total players." });
+      return;
+    }
+
+    const game = botPlayerNames.length > 0
+      ? await this.gameService.createGameWithBots(names, botPlayerNames, safeLevel)
+      : await this.gameService.createGame(names, safeLevel);
     const gameView = await this.gameService.getGameViewById(game.id) ?? game;
     this.realtimePublisher?.gameCreated(gameView);
     res.status(201).json(gameView);
@@ -147,7 +192,8 @@ export class GamesController {
     try {
       const result = await this.gameService.rollDice(
         req.params.id,
-        getAuthenticatedName(req) || parsed.data.playerName,
+        getActionPlayerName(req, parsed.data.playerName),
+        getRequestIdentity(req)?.id,
       );
       const gameState = await this.gameService.getGameViewById(req.params.id) ?? result.gameState;
       this.realtimePublisher?.gameUpdated(gameState);
@@ -157,8 +203,7 @@ export class GamesController {
         actionMessage: result.actionMessage,
       });
     } catch (err: any) {
-      if (err.message === "Game not found or not loaded in memory") {
-        res.status(404).json({ error: err.message });
+      if (handleGameActionError(err, res)) {
         return;
       }
       throw err;
@@ -179,8 +224,8 @@ export class GamesController {
     try {
       const result = await this.gameService.movePiece(req.params.id, {
         ...parsed.data,
-        playerName: getAuthenticatedName(req) || parsed.data.playerName,
-      });
+        playerName: getActionPlayerName(req, parsed.data.playerName),
+      }, getRequestIdentity(req)?.id);
       const snapshot = await this.gameService.getGameViewById(req.params.id) ?? result.snapshot;
       this.realtimePublisher?.gameUpdated(snapshot);
       res.json({
@@ -188,8 +233,7 @@ export class GamesController {
         snapshot,
       });
     } catch (err: any) {
-      if (err.message === "Game not found or not loaded in memory") {
-        res.status(404).json({ error: err.message });
+      if (handleGameActionError(err, res)) {
         return;
       }
       throw err;
@@ -210,14 +254,14 @@ export class GamesController {
     try {
       const result = await this.gameService.skipTurn(
         req.params.id,
-        getAuthenticatedName(req) || parsed.data.playerName,
+        getActionPlayerName(req, parsed.data.playerName),
+        getRequestIdentity(req)?.id,
       );
       const gameView = await this.gameService.getGameViewById(req.params.id) ?? result;
       this.realtimePublisher?.gameUpdated(gameView);
       res.json(result);
     } catch (err: any) {
-      if (err.message === "Game not found or not loaded in memory") {
-        res.status(404).json({ error: err.message });
+      if (handleGameActionError(err, res)) {
         return;
       }
       throw err;

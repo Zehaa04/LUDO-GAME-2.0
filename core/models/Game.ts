@@ -1,5 +1,4 @@
-// @ts-ignore: no declaration file for module 'uuid'
-import { v4 as uuidv4 }          from "uuid";
+import { randomUUID }            from "crypto";
 import { GameEngine,
          GameEngineConfig,
          GameSnapshot }           from "./GameEngine";
@@ -53,7 +52,7 @@ export class Game {
     gameRepository: IGameRepository,
   ) {
     // --- Generate session identity ---
-    this.gameId      = config.gameId ?? uuidv4();
+    this.gameId      = config.gameId ?? randomUUID();
     this.startedAt   = new Date();
     this.gameFormat  = config.gameFormat;
     this.mode        = config.mode;
@@ -168,7 +167,7 @@ export class Game {
 
     if (totalPlayers < 2 || totalPlayers > 4) {
       throw new Error(
-        `Ludo requires 2–4 players total. Got ${totalPlayers}.`
+        `Ludo requires 2-4 players total. Got ${totalPlayers}.`
       );
     }
 

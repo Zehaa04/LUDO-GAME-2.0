@@ -67,7 +67,7 @@ describe("LudoBoard", () => {
     render(<LudoBoard />);
 
     await waitFor(() => {
-      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest", "Turtle"], 0);
+      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest", "Turtle"], []);
       expect(gameSocket.joinGameRoom).toHaveBeenCalledWith("game-1", "Guest");
     });
 
@@ -137,6 +137,131 @@ describe("LudoBoard", () => {
 
     await waitFor(() => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"));
     expect(screen.getByLabelText("Turtle is playing")).toBeInTheDocument();
+  });
+
+  it("shows a fire rescue hint when the backend snapshot reports a fire event", async () => {
+    const fireSnapshot = createSnapshot({
+      lastRandomEvent: {
+        type: "FIRE",
+        affected: [{ playerName: "Guest", figureId: 0, fromTileId: "red_BASE_0", toTileId: "red_BASE_0", onFire: true }],
+        grantsExtraRoll: false,
+      },
+      figuresOnFire: [{ playerName: "Guest", figureId: 0, saveRoll: 4 }],
+    });
+
+    gameApi.createGame.mockResolvedValueOnce(fireSnapshot);
+
+    render(<LudoBoard />);
+
+    expect(await screen.findByText("Save 4")).toBeInTheDocument();
+  });
+
+  it("auto-skips a human turn when the backend reports no valid moves after rolling", async () => {
+    const rolledSnapshot = createSnapshot({
+      currentPlayerName: "Guest",
+      lastDiceValue: 5,
+      currentPlayerValidMoves: [],
+    });
+    gameApi.rollDice.mockResolvedValue(rolledSnapshot);
+    gameApi.getGame.mockResolvedValue(rolledSnapshot);
+    gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
+
+    render(<LudoBoard />);
+
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+    });
+
+    await waitFor(
+      () => expect(gameApi.skipMove).toHaveBeenCalledWith("game-1", "Guest"),
+      { timeout: 2500 }
+    );
+  });
+
+  it("does not auto-skip when the backend reports at least one valid move", async () => {
+    const rolledSnapshot = createSnapshot({
+      currentPlayerName: "Guest",
+      lastDiceValue: 5,
+      currentPlayerValidMoves: [{ playerName: "Guest", pieceId: 0 }],
+    });
+    gameApi.rollDice.mockResolvedValue(rolledSnapshot);
+    gameApi.getGame.mockResolvedValue(rolledSnapshot);
+
+    render(<LudoBoard />);
+
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+
+    expect(gameApi.skipMove).not.toHaveBeenCalled();
+  });
+
+  it("creates bot matches with one human player and backend bot names", async () => {
+    localStorage.setItem("game-mode", "bot-match");
+    localStorage.setItem("lobby-player-names", JSON.stringify(["Guest"]));
+    localStorage.setItem("lobby-bot-names", JSON.stringify(["Turtle", "Owl"]));
+    localStorage.setItem("player-count", "3");
+
+    render(<LudoBoard />);
+
+    await waitFor(() => {
+      expect(gameApi.createGame).toHaveBeenCalledWith(0, ["Guest"], ["Turtle", "Owl"]);
+    });
+  });
+
+  it("does not execute AI turns from the browser", async () => {
+    gameApi.createGame.mockResolvedValue(
+      createSnapshot({
+        currentPlayerName: "AI_Turtle",
+        players: [
+          { name: "Guest", color: "red", isAI: false, figures: figures("red") },
+          { name: "AI_Turtle", color: "green", isAI: true, figures: figures("green") },
+        ],
+      })
+    );
+
+    render(<LudoBoard />);
+
+    await waitFor(() => expect(gameSocket.joinGameRoom).toHaveBeenCalledWith("game-1", "Guest"));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    expect(gameApi.rollDice).not.toHaveBeenCalled();
+    expect(gameApi.movePiece).not.toHaveBeenCalled();
+    expect(gameApi.skipMove).not.toHaveBeenCalled();
+  });
+
+  it("adds helpful bot realtime move messages to recent actions without a board overlay", async () => {
+    const { container } = render(<LudoBoard />);
+
+    await waitFor(() => expect(gameSocket.subscribeToGameEvents).toHaveBeenCalled());
+
+    const handleGameEvent = gameSocket.subscribeToGameEvents.mock.calls[0][0];
+    act(() => {
+      handleGameEvent({
+        type: "PIECE_MOVED",
+        playerId: "AI_Turtle",
+        playerColor: "green",
+        actionMessage: "AI_Turtle moved piece 2 to tile 20(BOARD)",
+      });
+      handleGameEvent({
+        type: "PIECE_MOVED",
+        playerId: "AI_Turtle",
+        playerColor: "green",
+        actionMessage: "AI_Turtle moved a piece",
+      });
+    });
+
+    const recentActions = screen.getByText("Recent actions").closest(".action-history-card");
+    expect(recentActions).toHaveTextContent("AI_Turtle moved a piece");
+    expect(recentActions).not.toHaveTextContent("20(BOARD)");
+    expect(screen.getAllByText("AI_Turtle moved a piece")).toHaveLength(1);
+    expect(container.querySelector(".event-notification-card")).toBeNull();
   });
 
   it("unwraps nested game state payloads from realtime updates", () => {

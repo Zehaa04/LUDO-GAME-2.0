@@ -49,6 +49,27 @@ describe("RandomEventService — Trigger Logic", () => {
   });
 });
 
+describe("RandomEventService — Earthquake", () => {
+  test("skips figures that are too close to their entry point", () => {
+    const service = new RandomEventService();
+    const players = makePlayers();
+    const board = makeBoard();
+
+    players.forEach((player) => {
+      const entryIndex = player.color === "Blue" ? 0 : 13;
+      player.figures.forEach((figure, index) => {
+        const tileIndex = (entryIndex + index + 52) % 52;
+        board.placeFigure(figure, `TRACK_${tileIndex}`);
+      });
+    });
+
+    const result = service["applyEarthquake"](players, board);
+
+    expect(result.type).toBe(RandomEventType.EARTHQUAKE);
+    expect(result.affected).toEqual([]);
+  });
+});
+
 describe("RandomEventService — Shield", () => {
 
   test("sets isShielded on one figure per player", () => {
@@ -90,11 +111,9 @@ describe("RandomEventService — Fire Rescue", () => {
       p.figures.forEach((f, i) => board.placeFigure(f, `TRACK_${i + 1}`));
     });
 
-    // Manually trigger fire on Alice's figure 0
-    const figuresOnFire = service["figuresOnFire"] as Map<number, any>;
-    figuresOnFire.set(0, { playerName: "Alice", saveRoll: 4 });
+    service.restoreFiguresOnFire([{ playerName: "Alice", figureId: 0, saveRoll: 4 }]);
 
-    const result = service.resolveFireRescue(0, 4, players, board);
+    const result = service.resolveFireRescue(0, "Alice", 4, players, board);
     expect(result?.saved).toBe(true);
     expect(service.hasFiguresOnFire()).toBe(false);
   });
@@ -108,10 +127,9 @@ describe("RandomEventService — Fire Rescue", () => {
       p.figures.forEach((f, i) => board.placeFigure(f, `TRACK_${i + 1}`));
     });
 
-    const figuresOnFire = service["figuresOnFire"] as Map<number, any>;
-    figuresOnFire.set(0, { playerName: "Alice", saveRoll: 4 });
+    service.restoreFiguresOnFire([{ playerName: "Alice", figureId: 0, saveRoll: 4 }]);
 
-    const result = service.resolveFireRescue(0, 3, players, board); // wrong roll
+    const result = service.resolveFireRescue(0, "Alice", 3, players, board); // wrong roll
     expect(result?.saved).toBe(false);
     expect(result?.homeSlot).toContain("BASE");
     expect(service.hasFiguresOnFire()).toBe(false);
@@ -127,9 +145,10 @@ describe("RandomEventService — Fire Rescue", () => {
     });
 
     // Two players both have figureId 0 on fire.
-    const fireMap = service["figuresOnFire"] as Map<string, any>;
-    fireMap.set(service["buildFireKey"]("Alice", 0), { playerName: "Alice", figureId: 0, saveRoll: 2 });
-    fireMap.set(service["buildFireKey"]("Bob", 0),   { playerName: "Bob",   figureId: 0, saveRoll: 4 });
+    service.restoreFiguresOnFire([
+      { playerName: "Alice", figureId: 0, saveRoll: 2 },
+      { playerName: "Bob", figureId: 0, saveRoll: 4 },
+    ]);
 
     const aliceRescue = service.resolveFireRescue(0, "Alice", 2, players, board);
     expect(aliceRescue?.saved).toBe(true);
@@ -146,7 +165,7 @@ describe("RandomEventService — Fire Rescue", () => {
     const players = makePlayers();
     const board   = makeBoard();
 
-    const result = service.resolveFireRescue(99, 4, players, board);
+    const result = service.resolveFireRescue(99, "Alice", 4, players, board);
     expect(result).toBeNull();
   });
 });

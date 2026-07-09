@@ -22,7 +22,6 @@ import {
   subscribeToGameErrors,
   subscribeToGameEvents,
   subscribeToGameUpdates,
-  removeGameSocketListeners,
 } from "../services/gameSocket";
 
 import { playGameSound } from "../services/soundEffects";
@@ -46,6 +45,13 @@ type ActionEntry = {
   cellKey?: string;
   color?: Color;
   timestamp: number;
+};
+
+type EventVisualSummary = {
+  type: "EARTHQUAKE" | "FIRE" | "SHIELD" | "LIGHTNING" | null;
+  message: string;
+  pieceKeys: string[];
+  saveRollsByPiece: Record<string, number>;
 };
 
 const DEFAULT_PLAYER_NAMES = ["Fox", "Turtle", "Rabbit", "Owl"];
@@ -175,6 +181,12 @@ const AI_STEP_DELAY_MS = 1400;
 const AI_RESULT_DELAY_MS = 1600;
 const AI_EVENT_VISIBLE_MS = 3600;
 const AI_MAX_ACTIONS_PER_LOOP = 16;
+const CLIENT_SIDE_AI_ENABLED = false;
+const ACTION_DEDUPE_WINDOW_MS = 2500;
+const DICE_DISPLAY_VISIBLE_MS = 2200;
+const DICE_ROLL_ANIMATION_MS = 850;
+const DICE_ROLL_FRAME_MS = 90;
+const AUTO_SKIP_DELAY_MS = 1800;
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => {
@@ -599,6 +611,79 @@ function normalizeColor(value: unknown): Color {
   return getExplicitColor(value) ?? "red";
 }
 
+function buildPieceKey(color: Color | string, pieceId: number | string) {
+  return `${String(color).toLowerCase()}-${String(pieceId)}`;
+}
+
+function getEventVisualSummary(snapshot: GameSnapshot | null | any): EventVisualSummary {
+  if (!snapshot) {
+    return { type: null, message: "", pieceKeys: [], saveRollsByPiece: {} };
+  }
+
+  const rawEvent = snapshot.lastRandomEvent;
+  const eventType = String(rawEvent?.type ?? "").toUpperCase();
+  const players = Array.isArray(snapshot.players) ? snapshot.players : [];
+  const colorByPlayerName = new Map<string, Color>();
+
+  players.forEach((player: any) => {
+    const color = normalizeColor(player?.color);
+    const name = String(player?.name ?? "").trim().toLowerCase();
+    if (name) {
+      colorByPlayerName.set(name, color);
+    }
+  });
+
+  const pieceKeys: string[] = [];
+  const saveRollsByPiece: Record<string, number> = {};
+
+  const addPiece = (playerName: unknown, figureId: unknown, saveRoll?: number) => {
+    const normalizedName = String(playerName ?? "").trim().toLowerCase();
+    const color = colorByPlayerName.get(normalizedName) ?? "red";
+    const id = Number(figureId);
+
+    if (!Number.isInteger(id)) {
+      return;
+    }
+
+    const pieceKey = buildPieceKey(color, id);
+    if (!pieceKeys.includes(pieceKey)) {
+      pieceKeys.push(pieceKey);
+    }
+
+    if (Number.isInteger(saveRoll)) {
+      saveRollsByPiece[pieceKey] = Number(saveRoll);
+    }
+  };
+
+  if (Array.isArray(rawEvent?.affected)) {
+    rawEvent.affected.forEach((affectedFigure: any) => {
+      addPiece(affectedFigure?.playerName, affectedFigure?.figureId);
+    });
+  }
+
+  if (Array.isArray(snapshot.figuresOnFire)) {
+    snapshot.figuresOnFire.forEach((entry: any) => {
+      addPiece(entry?.playerName, entry?.figureId, entry?.saveRoll);
+    });
+  }
+
+  const messageByType: Record<string, string> = {
+    EARTHQUAKE: "Earthquake! Pieces shifted.",
+    FIRE: "Fire! A piece is at risk.",
+    SHIELD: "Shield! A piece is protected.",
+    LIGHTNING: "Lightning! This turn grants an extra roll.",
+  };
+
+  return {
+    type: (eventType === "EARTHQUAKE" || eventType === "FIRE" || eventType === "SHIELD" || eventType === "LIGHTNING"
+      ? eventType
+      : null) as EventVisualSummary["type"],
+    message: messageByType[eventType] ?? "",
+    pieceKeys,
+    saveRollsByPiece,
+  };
+}
+
 function getSavedLevel() {
   return localStorage.getItem("ludo-level") || "0";
 }
@@ -661,6 +746,26 @@ function getPlayerNames() {
   }
 
   return names;
+}
+
+function getBotPlayerNames() {
+  if (localStorage.getItem("game-mode") !== "bot-match") {
+    return [];
+  }
+
+  try {
+    const botNames = localStorage.getItem("lobby-bot-names");
+    if (botNames) {
+      const parsed = JSON.parse(botNames);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((name) => String(name).trim()).slice(0, 3);
+      }
+    }
+  } catch {
+    return [];
+  }
+
+  return [];
 }
 
 function isBackendFinishedTile(tileId?: string) {
@@ -889,6 +994,8 @@ type TokenProps = {
   isCurrentPlayerPiece?: boolean;
   isAnimating?: boolean;
   stackIndex?: number;
+  eventType?: "earthquake" | "fire" | "shield" | null;
+  saveRoll?: number | null;
   onClick?: (pieceId: number, color: Color) => void;
 };
 
@@ -900,6 +1007,8 @@ function Token({
   isCurrentPlayerPiece = false,
   isAnimating = false,
   stackIndex = 0,
+  eventType = null,
+  saveRoll = null,
   onClick,
 }: TokenProps) {
   const clickable = isMovable && pieceId !== undefined && Boolean(onClick);
@@ -910,7 +1019,7 @@ function Token({
         isShielded ? "shielded" : ""
       } ${isCurrentPlayerPiece ? "current-player-piece" : ""} ${
         isAnimating ? "walking-piece" : ""
-      }`}
+      } ${eventType ? `event-${eventType}` : ""}`}
       style={{ animationDelay: `${stackIndex * 70}ms` }}
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
@@ -928,7 +1037,13 @@ function Token({
           onClick(pieceId, color);
         }
       }}
-    />
+    >
+      {eventType === "fire" && saveRoll !== null && saveRoll !== undefined && (
+        <span className="token-event-badge fire-badge">Save {saveRoll}</span>
+      )}
+      {eventType === "shield" && <span className="token-event-badge shield-badge">🛡</span>}
+      {eventType === "earthquake" && <span className="token-event-badge quake-badge">⛰</span>}
+    </div>
   );
 }
 
@@ -962,14 +1077,22 @@ function LudoBoard() {
   const [captureFlashCell, setCaptureFlashCell] = useState<string | null>(null);
   const [activeMovePiece, setActiveMovePiece] = useState<string | null>(null);
   const [isBoardShaking, setIsBoardShaking] = useState(false);
+  const [activeEvent, setActiveEvent] = useState<EventVisualSummary | null>(null);
+  const [displayedDiceValue, setDisplayedDiceValue] = useState<number | null>(null);
+  const [isDiceRolling, setIsDiceRolling] = useState(false);
 
   // Refs used by realtime handlers and AI loop
   const backendSnapshotRef = useRef<GameSnapshot | null>(null);
   const eventTimeoutRef = useRef<number | null>(null);
+  const diceDisplayTimeoutRef = useRef<number | null>(null);
+  const diceRollIntervalRef = useRef<number | null>(null);
+  const diceRollTimeoutRef = useRef<number | null>(null);
   const captureFlashTimeoutRef = useRef<number | null>(null);
   const moveAnimationTimeoutRef = useRef<number | null>(null);
   const boardShakeTimeoutRef = useRef<number | null>(null);
+  const eventVisualTimeoutRef = useRef<number | null>(null);
   const autoSkipTurnRef = useRef<string | null>(null);
+  const lastProcessedEventSnapshotRef = useRef<GameSnapshot | null>(null);
 
   // Determine if safe spaces should be inactive based on level settings
   const noSafeSpacesActive = useMemo(() => {
@@ -981,20 +1104,28 @@ function LudoBoard() {
     ? getCurrentPlayerEntry(backendSnapshot, true)
     : null;
   const isCurrentTurnAi = Boolean(currentTurnPlayerForActions?.isAI);
+  const localPlayerName = localStorage.getItem("ludo-user") || "";
+  const isOfflineGameSession = localStorage.getItem("game-mode") === "offline";
+  const canActForCurrentTurn =
+    isOfflineGameSession ||
+    !backendSnapshot ||
+    namesMatch(backendSnapshot.currentPlayerName, localPlayerName);
 
   const canRollDiceNow =
     Boolean(backendSnapshot) &&
     !backendSnapshot?.isGameOver &&
     backendSnapshot?.lastDiceValue === null &&
     !isBusy &&
-    !isCurrentTurnAi;
+    !isCurrentTurnAi &&
+    canActForCurrentTurn;
 
   const canSkipMoveNow =
     Boolean(backendSnapshot) &&
     !backendSnapshot?.isGameOver &&
     backendSnapshot?.lastDiceValue !== null &&
     !isBusy &&
-    !isCurrentTurnAi;
+    !isCurrentTurnAi &&
+    canActForCurrentTurn;
 
   const displayPlayers = useMemo(() => {
     const result: Record<
@@ -1127,28 +1258,145 @@ function LudoBoard() {
     return `${backendSnapshot.currentPlayerName}: move`;
   }, [backendSnapshot, connectionError, statusMessage]);
 
+  const formatActionMessage = (message: string) => {
+    const cleanedMessage = message.trim();
+
+    const movedMatch = cleanedMessage.match(/^(.+?) moved (?:a piece|piece \d+)(?: to tile .+)?$/i);
+    if (movedMatch) {
+      return `${movedMatch[1]} moved a piece`;
+    }
+
+    const capturedMatch = cleanedMessage.match(/^(.+?) captured (.+?)'s piece(?: \d+)?(?: on tile .+)?$/i);
+    if (capturedMatch) {
+      return `${capturedMatch[1]} captured ${capturedMatch[2]}'s piece`;
+    }
+
+    const skippedMatch = cleanedMessage.match(/^(.+?) skipped (?:turn|the turn)$/i);
+    if (skippedMatch) {
+      return `${skippedMatch[1]} skipped the turn`;
+    }
+
+    return cleanedMessage;
+  };
+
   const pushAction = (
     message: string,
     type: ActionEntry["type"],
     cellKey?: string,
     color?: Color
   ) => {
-    setActionHistory((prev) => [
-      {
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        message,
-        type,
-        cellKey,
-        color,
-        timestamp: Date.now(),
-      },
-      ...prev,
-    ].slice(0, 6));
+    const now = Date.now();
+    const actionMessage = formatActionMessage(message);
+    setActionHistory((prev) => {
+      const alreadyShown = prev.some(
+        (action) =>
+          action.message === actionMessage &&
+          action.type === type &&
+          now - action.timestamp < ACTION_DEDUPE_WINDOW_MS
+      );
+
+      if (alreadyShown) {
+        return prev;
+      }
+
+      return [
+        {
+          id: now + Math.floor(Math.random() * 1000),
+          message: actionMessage,
+          type,
+          cellKey,
+          color,
+          timestamp: now,
+        },
+        ...prev,
+      ].slice(0, 6);
+    });
+  };
+
+  const getRandomDiceValue = () => Math.floor(Math.random() * 6) + 1;
+
+  const stopDiceRollAnimation = () => {
+    if (diceRollIntervalRef.current) {
+      window.clearInterval(diceRollIntervalRef.current);
+      diceRollIntervalRef.current = null;
+    }
+    if (diceRollTimeoutRef.current) {
+      window.clearTimeout(diceRollTimeoutRef.current);
+      diceRollTimeoutRef.current = null;
+    }
+  };
+
+  const startDiceRollingPreview = () => {
+    if (diceDisplayTimeoutRef.current) {
+      window.clearTimeout(diceDisplayTimeoutRef.current);
+      diceDisplayTimeoutRef.current = null;
+    }
+
+    stopDiceRollAnimation();
+    setIsDiceRolling(true);
+    setDisplayedDiceValue(getRandomDiceValue());
+    diceRollIntervalRef.current = window.setInterval(() => {
+      setDisplayedDiceValue(getRandomDiceValue());
+    }, DICE_ROLL_FRAME_MS);
+  };
+
+  const showDiceValue = (value: unknown) => {
+    const numericValue = Number(value);
+    if (!Number.isInteger(numericValue) || numericValue < 1 || numericValue > 6) {
+      return;
+    }
+
+    if (!diceRollIntervalRef.current) {
+      startDiceRollingPreview();
+    }
+
+    if (diceRollTimeoutRef.current) {
+      window.clearTimeout(diceRollTimeoutRef.current);
+    }
+
+    diceRollTimeoutRef.current = window.setTimeout(() => {
+      if (diceRollIntervalRef.current) {
+        window.clearInterval(diceRollIntervalRef.current);
+        diceRollIntervalRef.current = null;
+      }
+
+      setDisplayedDiceValue(numericValue);
+      setIsDiceRolling(false);
+      diceRollTimeoutRef.current = null;
+
+      if (diceDisplayTimeoutRef.current) {
+        window.clearTimeout(diceDisplayTimeoutRef.current);
+      }
+      diceDisplayTimeoutRef.current = window.setTimeout(() => {
+        setDisplayedDiceValue(null);
+        diceDisplayTimeoutRef.current = null;
+      }, DICE_DISPLAY_VISIBLE_MS);
+    }, DICE_ROLL_ANIMATION_MS);
+  };
+
+  const clearDiceValue = () => {
+    stopDiceRollAnimation();
+    setIsDiceRolling(false);
+    setDisplayedDiceValue(null);
+    if (diceDisplayTimeoutRef.current) {
+      window.clearTimeout(diceDisplayTimeoutRef.current);
+      diceDisplayTimeoutRef.current = null;
+    }
   };
 
   const commitBackendSnapshot = (snapshot: GameSnapshot | null) => {
     backendSnapshotRef.current = snapshot;
     setBackendSnapshot(snapshot);
+    if (snapshot?.lastDiceValue === null || snapshot?.lastDiceValue === undefined) {
+      if (
+        !diceRollIntervalRef.current &&
+        !diceRollTimeoutRef.current &&
+        !diceDisplayTimeoutRef.current
+      ) {
+        clearDiceValue();
+      }
+      return;
+    }
   };
 
   const showGameplayEvent = (
@@ -1157,14 +1405,15 @@ function LudoBoard() {
     color?: Color,
     addToHistory = true
   ) => {
-    setStatusMessage(message);
+    const actionMessage = formatActionMessage(message);
+    setStatusMessage(actionMessage);
     setRecentEvent({
-      message,
+      message: actionMessage,
       timestamp: Date.now(),
     });
 
     if (addToHistory) {
-      pushAction(message, type, undefined, color);
+      pushAction(actionMessage, type, undefined, color);
     }
 
     if (eventTimeoutRef.current) {
@@ -1175,6 +1424,157 @@ function LudoBoard() {
       setRecentEvent(null);
       eventTimeoutRef.current = null;
     }, AI_EVENT_VISIBLE_MS);
+  };
+
+  const getRealtimeActionType = (eventType: unknown): ActionEntry["type"] => {
+    switch (String(eventType ?? "").toUpperCase()) {
+      case "DICE_ROLLED":
+        return "roll";
+      case "TURN_SKIPPED":
+        return "skip";
+      case "PIECE_CAPTURED":
+        return "capture";
+      case "PIECE_MOVED":
+        return "move";
+      default:
+        return "move";
+    }
+  };
+
+  const getRealtimeActionColor = (event: any): Color | undefined => {
+    if (event?.playerColor) {
+      return normalizeColor(event.playerColor);
+    }
+
+    const player = backendSnapshotRef.current?.players?.find((entry) =>
+      namesMatch(entry.name, String(event?.playerId ?? event?.playerName ?? "")),
+    );
+    return player ? normalizeColor(player.color) : undefined;
+  };
+
+  const refreshGameStateAfterActionError = async (message: string) => {
+    const shouldRefresh =
+      message === "Forbidden player action" ||
+      /^Not .+'s turn\. Current: .+\.$/.test(message) ||
+      message === "Dice must be rolled before a move request." ||
+      message.startsWith("Dice mismatch.") ||
+      message === "Cannot skip before rolling dice." ||
+      message.startsWith("Cannot skip");
+
+    if (!shouldRefresh || !backendGameId) {
+      return false;
+    }
+
+    try {
+      const latestGame = await getGame(backendGameId);
+      const normalizedLatestGame = normalizeGameSnapshot(
+        latestGame,
+        backendGameId,
+        backendSnapshotRef.current,
+      );
+      commitBackendSnapshot(normalizedLatestGame);
+      setStatusMessage(`${message} Game state refreshed.`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    if (!backendSnapshot) {
+      lastProcessedEventSnapshotRef.current = null;
+      return;
+    }
+
+    const previousSnapshot = lastProcessedEventSnapshotRef.current;
+    const previousSummary = getEventVisualSummary(previousSnapshot);
+    const currentSummary = getEventVisualSummary(backendSnapshot);
+    const previousKey = `${previousSummary.type ?? "none"}:${previousSummary.pieceKeys.join("|")}:${Object.entries(previousSummary.saveRollsByPiece).sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => `${key}:${value}`).join(",")}`;
+    const currentKey = `${currentSummary.type ?? "none"}:${currentSummary.pieceKeys.join("|")}:${Object.entries(currentSummary.saveRollsByPiece).sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => `${key}:${value}`).join(",")}`;
+
+    if (!previousSnapshot) {
+      lastProcessedEventSnapshotRef.current = backendSnapshot;
+      return;
+    }
+
+    if (previousKey !== currentKey) {
+      if (currentSummary.type) {
+        setActiveEvent(currentSummary);
+        showGameplayEvent(currentSummary.message, "move", currentPlayer?.color, true);
+
+        if (currentSummary.type === "EARTHQUAKE") {
+          setIsBoardShaking(true);
+          if (boardShakeTimeoutRef.current) {
+            window.clearTimeout(boardShakeTimeoutRef.current);
+          }
+          boardShakeTimeoutRef.current = window.setTimeout(() => {
+            setIsBoardShaking(false);
+            boardShakeTimeoutRef.current = null;
+          }, 900);
+        }
+
+        if (eventVisualTimeoutRef.current) {
+          window.clearTimeout(eventVisualTimeoutRef.current);
+        }
+        eventVisualTimeoutRef.current = window.setTimeout(() => {
+          setActiveEvent(null);
+          eventVisualTimeoutRef.current = null;
+        }, 2400);
+      } else {
+        setActiveEvent(null);
+      }
+    }
+
+    lastProcessedEventSnapshotRef.current = backendSnapshot;
+  }, [backendSnapshot, currentPlayer?.color]);
+
+  const getPieceEventVisual = (piece: PieceOnBoard) => {
+    const pieceKey = buildPieceKey(piece.color, piece.pieceId);
+    const playerColorMap = new Map<string, Color>();
+
+    if (Array.isArray(backendSnapshot?.players)) {
+      backendSnapshot.players.forEach((player: any) => {
+        const name = String(player?.name ?? "").trim().toLowerCase();
+        if (name) {
+          playerColorMap.set(name, normalizeColor(player?.color));
+        }
+      });
+    }
+
+    const resolveColor = (playerName?: string) => {
+      const normalizedName = String(playerName ?? "").trim().toLowerCase();
+      return playerColorMap.get(normalizedName) ?? piece.color;
+    };
+
+    const isFirePiece = Array.isArray(backendSnapshot?.figuresOnFire)
+      ? backendSnapshot.figuresOnFire.some((entry: any) => {
+          const entryColor = resolveColor(entry?.playerName);
+          const entryKey = buildPieceKey(entryColor, entry?.figureId ?? -1);
+          return entryKey === pieceKey;
+        })
+      : false;
+
+    const saveRoll = Array.isArray(backendSnapshot?.figuresOnFire)
+      ? backendSnapshot.figuresOnFire.find((entry: any) => {
+          const entryColor = resolveColor(entry?.playerName);
+          const entryKey = buildPieceKey(entryColor, entry?.figureId ?? -1);
+          return entryKey === pieceKey;
+        })?.saveRoll
+      : undefined;
+
+    if (activeEvent?.type === "EARTHQUAKE" && activeEvent.pieceKeys.includes(pieceKey)) {
+      return { type: "earthquake" as const, saveRoll: null };
+    }
+
+    if (isFirePiece || (activeEvent?.type === "FIRE" && activeEvent.pieceKeys.includes(pieceKey))) {
+      return { type: "fire" as const, saveRoll: saveRoll ?? null };
+    }
+
+    if (piece.isShielded || (activeEvent?.type === "SHIELD" && activeEvent.pieceKeys.includes(pieceKey))) {
+      return { type: "shield" as const, saveRoll: null };
+    }
+
+    return { type: null, saveRoll: null };
   };
 
   const getCellForPiece = (piece: PieceOnBoard) => {
@@ -1233,7 +1633,7 @@ function LudoBoard() {
   };
 
   const canMovePiece = (piece: PieceOnBoard) => {
-    return canPieceMoveInSnapshot(backendSnapshot, piece);
+    return canActForCurrentTurn && canPieceMoveInSnapshot(backendSnapshot, piece);
   };
 
   const movablePiecesForCurrentPlayer = useMemo(() => {
@@ -1298,7 +1698,7 @@ function LudoBoard() {
       const createdGame = await createGame(
         selectedLevelNumber,
         getPlayerNames(),
-        0
+        getBotPlayerNames()
       );
 
       const normalizedCreatedGame = normalizeGameSnapshot(createdGame, "", backendSnapshotRef.current);
@@ -1379,85 +1779,107 @@ function LudoBoard() {
           const rollerName = String(normalizedGame.currentPlayerName ?? "");
           const rollerEntry = normalizedGame.players?.find((p) => namesMatch(p.name, rollerName)) as any;
           const rollerColor = normalizeColor(rollerEntry?.color ?? currentPlayer?.color);
-          const rollMsg = `${rollerName} rolled ${normalizedGame.lastDiceValue}`;
+          const rollerDisplayName = rollerEntry
+            ? getDisplayNameForColor(rollerName, rollerColor)
+            : rollerName || "Player";
+          const rollMsg = `${rollerDisplayName} rolled ${normalizedGame.lastDiceValue}`;
+          if (rollerEntry?.isAI) {
+            showGameplayEvent(rollMsg, "roll", rollerColor, false);
+          }
           pushAction(rollMsg, "roll", undefined, rollerColor);
         }
 
-        if (currentPlayer?.isAI) {
-          const eventMessages: string[] = [];
+        const eventMessages: string[] = [];
 
-          // Random event if present
-          if (normalizedGame.lastRandomEvent) {
-            const eventDesc =
-              typeof normalizedGame.lastRandomEvent === "string"
-                ? normalizedGame.lastRandomEvent
-                : (normalizedGame.lastRandomEvent as { description?: string } | undefined)?.description ||
-                  "Random event occurred";
-            eventMessages.push(eventDesc);
-            pushAction(eventDesc, "move", undefined, normalizeColor(currentPlayer.color));
+        // Random event if present
+        if (currentPlayer?.isAI && normalizedGame.lastRandomEvent) {
+          const eventDesc =
+            typeof normalizedGame.lastRandomEvent === "string"
+              ? normalizedGame.lastRandomEvent
+              : (normalizedGame.lastRandomEvent as { description?: string } | undefined)?.description ||
+                "Random event occurred";
+          eventMessages.push(eventDesc);
+          pushAction(eventDesc, "move", undefined, normalizeColor(currentPlayer.color));
+        }
+
+        // Detect piece moves by comparing previous snapshot pieces with the new snapshot
+        // Iterate all pieces so moves from any AI/player are detected (handles multiple AIs)
+        if (lastSnapshot && Array.isArray(lastSnapshot.players) && Array.isArray(normalizedGame.players)) {
+          const prevPieces = getPiecesFromSnapshot(lastSnapshot);
+          const newPieces = getPiecesFromSnapshot(normalizedGame);
+
+          // Index previous pieces by color+pieceId for quick lookup
+          const prevIndex = new Map<string, ReturnType<typeof getPiecesFromSnapshot>[0]>();
+          for (const pp of prevPieces) {
+            prevIndex.set(`${pp.color}::${pp.pieceId}`, pp as any);
           }
 
-          // Detect piece moves by comparing previous snapshot pieces with the new snapshot
-          // Iterate all pieces so moves from any AI/player are detected (handles multiple AIs)
-          if (lastSnapshot && Array.isArray(lastSnapshot.players) && Array.isArray(normalizedGame.players)) {
-            const prevPieces = getPiecesFromSnapshot(lastSnapshot);
-            const newPieces = getPiecesFromSnapshot(normalizedGame);
-
-            // Index previous pieces by color+pieceId for quick lookup
-            const prevIndex = new Map<string, ReturnType<typeof getPiecesFromSnapshot>[0]>();
-            for (const pp of prevPieces) {
-              prevIndex.set(`${pp.color}::${pp.pieceId}`, pp as any);
-            }
-
-            for (const np of newPieces) {
-              const key = `${np.color}::${np.pieceId}`;
-              const pp = prevIndex.get(key);
-              if (pp && pp.tileId !== np.tileId) {
-                // Determine player name: prefer explicit playerName, otherwise try to find by color
-                let playerName = String(np.playerName ?? np.color);
-                if (!np.playerName) {
-                  const playerEntry = normalizedGame.players?.find(p => normalizeColor(p.color) === normalizeColor(np.color));
-                  if (playerEntry) playerName = playerEntry.name;
-                }
-
-                const moveMsg = `${playerName} moved a piece`;
-                eventMessages.push(moveMsg);
-                pushAction(moveMsg, "move", undefined, np.color);
+          for (const np of newPieces) {
+            const key = `${np.color}::${np.pieceId}`;
+            const pp = prevIndex.get(key);
+            if (pp && pp.tileId !== np.tileId) {
+              // Determine player name: prefer explicit playerName, otherwise try to find by color
+              const playerColor = normalizeColor(np.color);
+              let playerName = String(np.playerName ?? np.color);
+              if (!np.playerName) {
+                const playerEntry = normalizedGame.players?.find(p => normalizeColor(p.color) === playerColor);
+                if (playerEntry) playerName = playerEntry.name;
               }
-            }
-          }
 
-          if (eventMessages.length > 0) {
-            if (eventTimeoutRef.current) {
-              window.clearTimeout(eventTimeoutRef.current);
+              const playerDisplayName = getDisplayNameForColor(playerName, playerColor);
+              const moveMsg = `${playerDisplayName} moved a piece`;
+              eventMessages.push(moveMsg);
+              pushAction(moveMsg, "move", undefined, playerColor);
             }
-            setRecentEvent({
-              message: eventMessages.join(" • "),
-              timestamp: Date.now(),
-            });
-            eventTimeoutRef.current = window.setTimeout(() => {
-              setRecentEvent(null);
-              eventTimeoutRef.current = null;
-            }, 3000);
           }
+        }
+
+        if (eventMessages.length > 0) {
+          if (eventTimeoutRef.current) {
+            window.clearTimeout(eventTimeoutRef.current);
+          }
+          setRecentEvent({
+            message: eventMessages.join(" • "),
+            timestamp: Date.now(),
+          });
+          eventTimeoutRef.current = window.setTimeout(() => {
+            setRecentEvent(null);
+            eventTimeoutRef.current = null;
+          }, 3000);
         }
 
         if (!areGameSnapshotsEqual(backendSnapshotRef.current, normalizedGame)) {
           commitBackendSnapshot(normalizedGame);
         }
       }
-    });
+    }, backendGameId);
 
-    joinGameRoom(
+    void Promise.resolve(joinGameRoom(
       backendGameId,
       localStorage.getItem("ludo-user") || "Player"
-    );
-
-    const unsubscribeEvents = subscribeToGameEvents((event) => {
-      if (event?.message) {
-        setStatusMessage(String(event.message));
+    )).then((response: any) => {
+      if (response?.ok === false) {
+        setConnectionError(response?.error?.message ?? "Realtime game join failed.");
       }
     });
+
+    const unsubscribeEvents = subscribeToGameEvents((event) => {
+      if (event?.type === "DICE_ROLLED") {
+        showDiceValue(event?.diceValue);
+      }
+
+      const actionMessage = event?.actionMessage || event?.message;
+      if (actionMessage) {
+        const message = String(actionMessage);
+        setStatusMessage(message);
+        pushAction(
+          message,
+          getRealtimeActionType(event?.type),
+          undefined,
+          getRealtimeActionColor(event),
+        );
+      }
+    }, backendGameId);
 
     const unsubscribeErrors = subscribeToGameErrors((error) => {
       const message =
@@ -1471,9 +1893,17 @@ function LudoBoard() {
       unsubscribeEvents();
       unsubscribeErrors();
       leaveGameRoom(backendGameId);
-      removeGameSocketListeners();
       if (eventTimeoutRef.current) {
         window.clearTimeout(eventTimeoutRef.current);
+      }
+      if (diceDisplayTimeoutRef.current) {
+        window.clearTimeout(diceDisplayTimeoutRef.current);
+      }
+      if (diceRollIntervalRef.current) {
+        window.clearInterval(diceRollIntervalRef.current);
+      }
+      if (diceRollTimeoutRef.current) {
+        window.clearTimeout(diceRollTimeoutRef.current);
       }
       if (captureFlashTimeoutRef.current) {
         window.clearTimeout(captureFlashTimeoutRef.current);
@@ -1483,6 +1913,9 @@ function LudoBoard() {
       }
       if (boardShakeTimeoutRef.current) {
         window.clearTimeout(boardShakeTimeoutRef.current);
+      }
+      if (eventVisualTimeoutRef.current) {
+        window.clearTimeout(eventVisualTimeoutRef.current);
       }
     };
   }, [backendGameId]);
@@ -1525,6 +1958,12 @@ function LudoBoard() {
       return;
     }
 
+    if (!canActForCurrentTurn) {
+      setStatusMessage(`${backendSnapshot.currentPlayerName} is playing. Wait for your turn.`);
+      playGameSound("error");
+      return;
+    }
+
     if (backendSnapshot.lastDiceValue !== null) {
       setStatusMessage(
         "You already rolled. Move a highlighted piece. If no move is possible, the turn passes automatically."
@@ -1535,6 +1974,7 @@ function LudoBoard() {
 
     setIsBusy(true);
     setConnectionError("");
+    startDiceRollingPreview();
 
     try {
       const snapshot = await rollDice(
@@ -1545,6 +1985,7 @@ function LudoBoard() {
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId, backendSnapshotRef.current);
 
       commitBackendSnapshot(normalizedSnapshot);
+      showDiceValue(normalizedSnapshot.lastDiceValue);
       pushAction(
         `${normalizedSnapshot.currentPlayerName} rolled ${normalizedSnapshot.lastDiceValue}`,
         "roll",
@@ -1570,7 +2011,10 @@ function LudoBoard() {
         error instanceof Error ? error.message : "Roll dice failed.";
 
       setConnectionError(message);
-      setStatusMessage(message);
+      if (!(await refreshGameStateAfterActionError(message))) {
+        setStatusMessage(message);
+      }
+      clearDiceValue();
       playGameSound("error");
     } finally {
       setIsBusy(false);
@@ -1582,6 +2026,12 @@ function LudoBoard() {
 
     if (backendSnapshot.lastDiceValue === null) {
       setStatusMessage("Roll the dice first.");
+      return;
+    }
+
+    if (!canActForCurrentTurn) {
+      setStatusMessage(`${backendSnapshot.currentPlayerName} is playing. Wait for your turn.`);
+      playGameSound("error");
       return;
     }
 
@@ -1700,15 +2150,26 @@ function LudoBoard() {
       const message = error instanceof Error ? error.message : "Move failed.";
 
       setConnectionError(message);
-      setStatusMessage(message);
+      if (!(await refreshGameStateAfterActionError(message))) {
+        setStatusMessage(message);
+      }
       playGameSound("error");
     } finally {
       setIsBusy(false);
     }
   };
 
-  const handleSkipMove = async () => {
-    if (!backendSnapshot || !backendGameId || isBusy) return;
+  const handleSkipMove = async (snapshotOverride?: GameSnapshot | null) => {
+    const snapshotToSkip = snapshotOverride ?? backendSnapshot;
+    if (!snapshotToSkip || !backendGameId || isBusy) return;
+
+    const canSkipForSnapshot =
+      isOfflineGameSession || namesMatch(snapshotToSkip.currentPlayerName, localPlayerName);
+    if (!canSkipForSnapshot) {
+      setStatusMessage(`${snapshotToSkip.currentPlayerName} is playing. Wait for your turn.`);
+      playGameSound("error");
+      return;
+    }
 
     setIsBusy(true);
     setConnectionError("");
@@ -1716,13 +2177,13 @@ function LudoBoard() {
     try {
       const snapshot = await skipMove(
         backendGameId,
-        backendSnapshot.currentPlayerName
+        snapshotToSkip.currentPlayerName
       );
 
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId, backendSnapshotRef.current);
 
       commitBackendSnapshot(normalizedSnapshot);
-      pushAction(`${backendSnapshot.currentPlayerName} skipped the turn`, "skip", undefined, currentPlayer?.color);
+      pushAction(`${snapshotToSkip.currentPlayerName} skipped the turn`, "skip", undefined, currentPlayer?.color);
       setStatusMessage(`${normalizedSnapshot.currentPlayerName}'s turn. Roll dice.`);
       playGameSound("move");
     } catch (error) {
@@ -1732,7 +2193,9 @@ function LudoBoard() {
           : "Cannot skip — a valid move exists. You must move a piece.";
 
       setConnectionError(message);
-      setStatusMessage(message);
+      if (!(await refreshGameStateAfterActionError(message))) {
+        setStatusMessage(message);
+      }
       playGameSound("error");
     } finally {
       setIsBusy(false);
@@ -1773,9 +2236,18 @@ function LudoBoard() {
           // Commit the fresh snapshot so UI reflects any new moves
           commitBackendSnapshot(serverNorm);
 
+          const samePendingTurn =
+            namesMatch(serverNorm.currentPlayerName, backendSnapshot.currentPlayerName) &&
+            serverNorm.lastDiceValue === backendSnapshot.lastDiceValue;
+
+          if (!samePendingTurn) {
+            autoSkipTurnRef.current = null;
+            return;
+          }
+
           const serverMovable = getMovablePiecesFromSnapshot(serverNorm);
           if (serverMovable.length === 0) {
-            await handleSkipMove();
+            await handleSkipMove(serverNorm);
           } else {
             // If server shows valid moves, cancel the auto-skip and show a message
             showGameplayEvent(
@@ -1787,10 +2259,11 @@ function LudoBoard() {
           }
         } catch (e) {
           // On error, fall back to attempting skip (best-effort)
-          void handleSkipMove();
+          autoSkipTurnRef.current = null;
+          void handleSkipMove(backendSnapshotRef.current);
         }
       })();
-    }, 1200);
+    }, AUTO_SKIP_DELAY_MS);
 
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2050,6 +2523,15 @@ function LudoBoard() {
     if (!backendSnapshot || !backendGameId) return;
     const currentAiPlayer = getCurrentPlayerEntry(backendSnapshot, false);
     if (currentAiPlayer?.isAI) {
+      showGameplayEvent(
+        `${currentAiPlayer.name} is playing. Please wait for the AI turn.`,
+        "roll",
+        normalizeColor(currentAiPlayer.color),
+        false
+      );
+    }
+
+    if (CLIENT_SIDE_AI_ENABLED && currentAiPlayer?.isAI) {
       void runAiTurnsLoop();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2232,19 +2714,24 @@ function LudoBoard() {
 
         {piecesOnCell.length > 0 && (
           <div className="token-stack">
-            {piecesOnCell.map((piece, index) => (
-              <Token
-                key={`${piece.color}-${piece.pieceId}`}
-                color={piece.color}
-                pieceId={piece.pieceId}
-                isMovable={canMovePiece(piece)}
-                isShielded={isPieceOnSafeCell(piece)}
-                isCurrentPlayerPiece={canMovePiece(piece)}
-                isAnimating={activeMovePiece === `${piece.color}-${piece.pieceId}`}
-                stackIndex={index}
-                onClick={() => handleMovePiece(piece.pieceId, piece.color)}
-              />
-            ))}
+            {piecesOnCell.map((piece, index) => {
+              const eventVisual = getPieceEventVisual(piece);
+              return (
+                <Token
+                  key={`${piece.color}-${piece.pieceId}`}
+                  color={piece.color}
+                  pieceId={piece.pieceId}
+                  isMovable={canMovePiece(piece)}
+                  isShielded={isPieceOnSafeCell(piece)}
+                  isCurrentPlayerPiece={canMovePiece(piece)}
+                  isAnimating={activeMovePiece === `${piece.color}-${piece.pieceId}`}
+                  stackIndex={index}
+                  eventType={eventVisual.type}
+                  saveRoll={eventVisual.saveRoll}
+                  onClick={() => handleMovePiece(piece.pieceId, piece.color)}
+                />
+              );
+            })}
             {piecesOnCell.length > 1 && (
               <span className="cell-stack-badge">×{piecesOnCell.length}</span>
             )}
@@ -2315,6 +2802,11 @@ function LudoBoard() {
 
           <div className="action-history-card side-panel-card">
             <div className="action-history-header">Recent actions</div>
+            {recentEvent && (
+              <div className="recent-action-notice">
+                {recentEvent.message}
+              </div>
+            )}
             <ul>
               {actionHistory.length > 0 ? (
                 actionHistory.map((entry) => (
@@ -2354,14 +2846,14 @@ function LudoBoard() {
             <button
               className={`dice-display compact-dice clickable-dice dice-${
                 currentPlayer?.color ?? "red"
-              }`}
+              } ${isDiceRolling ? "rolling" : ""}`}
               type="button"
               disabled={!canRollDiceNow}
               onClick={handleRollDice}
               title={`Roll dice for ${currentPlayer?.name ?? "Player"}`}
               aria-label={`Roll dice for ${currentPlayer?.name ?? "Player"}`}
             >
-              <DiceFace value={backendSnapshot?.lastDiceValue} />
+              <DiceFace value={displayedDiceValue ?? backendSnapshot?.lastDiceValue} />
             </button>
 
             <div className="compact-level-center">
@@ -2372,7 +2864,7 @@ function LudoBoard() {
               className="dice-button compact-button compact-skip-button"
               type="button"
               disabled={!canSkipMoveNow}
-              onClick={handleSkipMove}
+              onClick={() => void handleSkipMove()}
               title="Skip only if no valid move is possible"
               aria-label="Skip turn if no valid move is possible"
             >
@@ -2380,13 +2872,6 @@ function LudoBoard() {
             </button>
           </section>
         </section>
-
-        {/* Event notification card for AI moves and random events */}
-        {recentEvent && (
-          <div className="event-notification-card">
-            <p>{recentEvent.message}</p>
-          </div>
-        )}
 
         <aside className="player-side player-side-right">
           {renderPlayerCard("blue")}

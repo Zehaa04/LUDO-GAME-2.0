@@ -29,7 +29,8 @@ describe("App protected routes", () => {
   });
 
   it("renders protected lobby routes when a session exists", () => {
-    localStorage.setItem("ludo-user", "Guest");
+    localStorage.setItem("ludo-user", "Guest-ABC12345");
+    localStorage.setItem("ludo-guest-id", "guest-abc12345");
     window.history.pushState({}, "", "/lobby");
 
     render(<App />);

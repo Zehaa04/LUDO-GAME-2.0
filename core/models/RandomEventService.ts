@@ -39,15 +39,14 @@ export class RandomEventService {
   private eventsFiredCount:  number = 0;
   private turnCount:         number = 0;
 
-  // Minimum 2 events guaranteed per game
-  // Probability increases as game progresses
-  private static readonly MIN_EVENTS        = 2;
-  private static readonly BASE_PROBABILITY  = 0.15; // 15% base chance
-  private static readonly MAX_PROBABILITY   = 0.60; // 60% max chance late game
+  // Keep random events rare enough that they feel like interruptions instead of a full game mechanic.
+  private static readonly MAX_EVENTS_PER_GAME = 5;
+  private static readonly BASE_PROBABILITY  = 0.03; // 3% base chance
+  private static readonly MAX_PROBABILITY   = 0.10; // 10% max chance late game
 
-  // Figures currently on fire — keyed by figureId
-  // Value is the playerName who owns it and the number to roll to save
-  private figuresOnFire: Map<number, { playerName: string; saveRoll: number }> = new Map();
+  // Figures currently on fire. Figure IDs are only unique per player, so the
+  // key must include the owner to avoid overwriting another player's figure 0.
+  private figuresOnFire: Map<string, { playerName: string; figureId: number; saveRoll: number }> = new Map();
 
   // -----------------------------------------------------------------------
   // Called by GameEngine after every turn ends
@@ -75,25 +74,27 @@ export class RandomEventService {
   // -----------------------------------------------------------------------
   public resolveFireRescue(
     figureId:  number,
+    playerName: string,
     diceRoll:  number,
     players:   Player[],
     board:     Board,
   ): { saved: boolean; figure: Figure; homeSlot: string } | null {
 
-    const fireData = this.figuresOnFire.get(figureId);
+    const fireKey = this.buildFireKey(playerName, figureId);
+    const fireData = this.figuresOnFire.get(fireKey);
     if (!fireData) return null;
 
-    const figure = this.findFigure(figureId, players);
+    const figure = this.findFigure(playerName, figureId, players);
     if (!figure) return null;
 
     if (diceRoll === fireData.saveRoll) {
       // Saved — remove fire flag
-      this.figuresOnFire.delete(figureId);
+      this.figuresOnFire.delete(fireKey);
       figure.isShielded = false; // clear any related state
       return { saved: true, figure, homeSlot: "" };
     } else {
       // Not saved — send back to BASE
-      this.figuresOnFire.delete(figureId);
+      this.figuresOnFire.delete(fireKey);
       const owner    = players.find(p => p.name === fireData.playerName)!;
       const homeSlot = `${owner.color}_BASE_${figure.id}`;
       return { saved: false, figure, homeSlot };
@@ -104,7 +105,7 @@ export class RandomEventService {
     return this.figuresOnFire.size > 0;
   }
 
-  public getFiguresOnFire(): Map<number, { playerName: string; saveRoll: number }> {
+  public getFiguresOnFire(): Map<string, { playerName: string; figureId: number; saveRoll: number }> {
     return new Map(this.figuresOnFire); // return copy — no direct mutation
   }
 
@@ -112,7 +113,7 @@ export class RandomEventService {
   public restoreFiguresOnFire(figuresData: Array<{ figureId: number; saveRoll: number; playerName: string }>): void {
     this.figuresOnFire.clear();
     figuresData.forEach(({ figureId, saveRoll, playerName }) => {
-      this.figuresOnFire.set(figureId, { playerName, saveRoll });
+      this.figuresOnFire.set(this.buildFireKey(playerName, figureId), { playerName, figureId, saveRoll });
     });
   }
 
@@ -121,17 +122,13 @@ export class RandomEventService {
   // =========================================================================
 
   private shouldTrigger(totalTurns: number): boolean {
-    // Guarantee minimum 2 events — force trigger if running out of time
-    // Heuristic: assume average game is ~80 turns
-    const estimatedGameLength = 80;
-    const turnsRemaining      = Math.max(0, estimatedGameLength - totalTurns);
-
-    if (turnsRemaining < RandomEventService.MIN_EVENTS - this.eventsFiredCount) {
-      return true; // force trigger to guarantee minimum
+    if (this.eventsFiredCount >= RandomEventService.MAX_EVENTS_PER_GAME) {
+      return false;
     }
 
-    // Decreasing probability — more likely later in game
-    const progress    = Math.min(totalTurns / estimatedGameLength, 1.0);
+    // Heuristic: assume average game is ~80 turns.
+    const estimatedGameLength = 80;
+    const progress = Math.min(totalTurns / estimatedGameLength, 1.0);
     const probability = RandomEventService.BASE_PROBABILITY +
       (RandomEventService.MAX_PROBABILITY - RandomEventService.BASE_PROBABILITY) * progress;
 
@@ -162,6 +159,8 @@ export class RandomEventService {
       case RandomEventType.FIRE:       return this.applyFire(players, board);
       case RandomEventType.SHIELD:     return this.applyShield(players);
       case RandomEventType.LIGHTNING:  return this.applyLightning(players);
+      default:
+        throw new Error(`Unknown event type: ${type}`);
     }
   }
 
@@ -181,6 +180,18 @@ export class RandomEventService {
 
         // Only affects pieces on main TRACK
         if (tile?.type !== TileType.Track && tile?.type !== TileType.Safe) return;
+
+        const entryTileId = board.getEntryTileId(figure.color);
+        const entryIndex = board.getTrackIndex(entryTileId);
+        const currentIndex = board.getTrackIndex(figure.currentTileId);
+        if (entryIndex === null || currentIndex === null) return;
+
+        const distanceFromEntry = Math.min(
+          (currentIndex - entryIndex + 52) % 52,
+          (entryIndex - currentIndex + 52) % 52,
+        );
+
+        if (distanceFromEntry < 4) return;
 
         const fromTileId = figure.currentTileId;
 
@@ -224,8 +235,9 @@ export class RandomEventService {
       const target   = eligible[Math.floor(Math.random() * eligible.length)];
       const saveRoll = Math.floor(Math.random() * 6) + 1; // 1-6
 
-      this.figuresOnFire.set(target.id, {
+      this.figuresOnFire.set(this.buildFireKey(player.name, target.id), {
         playerName: player.name,
+        figureId: target.id,
         saveRoll,
       });
 
@@ -282,11 +294,12 @@ export class RandomEventService {
   // PRIVATE — Helpers
   // =========================================================================
 
-  private findFigure(figureId: number, players: Player[]): Figure | null {
-    for (const player of players) {
-      const figure = player.figures.find(f => f.id === figureId);
-      if (figure) return figure;
-    }
-    return null;
+  private buildFireKey(playerName: string, figureId: number): string {
+    return `${playerName}:${figureId}`;
+  }
+
+  private findFigure(playerName: string, figureId: number, players: Player[]): Figure | null {
+    const player = players.find(p => p.name === playerName);
+    return player?.figures.find(f => f.id === figureId) ?? null;
   }
 }

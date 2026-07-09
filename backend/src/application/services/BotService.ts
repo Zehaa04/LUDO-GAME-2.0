@@ -6,7 +6,6 @@ import { GameState } from "@core/game.types";
 import { IDiceService } from "@core/ports/IDiceService";
 import { IGameRealtimePublisher } from "../../ports/IGameRealtimePublisher";
 import { IGameEventRepository } from "../../ports/IGameEventRepository";
-import { formatTileDisplay } from "@core/utils/extractTileInfo";
 import { createGameEvent } from "@core/domain/createGameEvent";
 import { GameEventType } from "@core/domain/GameEventType";
 
@@ -27,6 +26,12 @@ export interface BotTurnResult {
   capturedPieceId?: number;
   snapshot: GameSnapshot;
 }
+
+const BOT_TURN_START_DELAY_MS = 1200;
+const BOT_AFTER_ROLL_DELAY_MS = 800;
+const BOT_BEFORE_SKIP_DELAY_MS = 1100;
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export class BotService {
   private readonly bots = new Map<string, Map<string, BotInstance>>();
@@ -105,8 +110,8 @@ export class BotService {
           break;
         }
 
-        // Small delay to allow polling to detect events individually
-        await new Promise(resolve => setTimeout(resolve, 900));
+        // Small delay to allow clients to render turn changes individually.
+        await wait(BOT_TURN_START_DELAY_MS);
 
         const diceValue = beforeRoll.lastDiceValue ?? await game.rollDice(bot.playerName);
 
@@ -132,6 +137,8 @@ export class BotService {
           actionMessage,
         });
 
+        await wait(BOT_AFTER_ROLL_DELAY_MS);
+
         const afterRoll = game.getSnapshot();
 
         if (
@@ -140,6 +147,7 @@ export class BotService {
         ) {
           // Player rolled but can't act (turn passed or dice reset) - emit skip
           // Don't call game.skipMove() if turn already passed (would throw)
+          await wait(BOT_BEFORE_SKIP_DELAY_MS);
           if (afterRoll.currentPlayerName === bot.playerName && afterRoll.lastDiceValue !== null) {
             game.skipMove(bot.playerName);
           }
@@ -151,7 +159,7 @@ export class BotService {
             })
           );
 
-          const actionMessage = `${bot.playerName} skipped turn`;
+          const actionMessage = `${bot.playerName} skipped the turn`;
           this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", {
             playerId: bot.playerName,
             actionMessage,
@@ -164,16 +172,8 @@ export class BotService {
             snapshot: afterRoll,
           });
 
-          // Emit state update immediately after bot skip completes
-          this.realtimePublisher?.gameUpdated({
-            id: gameId,
-            status: afterRoll.isGameOver ? "FINISHED" : "ACTIVE",
-            players: afterRoll.players.map((p) => p.name),
-            pawnPositions: this._snapshotToPawnPositions(afterRoll),
-            currentTurn: afterRoll.currentPlayerName,
-            level: 0,
-            piecesOnBoard: this._getPiecesOnBoard(afterRoll),
-          });
+          // Emit the same canonical snapshot shape that REST game endpoints return.
+          this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterRoll, game.level));
 
           continue;
         }
@@ -202,6 +202,7 @@ export class BotService {
           const decision = await bot.instance.makeSmartMove(bot.playerName, diceValue, afterRollSnapshot);
 
           if (!decision) {
+            await wait(BOT_BEFORE_SKIP_DELAY_MS);
             game.skipMove(bot.playerName);
 
             // Persist skip to database (dice roll already saved above)
@@ -211,7 +212,7 @@ export class BotService {
               })
             );
 
-            const actionMessage = `${bot.playerName} skipped turn`;
+            const actionMessage = `${bot.playerName} skipped the turn`;
             this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", {
               playerId: bot.playerName,
               actionMessage,
@@ -226,15 +227,7 @@ export class BotService {
 
             // Emit state update immediately after bot skip completes (NULL decision case)
             const afterSkipSnapshot = game.getSnapshot();
-            this.realtimePublisher?.gameUpdated({
-              id: gameId,
-              status: afterSkipSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
-              players: afterSkipSnapshot.players.map((p) => p.name),
-              pawnPositions: this._snapshotToPawnPositions(afterSkipSnapshot),
-              currentTurn: afterSkipSnapshot.currentPlayerName,
-              level: 0,
-              piecesOnBoard: this._getPiecesOnBoard(afterSkipSnapshot),
-            });
+            this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterSkipSnapshot, game.level));
 
             continue;
           }
@@ -288,15 +281,11 @@ export class BotService {
           if (decision) {
             const toTileId = figureAfterMove?.currentTileId ?? "";
             const fromTileId = figureBeforeMove?.currentTileId ?? "";
-            const toTileDisplay = formatTileDisplay(toTileId, {
-              fromTileId,
-              playerColor: bot.playerColor as any,
-            });
 
             // Check if this move resulted in a capture
             if (capturedPlayerName !== undefined && capturedPieceId !== undefined) {
               // Publish ONLY the capture message (not the move message)
-              const captureMessage = `${bot.playerName} captured ${capturedPlayerName}'s piece ${capturedPieceId} on tile ${toTileDisplay}`;
+              const captureMessage = `${bot.playerName} captured ${capturedPlayerName}'s piece`;
 
               await this.eventRepository.saveEvent(
                 createGameEvent(gameId, GameEventType.PIECE_CAPTURED, {
@@ -316,7 +305,7 @@ export class BotService {
               });
             } else {
               // No capture - publish normal move message
-              const actionMessage = `${bot.playerName} moved piece ${decision.figureId} to tile ${toTileDisplay}`;
+              const actionMessage = `${bot.playerName} moved a piece`;
 
               await this.eventRepository.saveEvent(
                 createGameEvent(gameId, GameEventType.PIECE_MOVED, {
@@ -340,21 +329,14 @@ export class BotService {
 
           // Emit state update immediately after bot move completes
           const afterMoveSnapshot = game.getSnapshot();
-          this.realtimePublisher?.gameUpdated({
-            id: gameId,
-            status: afterMoveSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
-            players: afterMoveSnapshot.players.map((p) => p.name),
-            pawnPositions: this._snapshotToPawnPositions(afterMoveSnapshot),
-            currentTurn: afterMoveSnapshot.currentPlayerName,
-            level: 0,
-            piecesOnBoard: this._getPiecesOnBoard(afterMoveSnapshot),
-          });
+          this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterMoveSnapshot, game.level));
         } catch (error: any) {
           // Log the actual error for debugging
           console.error(`[BotService] ERROR for ${bot.playerName}:`, error?.message || error);
           console.error(`[BotService] Stack trace:`, error?.stack);
 
           // On error, skip turn and emit event so frontend shows something
+          await wait(BOT_BEFORE_SKIP_DELAY_MS);
           game.skipMove(bot.playerName);
 
           // Persist to database
@@ -364,7 +346,7 @@ export class BotService {
             })
           );
 
-          const actionMessage = `${bot.playerName} skipped turn`;
+          const actionMessage = `${bot.playerName} skipped the turn`;
           this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", {
             playerId: bot.playerName,
             actionMessage,
@@ -372,15 +354,7 @@ export class BotService {
 
           // Emit state update immediately after bot skip completes (error case)
           const afterSkipSnapshot = game.getSnapshot();
-          this.realtimePublisher?.gameUpdated({
-            id: gameId,
-            status: afterSkipSnapshot.isGameOver ? "FINISHED" : "ACTIVE",
-            players: afterSkipSnapshot.players.map((p) => p.name),
-            pawnPositions: this._snapshotToPawnPositions(afterSkipSnapshot),
-            currentTurn: afterSkipSnapshot.currentPlayerName,
-            level: 0,
-            piecesOnBoard: this._getPiecesOnBoard(afterSkipSnapshot),
-          });
+          this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterSkipSnapshot, game.level));
         }
       }
     } finally {
@@ -449,5 +423,21 @@ export class BotService {
 
     return piecesOnBoard;
   }
-}
 
+  private _toGameViewState(
+    gameId: string,
+    snapshot: GameSnapshot,
+    level: 0 | 1 | 2 | 3 | 4,
+  ): GameState & { snapshot: GameSnapshot } {
+    return {
+      id: gameId,
+      status: snapshot.isGameOver ? "FINISHED" : "ACTIVE",
+      players: snapshot.players.map((player) => player.name),
+      pawnPositions: this._snapshotToPawnPositions(snapshot),
+      currentTurn: snapshot.currentPlayerName,
+      level,
+      piecesOnBoard: this._getPiecesOnBoard(snapshot),
+      snapshot,
+    };
+  }
+}

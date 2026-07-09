@@ -24,6 +24,7 @@ type LobbyFixture = {
     name: string;
     avatar: string;
     isAdmin: boolean;
+    isBot?: boolean;
   }>;
 };
 
@@ -124,9 +125,7 @@ describe("LobbyPage", () => {
       target: { value: "Friday Match" },
     });
     fireEvent.click(screen.getByRole("button", { name: "3 Players" }));
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "2" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /Level 2 Medium/i }));
     fireEvent.click(screen.getByRole("button", { name: /^Create Lobby$/ }));
 
     await screen.findByText("Friday Match");
@@ -148,6 +147,36 @@ describe("LobbyPage", () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/game?gameId=game-1"));
     expect(localStorage.getItem("joined-room")).toBe("game-1");
     expect(localStorage.getItem("player-count")).toBe("2");
+  });
+
+  it("uses the lobby host id and guest id for add-bot requests from guest sessions", async () => {
+    localStorage.setItem("ludo-user", "Guest-1234");
+    localStorage.setItem("ludo-guest-id", "guest-11111111-1111-4111-8111-111111111111");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(backendLobby()))
+      .mockResolvedValueOnce(jsonResponse(backendLobby({
+        players: [
+          { id: "player-1", name: "Guest-1234", isHost: true },
+          { id: "bot-id", name: "AI_RED", isHost: false },
+        ],
+      })))
+      .mockResolvedValueOnce(jsonResponse({ id: "game-1" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LobbyPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Create Lobby/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Create Lobby$/ }));
+
+    await screen.findByText("My Room");
+    fireEvent.click(screen.getByRole("button", { name: /Add Bot/i }));
+
+    await screen.findByText("AI_RED");
+
+    const addBotRequest = fetchMock.mock.calls[1];
+    expect(addBotRequest[1]?.headers).toHaveProperty("X-Guest-Id", "guest-11111111-1111-4111-8111-111111111111");
+    expect(JSON.parse(addBotRequest[1]?.body as string)).toMatchObject({ adminId: "player-1" });
   });
 
   it("deletes the active lobby when the host requests it", async () => {
@@ -173,15 +202,33 @@ describe("LobbyPage", () => {
     expect(screen.queryByText("Friday Match")).not.toBeInTheDocument();
   });
 
-  it("opens the offline lobby with editable player cards", () => {
+  it("opens the local friends lobby with editable player cards", () => {
     render(<LobbyPage />);
 
     fireEvent.click(screen.getByRole("button", { name: /Play/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Offline Lobby/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Local Friends/i }));
 
-    expect(screen.getByText(/Offline Lobby/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Local Friends/i })).toBeInTheDocument();
     expect(screen.getByText(/Fox/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Add Player/i })).toBeInTheDocument();
+  });
+
+  it("starts a bot match with selected backend bot opponents", () => {
+    localStorage.setItem("ludo-user", "Emrah");
+    render(<LobbyPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Play/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Play Bots/i }));
+    fireEvent.click(screen.getByRole("button", { name: /2 Bots/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Level 3 Hard/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Start Bot Match/i }));
+
+    expect(localStorage.getItem("game-mode")).toBe("bot-match");
+    expect(localStorage.getItem("player-count")).toBe("3");
+    expect(localStorage.getItem("ludo-level")).toBe("3");
+    expect(localStorage.getItem("lobby-player-names")).toBe(JSON.stringify(["Emrah"]));
+    expect(localStorage.getItem("lobby-bot-names")).toBe(JSON.stringify(["Turtle", "Owl"]));
+    expect(mockNavigate).toHaveBeenCalledWith("/game");
   });
 
   it("stores selected player count when starting AI mode", () => {
@@ -300,7 +347,7 @@ describe("LobbyPage", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "http://localhost:3000/api/lobby/ABC123",
-      { credentials: "include" },
+      expect.objectContaining({ credentials: "include" }),
     );
     expect(screen.getByText("Bob")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Game" })).toBeEnabled();
@@ -376,17 +423,81 @@ describe("LobbyPage", () => {
     expect(localStorage.getItem("joined-room")).toBeNull();
   });
 
-  it("cleans up the active lobby keys when leaving", () => {
+  it("cleans up the active lobby keys when leaving", async () => {
     const lobby = createLobbyFixture();
     storeLobby(lobby, true);
     localStorage.setItem("room-code", lobby.code);
+    localStorage.setItem("ludo-user", "Alice");
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}, true));
+    vi.stubGlobal("fetch", fetchMock);
+
     render(<LobbyPage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Leave Lobby" }));
 
+    await waitFor(() => expect(localStorage.getItem("ludo-active-lobby")).toBeNull());
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/lobby/lobby-1/leave"),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ playerId: "player-1", playerName: "Alice" }),
+      }),
+    );
+    expect(localStorage.getItem("room-code")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("ludo-lobbies") ?? "{}")).toEqual({});
+    expect(screen.queryByText(lobby.name)).not.toBeInTheDocument();
+  });
+
+  it("closes a restored guest lobby when only the guest and bots remain", async () => {
+    const lobby = createLobbyFixture({
+      players: [
+        { id: "player-1", name: "Alice", avatar: "A", isAdmin: true },
+        { id: "bot-id", name: "AI_RED", avatar: "AI", isAdmin: false, isBot: true },
+      ],
+    });
+    storeLobby(lobby, true);
+    localStorage.setItem("room-code", lobby.code);
+    localStorage.setItem("ludo-user", "Alice");
+    localStorage.setItem("ludo-guest-id", "guest-11111111-1111-4111-8111-111111111111");
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}, true));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LobbyPage />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/lobby/lobby-1/leave"),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ playerId: "player-1", playerName: "Alice" }),
+      }),
+    ));
     expect(localStorage.getItem("ludo-active-lobby")).toBeNull();
     expect(localStorage.getItem("room-code")).toBeNull();
-    expect(localStorage.getItem("ludo-lobbies")).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem("ludo-lobbies") ?? "{}")).toEqual({});
     expect(screen.queryByText(lobby.name)).not.toBeInTheDocument();
+  });
+
+  it("keeps a restored guest lobby when another real player is still present", async () => {
+    const lobby = createLobbyFixture({
+      players: [
+        { id: "player-1", name: "Alice", avatar: "A", isAdmin: true },
+        { id: "player-2", name: "Bob", avatar: "B", isAdmin: false },
+        { id: "bot-id", name: "AI_RED", avatar: "AI", isAdmin: false, isBot: true },
+      ],
+    });
+    storeLobby(lobby, true);
+    localStorage.setItem("room-code", lobby.code);
+    localStorage.setItem("ludo-user", "Alice");
+    localStorage.setItem("ludo-guest-id", "guest-11111111-1111-4111-8111-111111111111");
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}, true));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LobbyPage />);
+
+    await waitFor(() => expect(lobbySocket.joinLobbyRoom).toHaveBeenCalledWith("lobby-1", "Alice"));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem("ludo-active-lobby")).toBe(lobby.code);
+    expect(screen.getByText(lobby.name)).toBeInTheDocument();
+    expect(screen.getByText("Bob")).toBeInTheDocument();
   });
 });

@@ -56,7 +56,9 @@ export interface MoveHistoryEntry {
 export class GameService {
   private readonly games = new Map<string, Game>();
   private readonly gameMetadata = new Map<string, { level: GameLevel }>();
+  private readonly gamePlayerOwners = new Map<string, Map<string, string>>();
   private readonly coreGameRepo: CoreGameRepositoryAdapter;
+  private readonly gameActionQueues = new Map<string, Promise<unknown>>();
 
   constructor(
     public readonly gameManagementRepository: IGameManagementRepository,
@@ -90,6 +92,22 @@ export class GameService {
     }
 
     return Array.from(gamesById.values());
+  }
+
+  registerPlayerOwners(
+    gameId: string,
+    owners: Array<{ playerName: string; ownerId: string }>,
+  ): void {
+    const ownerMap = new Map<string, string>();
+    for (const owner of owners) {
+      if (owner.playerName && owner.ownerId) {
+        ownerMap.set(owner.playerName, owner.ownerId);
+      }
+    }
+
+    if (ownerMap.size > 0) {
+      this.gamePlayerOwners.set(gameId, ownerMap);
+    }
   }
 
   async getGameById(id: string): Promise<GameState | null> {
@@ -136,7 +154,7 @@ export class GameService {
       noSafeSpace: gameLevel >= 2,
       friendlyFire: gameLevel >= 3,
       restrictedMovements: gameLevel >= 4,
-      randomEvents: false,
+      randomEvents: gameLevel >= 1,
       playerNames,
       numOfAiPlayers,
       aiPlayerNames: [],
@@ -189,7 +207,7 @@ export class GameService {
       noSafeSpace: level >= 2,
       friendlyFire: level >= 3,
       restrictedMovements: level >= 4,
-      randomEvents: false,
+      randomEvents: level >= 1,
       playerNames: humanPlayerNames,
       numOfAiPlayers: botPlayerNames.length,
       aiPlayerNames: botPlayerNames,
@@ -231,147 +249,168 @@ export class GameService {
     return gameState;
   }
 
-  async rollDice(gameId: string, playerName: string): Promise<RollResult & { actionMessage: string }> {
-    const game = await this._requireGame(gameId);
-    const diceValue = await game.rollDice(playerName);
-    const snapshot = game.getSnapshot();
-
-    await this.eventRepository.saveEvent(
-      createGameEvent(gameId, GameEventType.DICE_ROLLED, {
-        playerId: playerName,
-        diceValue,
-      }),
-    );
-
-    const hasExtraTurn = diceValue === 6;
-    const hasThreeSixesPenalty = diceValue === 0;
-    const actionMessage = hasThreeSixesPenalty
-      ? `${playerName} rolled three sixes - piece reset and turn lost!`
-      : hasExtraTurn
-        ? `${playerName} rolled ${diceValue} - extra turn!`
-        : `${playerName} rolled ${diceValue}`;
-
-    this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", {
-      playerId: playerName,
-      diceValue,
-      actionMessage,
-    });
-
-    if (!hasExtraTurn) {
-      this.startBotTurns(gameId);
-    }
-
-    return {
-      diceValue,
-      gameState: this._toGameState(gameId, snapshot, game.level),
-      actionMessage,
-    };
-  }
-
-  async movePiece(gameId: string, request: MoveRequest): Promise<MoveResult & { actionMessage?: string }> {
-    const game = await this._requireGame(gameId);
-
-    const result = await game.handleMoveRequest({
-      currentPlayerTurn: request.playerName,
-      diceValue: request.diceValue,
-      pieceId: request.pieceId,
-    });
-
-    const snapshot = game.getSnapshot();
-
-    if (result.valid) {
-      const toTileId = result.delta?.movedFigure.toTileId ?? "";
-      const fromTileId = result.delta?.movedFigure.fromTileId ?? "";
-      const player = game.getSnapshot().players.find((p: any) => p.name === request.playerName);
-      const toTileDisplay = formatTileDisplay(toTileId, {
-        fromTileId,
-        playerColor: player?.color as any,
-      });
+  async rollDice(
+    gameId: string,
+    playerName: string,
+    requesterId?: string,
+  ): Promise<RollResult & { actionMessage: string }> {
+    return this.runGameAction(gameId, async () => {
+      this.assertPlayerCanAct(gameId, playerName, requesterId);
+      const game = await this._requireGame(gameId);
+      const diceValue = await game.rollDice(playerName);
+      const snapshot = game.getSnapshot();
 
       await this.eventRepository.saveEvent(
-        createGameEvent(gameId, GameEventType.PIECE_MOVED, {
+        createGameEvent(gameId, GameEventType.DICE_ROLLED, {
+          playerId: playerName,
+          diceValue,
+        }),
+      );
+
+      const hasExtraTurn = diceValue === 6;
+      const hasThreeSixesPenalty = diceValue === 0;
+      const actionMessage = hasThreeSixesPenalty
+        ? `${playerName} rolled three sixes - piece reset and turn lost!`
+        : hasExtraTurn
+          ? `${playerName} rolled ${diceValue} - extra turn!`
+          : `${playerName} rolled ${diceValue}`;
+
+      this.realtimePublisher?.gameAction(gameId, "DICE_ROLLED", {
+        playerId: playerName,
+        diceValue,
+        actionMessage,
+      });
+
+      if (!hasExtraTurn) {
+        this.startBotTurns(gameId);
+      }
+
+      return {
+        diceValue,
+        gameState: this._toGameViewState(gameId, snapshot, game.level),
+        actionMessage,
+      };
+    });
+  }
+
+  async movePiece(
+    gameId: string,
+    request: MoveRequest,
+    requesterId?: string,
+  ): Promise<MoveResult & { actionMessage?: string }> {
+    return this.runGameAction(gameId, async () => {
+      this.assertPlayerCanAct(gameId, request.playerName, requesterId);
+      const game = await this._requireGame(gameId);
+
+      const result = await game.handleMoveRequest({
+        currentPlayerTurn: request.playerName,
+        diceValue: request.diceValue,
+        pieceId: request.pieceId,
+      });
+
+      const snapshot = game.getSnapshot();
+
+      if (result.valid) {
+        const toTileId = result.delta?.movedFigure.toTileId ?? "";
+        const fromTileId = result.delta?.movedFigure.fromTileId ?? "";
+        const player = game.getSnapshot().players.find((p: any) => p.name === request.playerName);
+        const toTileDisplay = formatTileDisplay(toTileId, {
+          fromTileId,
+          playerColor: player?.color as any,
+        });
+
+        await this.eventRepository.saveEvent(
+          createGameEvent(gameId, GameEventType.PIECE_MOVED, {
+            playerId: request.playerName,
+            pieceId: request.pieceId,
+            from: fromTileId,
+            to: toTileId,
+          }),
+        );
+
+        const actionMessage = `${request.playerName} moved piece ${request.pieceId} to tile ${toTileDisplay}`;
+        this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
           playerId: request.playerName,
           pieceId: request.pieceId,
           from: fromTileId,
           to: toTileId,
-        }),
-      );
+          playerColor: player?.color,
+          actionMessage,
+        });
 
-      const actionMessage = `${request.playerName} moved piece ${request.pieceId} to tile ${toTileDisplay}`;
-      this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
-        playerId: request.playerName,
-        pieceId: request.pieceId,
-        from: fromTileId,
-        to: toTileId,
-        playerColor: player?.color,
-        actionMessage,
-      });
+        if (result.delta?.capturedFigure) {
+          const capturedPlayerName = result.delta.capturedFigure.playerName;
+          const capturedPieceId = result.delta.capturedFigure.figureId;
+          const captureMessage = `${request.playerName} captured ${capturedPlayerName}'s piece ${capturedPieceId} on tile ${toTileDisplay}`;
 
-      if (result.delta?.capturedFigure) {
-        const capturedPlayerName = result.delta.capturedFigure.playerName;
-        const capturedPieceId = result.delta.capturedFigure.figureId;
-        const captureMessage = `${request.playerName} captured ${capturedPlayerName}'s piece ${capturedPieceId} on tile ${toTileDisplay}`;
+          await this.eventRepository.saveEvent(
+            createGameEvent(gameId, GameEventType.PIECE_CAPTURED, {
+              playerId: request.playerName,
+              capturedPlayerName,
+              capturedPieceId,
+              tileId: toTileId,
+            })
+          );
 
-        await this.eventRepository.saveEvent(
-          createGameEvent(gameId, GameEventType.PIECE_CAPTURED, {
+          this.realtimePublisher?.gameAction(gameId, "PIECE_CAPTURED", {
             playerId: request.playerName,
             capturedPlayerName,
             capturedPieceId,
-            tileId: toTileId,
-          })
-        );
+            tile: toTileId,
+            actionMessage: captureMessage,
+          });
+        }
 
-        this.realtimePublisher?.gameAction(gameId, "PIECE_CAPTURED", {
-          playerId: request.playerName,
-          capturedPlayerName,
-          capturedPieceId,
-          tile: toTileId,
-          actionMessage: captureMessage,
-        });
+        this.startBotTurns(gameId);
+
+        return {
+          valid: result.valid,
+          reason: result.reason,
+          delta: result.delta,
+          snapshot: this._toGameViewState(gameId, snapshot, game.level),
+          actionMessage,
+        };
       }
-
-      this.startBotTurns(gameId);
 
       return {
         valid: result.valid,
         reason: result.reason,
-        delta: result.delta,
-        snapshot: this._toGameState(gameId, snapshot, game.level),
-        actionMessage,
+        snapshot: this._toGameViewState(gameId, snapshot, game.level),
       };
-    }
-
-    return {
-      valid: result.valid,
-      reason: result.reason,
-      snapshot: this._toGameState(gameId, snapshot, game.level),
-    };
+    });
   }
 
-  async skipTurn(gameId: string, playerName: string): Promise<GameState & { actionMessage: string }> {
-    console.log(`[GameService] skipTurn called for ${playerName} in game ${gameId}`);
+  async skipTurn(
+    gameId: string,
+    playerName: string,
+    requesterId?: string,
+  ): Promise<GameState & { actionMessage: string }> {
+    return this.runGameAction(gameId, async () => {
+      this.assertPlayerCanAct(gameId, playerName, requesterId);
+      console.log(`[GameService] skipTurn called for ${playerName} in game ${gameId}`);
 
-    const game = await this._requireGame(gameId);
-    const snapshot = game.skipMove(playerName);
-    await this.eventRepository.saveEvent(
-      createGameEvent(gameId, GameEventType.TURN_SKIPPED, {
+      const game = await this._requireGame(gameId);
+      const snapshot = game.skipMove(playerName);
+      await this.eventRepository.saveEvent(
+        createGameEvent(gameId, GameEventType.TURN_SKIPPED, {
+          playerId: playerName,
+        }),
+      );
+
+      const actionMessage = `${playerName} skipped turn`;
+      this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", {
         playerId: playerName,
-      }),
-    );
+        actionMessage,
+      });
 
-    const actionMessage = `${playerName} skipped turn`;
-    this.realtimePublisher?.gameAction(gameId, "TURN_SKIPPED", {
-      playerId: playerName,
-      actionMessage,
+      await this.coreGameRepo.saveStateAfterMove(snapshot);
+      this.startBotTurns(gameId);
+
+      return {
+        ...this._toGameViewState(gameId, snapshot, game.level),
+        actionMessage,
+      };
     });
-
-    await this.coreGameRepo.saveStateAfterMove(snapshot);
-    this.startBotTurns(gameId);
-
-    return {
-      ...this._toGameState(gameId, snapshot, game.level),
-      actionMessage,
-    };
   }
 
   async getMoveHistory(gameId: string): Promise<MoveHistoryEntry[]> {
@@ -474,10 +513,43 @@ export class GameService {
       return;
     }
 
-    void this.botService
-      .handleTurnChange(gameId)
-      .then((turns) => this.recordBotTurns(gameId, turns))
+    void this.runGameAction(gameId, async () => {
+      const turns = await this.botService!.handleTurnChange(gameId);
+      await this.recordBotTurns(gameId, turns);
+    })
       .catch((error) => console.error(`Bot turn failed for game ${gameId}`, error));
+  }
+
+  private runGameAction<T>(gameId: string, action: () => Promise<T>): Promise<T> {
+    const previous = this.gameActionQueues.get(gameId) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(action);
+    const tail = current.then(
+      () => undefined,
+      () => undefined,
+    ).finally(() => {
+      if (this.gameActionQueues.get(gameId) === tail) {
+        this.gameActionQueues.delete(gameId);
+      }
+    });
+
+    this.gameActionQueues.set(gameId, tail);
+    return current;
+  }
+
+  private assertPlayerCanAct(gameId: string, playerName: string, requesterId?: string): void {
+    const ownerMap = this.gamePlayerOwners.get(gameId);
+    if (!ownerMap || ownerMap.size === 0) {
+      return;
+    }
+
+    const expectedOwnerId = ownerMap.get(playerName);
+    if (!expectedOwnerId) {
+      return;
+    }
+
+    if (requesterId !== expectedOwnerId) {
+      throw new Error("Forbidden player action");
+    }
   }
 
   private resolveGameFormat(humanPlayers: number, botPlayers: number): GameFormat {
@@ -510,6 +582,13 @@ export class GameService {
       currentTurn: snapshot.currentPlayerName,
       level,
       piecesOnBoard: this._getPiecesOnBoard(snapshot),
+    };
+  }
+
+  private _toGameViewState(gameId: string, snapshot: GameSnapshot, level: GameLevel): GameViewState {
+    return {
+      ...this._toGameState(gameId, snapshot, level),
+      snapshot,
     };
   }
 

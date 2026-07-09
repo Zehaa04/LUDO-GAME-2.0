@@ -3,6 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { clearKeycloakSession, completeKeycloakLogin } from "../auth/keycloak";
 import "./LoginPage.css";
 
+function getLoginErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message) return error.message;
+  return "Login could not be completed. Please try again.";
+}
+
 function AuthCallbackPage() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
@@ -15,7 +20,7 @@ function AuthCallbackPage() {
       .catch((err) => {
         console.error(err);
         clearKeycloakSession();
-        setError("Login could not be completed. Please try again.");
+        setError(getLoginErrorMessage(err));
       });
   }, [navigate]);
 

@@ -29,12 +29,14 @@ export type GameSnapshot = {
   gameId: string;
   currentPlayerName: string;
   lastDiceValue: number | null;
+  currentPlayerValidMoves?: { playerName?: string; pieceId: number }[];
   consecutiveSixes: number;
   isGameOver: boolean;
   winnerId: string | null;
   players: BackendPlayer[];
   lastRandomEvent?: unknown;
   figuresOnFire?: {
+    playerName?: string;
     figureId: number;
     saveRoll: number;
   }[];

@@ -62,7 +62,7 @@ describe("API-020 game action endpoints", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ diceValue: 6, gameState });
-    expect(gameService.rollDice).toHaveBeenCalledWith("game-1", "Alice");
+    expect(gameService.rollDice).toHaveBeenCalledWith("game-1", "Alice", undefined);
     expect(realtimePublisher.gameUpdated).toHaveBeenCalledWith(gameState);
   });
 
@@ -79,19 +79,19 @@ describe("API-020 game action endpoints", () => {
       playerName: "Alice",
       pieceId: 0,
       diceValue: 6,
-    });
+    }, undefined);
     expect(realtimePublisher.gameUpdated).toHaveBeenCalledWith(gameState);
   });
 
-  it("uses the authenticated player name for game actions", async () => {
+  it("keeps the canonical game player name even when authentication is present", async () => {
     const { app, gameService } = buildApp();
 
     await request(app)
       .post("/api/games/game-1/roll")
       .set("Authorization", "Bearer token")
-      .send({ playerName: "OtherPlayer" });
+      .send({ playerName: "Alice" });
 
-    expect(gameService.rollDice).toHaveBeenCalledWith("game-1", "KeycloakAlice");
+    expect(gameService.rollDice).toHaveBeenCalledWith("game-1", "Alice", "user-1");
   });
 
   it("skips a turn and publishes the updated game state", async () => {
@@ -103,7 +103,7 @@ describe("API-020 game action endpoints", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.currentTurn).toBe("Bob");
-    expect(gameService.skipTurn).toHaveBeenCalledWith("game-1", "Alice");
+    expect(gameService.skipTurn).toHaveBeenCalledWith("game-1", "Alice", undefined);
     expect(realtimePublisher.gameUpdated).toHaveBeenCalledWith({ ...gameState, currentTurn: "Bob" });
   });
 
@@ -141,6 +141,45 @@ describe("API-020 game action endpoints", () => {
     await expect(
       request(app).post("/api/games/missing/skip").send({ playerName: "Alice" }),
     ).resolves.toMatchObject({ status: 404, body: { error: notFound.message } });
+  });
+
+  it.each([
+    ["roll", new Error("Not Bob's turn. Current: Alice.")],
+    ["move", new Error("Dice must be rolled before a move request.")],
+    ["skip", new Error("Cannot skip before rolling dice.")],
+  ])("returns 409 for expected gameplay conflicts on %s", async (action, error) => {
+    const { app } = buildApp({
+      rollDice: jest.fn().mockRejectedValue(action === "roll" ? error : new Error("unexpected")),
+      movePiece: jest.fn().mockRejectedValue(action === "move" ? error : new Error("unexpected")),
+      skipTurn: jest.fn().mockRejectedValue(action === "skip" ? error : new Error("unexpected")),
+    });
+
+    const requestForAction =
+      action === "move"
+        ? request(app).post("/api/games/game-1/move").send({ playerName: "Alice", pieceId: 0, diceValue: 6 })
+        : action === "skip"
+          ? request(app).post("/api/games/game-1/skip").send({ playerName: "Alice" })
+          : request(app).post("/api/games/game-1/roll").send({ playerName: "Bob" });
+
+    const res = await requestForAction;
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: error.message });
+  });
+
+  it("maps forbidden player ownership failures to HTTP 403", async () => {
+    const forbidden = new Error("Forbidden player action");
+    const { app } = buildApp({
+      rollDice: jest.fn().mockRejectedValue(forbidden),
+    });
+
+    const res = await request(app)
+      .post("/api/games/game-1/roll")
+      .set("X-Guest-Id", "guest-wrong-owner-11111111")
+      .send({ playerName: "Alice" });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Forbidden player action" });
   });
 
   it("returns 404 when text-state cannot find the game", async () => {

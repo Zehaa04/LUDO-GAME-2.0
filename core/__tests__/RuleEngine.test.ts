@@ -51,6 +51,7 @@ const makeBoard = (tiles: Record<string, Tile>, occupants: Record<string, Figure
 const makeContext = (board: IBoardReader, overrides = {}) => ({
   board,
   movedPieceIdsThisCycle: new Set<number>(),
+  activeFigureIds:         new Set<number>(),
   intermediatePath:        [] as string[],
   ...overrides,
 });
@@ -264,7 +265,7 @@ describe("RuleEngine — Friendly Fire", () => {
 // -----------------------------------------------------------------------
 describe("RuleEngine — Restricted Movement", () => {
 
-  test("rejects piece that already moved this cycle", () => {
+  test("rejects piece that already moved this round before all active pieces are used", () => {
     const engine  = makeEngine({ restrictedMovements: true });
     const figure  = makeFigure(0, PlayerColor.Red, "TRACK_3");
     const board   = makeBoard({
@@ -272,7 +273,8 @@ describe("RuleEngine — Restricted Movement", () => {
       "TRACK_7": makeTile("TRACK_7", TileType.Track),
     });
     const context = makeContext(board, {
-      movedPieceIdsThisCycle: new Set([0]), // figure id 0 already moved
+      movedPieceIdsThisCycle: new Set([0]),
+      activeFigureIds: new Set([0, 1]),
     });
 
     const result = engine.validateTraversal(figure, "TRACK_7", 4, context);
@@ -289,6 +291,51 @@ describe("RuleEngine — Restricted Movement", () => {
     });
 
     const result = engine.validateTraversal(figure, "TRACK_7", 4, makeContext(board));
+    expect(result.valid).toBe(true);
+  });
+
+  test("rejects moving the same piece again after it was already used this round", () => {
+    const engine = makeEngine({ restrictedMovements: true });
+    const figure = makeFigure(0, PlayerColor.Red, "TRACK_3");
+    const board  = makeBoard({
+      "TRACK_3": makeTile("TRACK_3", TileType.Track),
+      "TRACK_7": makeTile("TRACK_7", TileType.Track),
+    });
+
+    const result = engine.validateTraversal(figure, "TRACK_7", 4, makeContext(board, {
+      movedPieceIdsThisCycle: new Set([0]),
+      activeFigureIds: new Set([0, 1]),
+    }));
+    expect(result.valid).toBe(false);
+    expect(result.reason).toBe(RejectionReason.RESTRICTED_PIECE_ALREADY_MOVED);
+  });
+
+  test("allows moving a different piece after the previous one", () => {
+    const engine = makeEngine({ restrictedMovements: true });
+    const figure = makeFigure(1, PlayerColor.Red, "TRACK_3");
+    const board  = makeBoard({
+      "TRACK_3": makeTile("TRACK_3", TileType.Track),
+      "TRACK_7": makeTile("TRACK_7", TileType.Track),
+    });
+
+    const result = engine.validateTraversal(figure, "TRACK_7", 4, makeContext(board, {
+      lastMovedFigureId: 0,
+    }));
+    expect(result.valid).toBe(true);
+  });
+
+  test("allows a piece again once every active piece has moved once this round", () => {
+    const engine = makeEngine({ restrictedMovements: true });
+    const figure = makeFigure(0, PlayerColor.Red, "TRACK_3");
+    const board  = makeBoard({
+      "TRACK_3": makeTile("TRACK_3", TileType.Track),
+      "TRACK_7": makeTile("TRACK_7", TileType.Track),
+    });
+
+    const result = engine.validateTraversal(figure, "TRACK_7", 4, makeContext(board, {
+      movedPieceIdsThisCycle: new Set([0, 1]),
+      activeFigureIds: new Set([0, 1]),
+    }));
     expect(result.valid).toBe(true);
   });
 

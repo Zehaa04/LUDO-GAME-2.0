@@ -6,6 +6,7 @@ import type {
   MoveResponse,
 } from "../types/gameSnapshot";
 import { API_BASE_URL } from "../config";
+import { getGuestRequestHeaders } from "../auth/guestIdentity";
 
 const DEFAULT_PLAYER_NAMES = ["Fox", "Turtle", "Rabbit", "Owl"];
 const DEFAULT_PLAYER_COLORS: Color[] = ["red", "green", "yellow", "blue"];
@@ -169,6 +170,7 @@ async function requestJson<T>(
     method,
     headers: {
       "Content-Type": "application/json",
+      ...getGuestRequestHeaders(),
     },
     credentials: "include",
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -201,11 +203,12 @@ async function requestJson<T>(
 export async function createGame(
   level: number,
   playerNames: string[] = DEFAULT_PLAYER_NAMES,
-  _numOfAiPlayers = 0
+  botPlayerNames: string[] = []
 ): Promise<GameSnapshot> {
   const data = await requestJson<any>("/api/games", "POST", {
     level,
     playerNames,
+    botPlayerNames,
   });
 
   return normalizeGameSnapshot(data);

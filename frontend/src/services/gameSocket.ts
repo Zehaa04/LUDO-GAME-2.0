@@ -9,9 +9,46 @@ export const gameSocket = io(SOCKET_URL, {
   withCredentials: true,
 });
 
+const joinedGameRooms = new Map<string, string | undefined>();
+
 function unwrapGamePayload(data: any) {
   return data?.gameState ?? data?.snapshot ?? data?.game ?? data?.data ?? data;
 }
+
+function getPayloadGameId(data: any, game: any) {
+  return String(
+    game?.gameId ??
+      game?.id ??
+      data?.gameId ??
+      data?.id ??
+      data?.game?.gameId ??
+      data?.game?.id ??
+      ""
+  );
+}
+
+function emitWithAck<TResponse>(
+  event: string,
+  payload: object,
+  fallback: TResponse,
+  timeoutMs = 5000,
+): Promise<TResponse> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(fallback), timeoutMs);
+
+    gameSocket.emit(event, payload, (response: TResponse) => {
+      window.clearTimeout(timer);
+      resolve(response ?? fallback);
+    });
+  });
+}
+
+gameSocket.on("connect", () => {
+  for (const [gameId, playerName] of joinedGameRooms.entries()) {
+    gameSocket.emit("game:join", { gameId, playerName });
+    gameSocket.emit("game:state:get", { gameId });
+  }
+});
 
 export function connectGameSocket() {
   if (!gameSocket.connected) {
@@ -19,12 +56,21 @@ export function connectGameSocket() {
   }
 }
 
-export function joinGameRoom(gameId: string, playerName?: string) {
+export async function joinGameRoom(gameId: string, playerName?: string) {
   connectGameSocket();
-  gameSocket.emit("game:join", { gameId, playerName });
+  joinedGameRooms.set(gameId, playerName);
+
+  const response = await emitWithAck("game:join", { gameId, playerName }, {
+    ok: false,
+    error: { message: "Realtime game join timed out." },
+  });
+
+  gameSocket.emit("game:state:get", { gameId });
+  return response;
 }
 
 export function leaveGameRoom(gameId: string) {
+  joinedGameRooms.delete(gameId);
   if (!gameSocket.connected) return;
   gameSocket.emit("game:leave", { gameId });
 }
@@ -56,9 +102,14 @@ export function subscribeToLobbyUpdates(
   };
 }
 
-export function subscribeToGameUpdates(onUpdate: (game: any) => void) {
+export function subscribeToGameUpdates(onUpdate: (game: any) => void, expectedGameId?: string) {
   const handleGameState = (data: any) => {
     const game = unwrapGamePayload(data);
+    const incomingGameId = getPayloadGameId(data, game);
+
+    if (expectedGameId && incomingGameId !== expectedGameId) {
+      return;
+    }
 
     if (game) {
       onUpdate(game);
@@ -80,11 +131,19 @@ export function subscribeToGameUpdates(onUpdate: (game: any) => void) {
   };
 }
 
-export function subscribeToGameEvents(onEvent: (event: any) => void) {
-  gameSocket.on("game:event", onEvent);
+export function subscribeToGameEvents(onEvent: (event: any) => void, expectedGameId?: string) {
+  const handleEvent = (event: any) => {
+    if (expectedGameId && event?.gameId && event.gameId !== expectedGameId) {
+      return;
+    }
+
+    onEvent(event);
+  };
+
+  gameSocket.on("game:event", handleEvent);
 
   return () => {
-    gameSocket.off("game:event", onEvent);
+    gameSocket.off("game:event", handleEvent);
   };
 }
 

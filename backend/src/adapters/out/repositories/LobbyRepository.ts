@@ -11,7 +11,7 @@ export class LobbyRepository implements ILobbyRepository {
     private readonly playerRepository: IPlayerRepository,
   ) {}
 
-  async createLobby(hostName: string, level: number, tx?: any, hostPlayerId?: string): Promise<LobbyState> {
+  async createLobby(hostName: string, level: number, tx?: any, hostPlayerId?: string, ownerId?: string): Promise<LobbyState> {
     const lobbyId = randomUUID();
     const lobbyCode = generateLobbyCode();
     const dbClient = tx || this.prisma;
@@ -31,6 +31,7 @@ export class LobbyRepository implements ILobbyRepository {
             playerId: player.id,
             host: true,
             joinedAt: new Date(),
+            ownerId,
           },
         },
       },
@@ -84,7 +85,7 @@ export class LobbyRepository implements ILobbyRepository {
     return this._mapToLobbyState(lobby);
   }
 
-  async addPlayerToLobby(lobbyId: string, playerId: string, tx?: any): Promise<void> {
+  async addPlayerToLobby(lobbyId: string, playerId: string, tx?: any, ownerId?: string): Promise<void> {
     const dbClient = tx || this.prisma;
     await (dbClient as any).playerLobby.create({
       data: {
@@ -92,6 +93,7 @@ export class LobbyRepository implements ILobbyRepository {
         playerId,
         host: false,
         joinedAt: new Date(),
+        ownerId,
       },
     });
   }
@@ -110,6 +112,21 @@ export class LobbyRepository implements ILobbyRepository {
         },
       },
     });
+  }
+
+  async getLobbyPlayerOwner(lobbyId: string, playerId: string, tx?: any): Promise<string | null> {
+    const dbClient = tx || this.prisma;
+    const membership = await (dbClient as any).playerLobby.findUnique({
+      where: {
+        playerId_lobbyId: {
+          playerId,
+          lobbyId,
+        },
+      },
+      select: { ownerId: true },
+    });
+
+    return membership?.ownerId ?? null;
   }
 
   async updateLobbyStatus(

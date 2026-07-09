@@ -27,11 +27,12 @@ export interface GameSnapshot {
   gameId:            string;
   currentPlayerName: string;
   lastDiceValue:     number | null;
+  currentPlayerValidMoves?: { playerName: string; pieceId: number }[];
   consecutiveSixes:  number;
   isGameOver:        boolean;
   winnerId:          string | null;
   lastRandomEvent?:  RandomEventResult | null;
-  figuresOnFire?:    { figureId: number; saveRoll: number }[];
+  figuresOnFire?:    { playerName: string; figureId: number; saveRoll: number }[];
   scores?:           PlayerScore[];
   players: {
     name:    string;
@@ -61,7 +62,7 @@ export class GameEngine {
   private lastDiceValue:          number | null = null;
   private consecutiveSixes:       number       = 0;
   private lastMovedFigureId:      number | null = null;
-  private movedPieceIdsThisCycle: Set<number>  = new Set();
+  private movedPieceIdsThisRound: Map<string, Set<number>> = new Map();
 
   private static readonly COLOR_POOL: PlayerColor[] = [
     PlayerColor.Red,
@@ -76,7 +77,7 @@ export class GameEngine {
   private readonly randomEventService: RandomEventService;
   private          totalTurns:       number = 0;
   private lastRandomEvent: RandomEventResult | null = null;
-  private shieldedThisTurn: Set<number> = new Set();
+  private shieldExpirationTurns: Map<string, number> = new Map();
 
   private isGameOver: boolean  = false;
   private winnerId:   string | null = null;
@@ -99,7 +100,7 @@ export class GameEngine {
     // --- Validate total player count ---
     const totalPlayers = config.playerNames.length + config.numOfAiPlayers;
     if (totalPlayers < 2 || totalPlayers > 4) {
-      throw new Error(`Ludo requires 2â€“4 players. Got ${totalPlayers}.`);
+      throw new Error(`Ludo requires 2-4 players. Got ${totalPlayers}.`);
     }
 
     // --- Assign colors randomly ---
@@ -188,11 +189,12 @@ public async rollDice(playerName: string): Promise<number> {
   if (this.config.randomEvents && this.randomEventService.hasFiguresOnFire()) {
     const fireData = this.randomEventService.getFiguresOnFire();
 
-  for (const [figureId, data] of fireData) {
+    for (const data of fireData.values()) {
       if (data.playerName !== playerName) continue;
 
       const rescue = this.randomEventService.resolveFireRescue(
-        figureId,
+        data.figureId,
+        playerName,
         diceValue,
         this.players,
         this.board,
@@ -265,11 +267,23 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   this.lastMovedFigureId = figure.id;
 
   if (this.config.restrictedMovements) {
-    this.movedPieceIdsThisCycle.add(figure.id);
+    const playerKey = player.name;
+    if (!this.movedPieceIdsThisRound.has(playerKey)) {
+      this.movedPieceIdsThisRound.set(playerKey, new Set());
+    }
+    this.movedPieceIdsThisRound.get(playerKey)!.add(figure.id);
+
+    const activePieces = player.figures.filter((candidate) =>
+      candidate.currentTileId && !candidate.currentTileId.includes("BASE") && !candidate.currentTileId.includes("FINISH")
+    );
+    if (this.movedPieceIdsThisRound.get(playerKey)!.size >= activePieces.length) {
+      this.movedPieceIdsThisRound.get(playerKey)!.clear();
+    }
   }
 
   if (result.restrictedReset) {
-    this.movedPieceIdsThisCycle.clear();
+    const playerKey = player.name;
+    this.movedPieceIdsThisRound.set(playerKey, new Set());
   }
 
    // --- Build delta AFTER move is applied ---
@@ -291,6 +305,13 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
     const homeSlot  = `${captured.color}_BASE_${captured.id}`;
 
     this.board.moveFigure(captured, captured.currentTileId, homeSlot);
+
+    if (this.config.restrictedMovements) {
+      const capturedPlayer = this.getPlayerByColor(captured.color);
+      if (capturedPlayer) {
+        this.movedPieceIdsThisRound.set(capturedPlayer.name, new Set());
+      }
+    }
 
     delta.capturedFigure = {
       playerName:  this.getPlayerByColor(captured.color)?.name ?? "",
@@ -334,8 +355,6 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
   };
   this.challengeTracker.evaluate(moveContext, this.players.map(p => p.name));
 
-  // --- Shield expiry --- expire shields after each turn
-  this.expireShields();
   // --- Advance turn or grant extra roll ---
   if (!result.grantsExtraRoll) {
     this.advanceTurn();
@@ -396,15 +415,18 @@ public async handleMoveRequest(request: MoveRequest): Promise<MoveResponse> {
 
         // Restore shield state
         figure.isShielded = figureSnapshot.isShielded;
+        if (!figureSnapshot.isShielded) {
+          this.shieldExpirationTurns.delete(this.getFigureKey(player.name, figure.id));
+        }
       });
     }
 
     // Restore figures on fire from random events
     if (snapshot.figuresOnFire) {
       // Find player names for each figure
-      const figuresWithPlayers = snapshot.figuresOnFire.map(({ figureId, saveRoll }) => {
-        const player = this.players.find(p => p.figures.some(f => f.id === figureId));
-        return { figureId, saveRoll, playerName: player?.name || '' };
+      const figuresWithPlayers = snapshot.figuresOnFire.map(({ playerName, figureId, saveRoll }) => {
+        const fallbackPlayer = this.players.find(p => p.figures.some(f => f.id === figureId));
+        return { figureId, saveRoll, playerName: playerName || fallbackPlayer?.name || '' };
       });
 
       // Clear and restore
@@ -422,57 +444,45 @@ public skipMove(playerName: string): GameSnapshot {
   }
 
   // Verify no valid moves exist â€” cannot skip if a move is available
-  const player        = this.currentPlayer();
-  const hasValidMove  = player.figures.some(figure => {
-    const toCellId = this.board.computeDestination(
-      figure.currentTileId,
-      this.lastDiceValue!,
-      player.color,
-    );
-    if (toCellId === null) return false;
-
-    const occupants   = this.board.getOccupants(toCellId);
-    const isTraversal = occupants.length === 0;
-    const context     = this.buildRuleContext(figure, toCellId, this.lastDiceValue!);
-
-    const result = isTraversal
-      ? this.ruleEngine.validateTraversal(figure, toCellId, this.lastDiceValue!, context)
-      : this.ruleEngine.validateCapture(figure, toCellId, occupants, this.lastDiceValue!, context);
-
-    return result.valid;
-  });
+  const hasValidMove = this.getCurrentPlayerValidMoves().length > 0;
 
   if (hasValidMove) {
-    throw new Error("Cannot skip â€” a valid move exists. You must move a piece.");
+    throw new Error("Cannot skip - a valid move exists. You must move a piece.");
   }
 
   this.advanceTurn();
   return this.buildSnapshot();
 }
 
+  public getCurrentPlayerValidMoves(): { playerName: string; pieceId: number }[] {
+    if (this.lastDiceValue === null || this.isGameOver) {
+      return [];
+    }
+
+    const player = this.currentPlayer();
+
+    return player.figures
+      .filter(figure => this.isLegalMove(player, figure, this.lastDiceValue!))
+      .map(figure => ({ playerName: player.name, pieceId: figure.id }));
+  }
+
   // PRIVATE â€” Turn management
 
   // In advanceTurn â€” check random events and Shield Expiration
   private advanceTurn(): void {
-  // Expire shields that were granted in the previous turn
-  this.players.forEach(player => {
-    player.figures.forEach(figure => {
-      if (figure.isShielded && !this.shieldedThisTurn.has(figure.id)) {
-        figure.isShielded = false; // expired
-      }
-    });
-  });
+  this.expireShields();
 
-  // Move this turn's shields to "previous" for next expiry check
-  this.shieldedThisTurn.clear();
-
+  const previousPlayerIndex = this.currentPlayerIndex;
   this.currentPlayerIndex     = (this.currentPlayerIndex + 1) % this.players.length;
   this.lastDiceValue          = null;
   this.consecutiveSixes       = 0;
   this.lastMovedFigureId      = null;
   this.totalTurns++;
-  this.movedPieceIdsThisCycle.clear();
   this.lastRandomEvent        = null;
+
+  if (this.currentPlayerIndex === 0) {
+    this.movedPieceIdsThisRound.clear();
+  }
 
   if (this.config.randomEvents) {
     const eventResult = this.randomEventService.checkAndTrigger(
@@ -483,10 +493,14 @@ public skipMove(playerName: string): GameSnapshot {
     if (eventResult) {
       this.lastRandomEvent = eventResult;
 
-      // Track newly shielded figures
+      if (eventResult.grantsExtraRoll) {
+        this.currentPlayerIndex = previousPlayerIndex;
+      }
+
+      // Track newly shielded figures for one full turn rotation
       eventResult.affected
         .filter(a => a.isShielded)
-        .forEach(a => this.shieldedThisTurn.add(a.figureId));
+        .forEach(a => this.markShieldedFigure(a.playerName, a.figureId));
     }
   }
 }
@@ -525,14 +539,41 @@ public skipMove(playerName: string): GameSnapshot {
     ): RuleContext {
       return {
         board: this.board,
-        movedPieceIdsThisCycle: this.movedPieceIdsThisCycle as ReadonlySet<number>,
+        movedPieceIdsThisCycle: this.movedPieceIdsThisRound.get(this.currentPlayer().name) ?? new Set<number>(),
+        activeFigureIds: this.currentPlayer().figures
+          .filter((candidate) => candidate.currentTileId && !candidate.currentTileId.includes("BASE") && !candidate.currentTileId.includes("FINISH"))
+          .map((candidate) => candidate.id)
+          .reduce((ids, id) => {
+            ids.add(id);
+            return ids;
+          }, new Set<number>()),
         intermediatePath: this.board.getIntermediatePath(
           figure.currentTileId,
           diceValue,
           figure.color as PlayerColor,
         ),
+        lastMovedFigureId: this.lastMovedFigureId,
       };
     }
+
+  private isLegalMove(player: Player, figure: Figure, diceValue: number): boolean {
+    const toCellId = this.board.computeDestination(
+      figure.currentTileId,
+      diceValue,
+      player.color,
+    );
+    if (toCellId === null) return false;
+
+    const occupants = this.board.getOccupants(toCellId);
+    const isTraversal = occupants.length === 0;
+    const context = this.buildRuleContext(figure, toCellId, diceValue);
+
+    const result = isTraversal
+      ? this.ruleEngine.validateTraversal(figure, toCellId, diceValue, context)
+      : this.ruleEngine.validateCapture(figure, toCellId, occupants, diceValue, context);
+
+    return result.valid;
+  }
 
   // PRIVATE â€” Snapshot builder
 
@@ -541,6 +582,7 @@ public skipMove(playerName: string): GameSnapshot {
       gameId:            this.gameId,
       currentPlayerName: this.currentPlayer().name,
       lastDiceValue:     this.lastDiceValue,
+      currentPlayerValidMoves: this.getCurrentPlayerValidMoves(),
       consecutiveSixes:  this.consecutiveSixes,
       isGameOver:        this.isGameOver,
       winnerId:          this.winnerId,
@@ -556,8 +598,8 @@ public skipMove(playerName: string): GameSnapshot {
         })),
       })),
       lastRandomEvent: this.lastRandomEvent,
-      figuresOnFire:   [...this.randomEventService.getFiguresOnFire().entries()].map(
-        ([figureId, data]) => ({ figureId, saveRoll: data.saveRoll })
+      figuresOnFire:   [...this.randomEventService.getFiguresOnFire().values()].map(
+        data => ({ playerName: data.playerName, figureId: data.figureId, saveRoll: data.saveRoll })
       ),
       scores: this.scoreCalculator.getFinalScores(),
       };
@@ -609,13 +651,43 @@ private hasPlayerWon(player: Player): boolean {
 }
 
 private expireShields(): void {
-  // Shields last exactly 1 turn â€” clear after each turn advances
-  this.players.forEach(player => {
-    player.figures.forEach(figure => {
+  const expiredKeys: string[] = [];
+
+  this.shieldExpirationTurns.forEach((expiresAtTurn, key) => {
+    if (this.totalTurns >= expiresAtTurn) {
+      expiredKeys.push(key);
+      this.shieldExpirationTurns.delete(key);
+    }
+  });
+
+  expiredKeys.forEach(key => {
+    const [playerName, figureId] = key.split(":");
+    const figure = this.players
+      .find(p => p.name === playerName)
+      ?.figures.find(f => f.id === Number(figureId));
+
+    if (figure) {
       figure.isShielded = false;
-    });
+    }
   });
  }
+
+private markShieldedFigure(playerName: string, figureId: number): void {
+  const figure = this.players
+    .find(p => p.name === playerName)
+    ?.figures.find(f => f.id === figureId);
+
+  if (!figure) {
+    return;
+  }
+
+  figure.isShielded = true;
+  this.shieldExpirationTurns.set(this.getFigureKey(playerName, figureId), this.totalTurns + 1);
+}
+
+private getFigureKey(playerName: string, figureId: number): string {
+  return `${playerName}:${figureId}`;
+}
 
 private isEnemyOneTileBehind(player: Player, currentTileId: string): boolean {
   // Check if any enemy piece is exactly 1 tile behind current player's piece

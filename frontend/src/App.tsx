@@ -6,6 +6,7 @@ import {
   hasKeycloakSessionHint,
   updateLastActivity,
 } from "./auth/keycloak";
+import { isGuestSession } from "./auth/guestIdentity";
 import LoginPage from "./pages/LoginPage";
 import AuthCallbackPage from "./pages/AuthCallbackPage";
 import LobbyPage from "./pages/LobbyPage";
@@ -17,7 +18,7 @@ import SettingsPage from "./pages/SettingsPage";
 import LeaderboardPage from "./pages/LeaderboardPage";
 
 function RequireSession({ children }: { children: ReactNode }) {
-  const isGuest = localStorage.getItem("ludo-user") === "Guest";
+  const isGuest = isGuestSession();
   const [hasSession, setHasSession] = useState<boolean | null>(
     isGuest ? true : hasKeycloakSessionHint() ? null : false
   );

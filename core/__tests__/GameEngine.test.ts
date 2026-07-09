@@ -100,6 +100,27 @@ describe("GameEngine — rollDice", () => {
     expect(snapshot.consecutiveSixes).toBe(1);
   });
 
+  test("reports no valid moves when all pieces are in base and a non-six is rolled", async () => {
+    const engine = new GameEngine("game-1", baseConfig, makeDice(5), makeRepo(), () => {});
+
+    await engine.rollDice("Alice");
+
+    expect(engine.getSnapshot().currentPlayerValidMoves).toEqual([]);
+  });
+
+  test("reports valid move ids when base pieces may leave on a six", async () => {
+    const engine = new GameEngine("game-1", baseConfig, makeDice(6), makeRepo(), () => {});
+
+    await engine.rollDice("Alice");
+
+    expect(engine.getSnapshot().currentPlayerValidMoves).toEqual([
+      { playerName: "Alice", pieceId: 0 },
+      { playerName: "Alice", pieceId: 1 },
+      { playerName: "Alice", pieceId: 2 },
+      { playerName: "Alice", pieceId: 3 },
+    ]);
+  });
+
   test("resets consecutiveSixes on non-six roll", async () => {
     const engine = new GameEngine("game-1", baseConfig, makeDice(6), makeRepo(), () => {});
     await engine.rollDice("Alice");
@@ -395,6 +416,42 @@ describe("GameEngine — handleMoveRequest", () => {
       grantsExtraRoll: true,
       affected: [],
     });
+    randomSpy.mockRestore();
+  });
+
+  test("keeps the same player active after a lightning event so they can roll again", async () => {
+    const repo = {
+      saveInitialState: jest.fn(),
+      saveStateAfterRoll: jest.fn(),
+      saveStateAfterMove: jest.fn(),
+      markGameEnded: jest.fn(),
+      loadLatestState: jest.fn(),
+    };
+    const randomSpy = jest
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)    // trigger random event
+      .mockReturnValueOnce(0.9); // select LIGHTNING
+    const engine = new GameEngine(
+      "game-lightning-extra-roll",
+      {
+        ...baseConfig,
+        randomEvents: true,
+        playerColors: [PlayerColor.Red, PlayerColor.Blue],
+      },
+      makeDiceSequence(6, 2),
+      repo,
+      () => {},
+    );
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+
+    const snapshotAfterLightning = engine.getSnapshot();
+    expect(snapshotAfterLightning.currentPlayerName).toBe("Alice");
+
+    await engine.rollDice("Alice");
+    expect(engine.getSnapshot().lastDiceValue).toBe(2);
+
     randomSpy.mockRestore();
   });
 });
