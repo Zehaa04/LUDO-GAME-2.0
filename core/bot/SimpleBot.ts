@@ -113,6 +113,13 @@ export class SimpleBot {
     return null;
   }
 
+  private _isFigureMovable(figure: Figure): boolean {
+    if (figure.currentTileId.includes('FINISH')) {
+      return false;
+    }
+    return true;
+  }
+
   private _getFiguresFromSnapshot(snapshot: any, color: PlayerColor): Figure[] {
     const player = snapshot.players?.find((p: any) => p.color === color || p.name.includes(color));
     if (!player) return [];
@@ -138,6 +145,10 @@ export class SimpleBot {
 
   private _findCaptureOpportunity(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
+      if (!this._isFigureMovable(figure)) {
+        continue;
+      }
+
       // Skip figures in BASE - they need separate exit logic
       if (figure.currentTileId.includes('BASE')) {
         continue;
@@ -157,7 +168,7 @@ export class SimpleBot {
         continue;
       }
 
-      const enemies = tile.currentFigures.filter(f => f.color !== this.botColor);
+      const enemies = tile.currentFigures.filter(f => f.color !== this.botColor && !f.isShielded);
       if (enemies.length > 0) {
         return figure.id;
       }
@@ -168,6 +179,10 @@ export class SimpleBot {
 
   private _findVulnerableEscape(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
+      if (!this._isFigureMovable(figure)) {
+        continue;
+      }
+
       // Skip figures in BASE - they're already safe
       if (figure.currentTileId.includes('BASE')) {
         continue;
@@ -206,6 +221,10 @@ export class SimpleBot {
 
   private _findSafeSpaceMove(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
+      if (!this._isFigureMovable(figure)) {
+        continue;
+      }
+
       // Skip figures in BASE - they're already safe
       if (figure.currentTileId.includes('BASE')) {
         continue;
@@ -245,6 +264,10 @@ export class SimpleBot {
 
   private _createBlockage(diceValue: number, myFigures: Figure[]): number | null {
     for (const figure of myFigures) {
+      if (!this._isFigureMovable(figure)) {
+        continue;
+      }
+
       // Skip figures in BASE
       if (figure.currentTileId.includes('BASE')) {
         continue;
@@ -276,6 +299,10 @@ export class SimpleBot {
     const movableFigures: Figure[] = [];
 
     for (const figure of myFigures) {
+      if (!this._isFigureMovable(figure)) {
+        continue;
+      }
+
       // Skip figures in BASE unless dice is 6
       if (figure.currentTileId.includes('BASE') && diceValue !== 6) {
         continue;
