@@ -9,11 +9,11 @@
   "panels": [
     {
       "id": 1,
-      "title": "Active Players",
+      "title": "Backend Health",
       "type": "stat",
       "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
       "targets": [
-        {"expr": "ludo_active_players", "legendFormat": "Players"}
+        {"expr": "up{job=\"ludo-backend\"}", "legendFormat": "Backend"}
       ],
       "fieldConfig": {
         "defaults": {
@@ -31,11 +31,11 @@
     },
     {
       "id": 2,
-      "title": "Active Games",
+      "title": "Request Rate",
       "type": "stat",
       "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
       "targets": [
-        {"expr": "ludo_active_games", "legendFormat": "Games"}
+        {"expr": "sum(rate(http_requests_total[1m]))", "legendFormat": "Requests/s"}
       ]
     },
     {
@@ -64,20 +64,25 @@
     },
     {
       "id": 5,
-      "title": "WebSocket Connections",
+      "title": "HTTP p95 Duration",
       "type": "graph",
       "gridPos": {"x": 0, "y": 12, "w": 12, "h": 6},
       "targets": [
-        {"expr": "ludo_websocket_connections", "legendFormat": "Connections"}
-      ]
+        {"expr": "histogram_quantile(0.95, sum(rate(http_request_duration_ms_bucket[5m])) by (le, method, route))", "legendFormat": "p95 {{method}} {{route}}"}
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      }
     },
     {
       "id": 6,
-      "title": "Active Lobbies",
+      "title": "5xx Responses",
       "type": "graph",
       "gridPos": {"x": 12, "y": 12, "w": 12, "h": 6},
       "targets": [
-        {"expr": "ludo_active_lobbies", "legendFormat": "Lobbies"}
+        {"expr": "sum(rate(http_requests_total{status=~\"5..\"}[5m])) by (status)", "legendFormat": "HTTP {{status}}"}
       ]
     }
   ],
