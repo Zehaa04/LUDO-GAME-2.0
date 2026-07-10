@@ -1143,6 +1143,11 @@ function LudoBoard() {
     !isCurrentTurnAi &&
     canActForCurrentTurn;
 
+  const canActForSnapshot = (snapshot: GameSnapshot | null) => {
+    if (!snapshot) return false;
+    return isOfflineGameSession || namesMatch(snapshot.currentPlayerName, localPlayerName);
+  };
+
   const displayPlayers = useMemo(() => {
     const result: Record<
       Color,
@@ -1497,6 +1502,27 @@ function LudoBoard() {
     }
   };
 
+  const syncLatestGameSnapshot = async () => {
+    if (!backendGameId || isOfflineGameSession) {
+      return backendSnapshotRef.current;
+    }
+
+    try {
+      const latestGame = await getGame(backendGameId);
+      const latestSnapshot = normalizeGameSnapshot(
+        latestGame,
+        backendGameId,
+        backendSnapshotRef.current,
+      );
+      if (!areGameSnapshotsEqual(backendSnapshotRef.current, latestSnapshot)) {
+        commitBackendSnapshot(latestSnapshot);
+      }
+      return latestSnapshot;
+    } catch {
+      return backendSnapshotRef.current;
+    }
+  };
+
   useEffect(() => {
     if (!backendSnapshot) {
       lastProcessedEventSnapshotRef.current = null;
@@ -1835,6 +1861,11 @@ function LudoBoard() {
             const key = `${np.color}::${np.pieceId}`;
             const pp = prevIndex.get(key);
             if (pp && pp.tileId !== np.tileId) {
+              const wasCapturedBackToBase = !isPieceInBase(pp) && isPieceInBase(np);
+              if (wasCapturedBackToBase) {
+                continue;
+              }
+
               // Determine player name: prefer explicit playerName, otherwise try to find by color
               const playerColor = normalizeColor(np.color);
               let playerName = String(np.playerName ?? np.color);
@@ -1940,43 +1971,52 @@ function LudoBoard() {
   const handleRollDice = async () => {
     if (!backendSnapshot || !backendGameId || isBusy) return;
 
-    if (backendSnapshot.isGameOver) {
-      setStatusMessage("The game is already over.");
-      return;
-    }
-
-    if (isCurrentTurnAi) {
-      showGameplayEvent(
-        `${backendSnapshot.currentPlayerName} is playing. Please wait for the AI turn.`,
-        "roll",
-        currentPlayer?.color,
-        false
-      );
-      return;
-    }
-
-    if (!canActForCurrentTurn) {
-      setStatusMessage(`${backendSnapshot.currentPlayerName} is playing. Wait for your turn.`);
-      playGameSound("error");
-      return;
-    }
-
-    if (backendSnapshot.lastDiceValue !== null) {
-      setStatusMessage(
-        "You already rolled. Move a highlighted piece. If no move is possible, the turn passes automatically."
-      );
-      playGameSound("error");
-      return;
-    }
-
     setIsBusy(true);
     setConnectionError("");
-    startDiceRollingPreview();
 
     try {
+      const actionSnapshot = await syncLatestGameSnapshot();
+      const actionPlayer = getCurrentPlayerEntry(actionSnapshot, true);
+      const actionPlayerColor = actionPlayer ? normalizeColor(actionPlayer.color) : currentPlayer?.color;
+
+      if (!actionSnapshot) {
+        setStatusMessage("Game state is still loading.");
+        return;
+      }
+
+      if (actionSnapshot.isGameOver) {
+        setStatusMessage("The game is already over.");
+        return;
+      }
+
+      if (actionPlayer?.isAI) {
+        showGameplayEvent(
+          `${actionSnapshot.currentPlayerName} is playing. Please wait for the AI turn.`,
+          "roll",
+          actionPlayerColor,
+          false
+        );
+        return;
+      }
+
+      if (!canActForSnapshot(actionSnapshot)) {
+        setStatusMessage(`${actionSnapshot.currentPlayerName} is playing. Wait for your turn.`);
+        playGameSound("error");
+        return;
+      }
+
+      if (actionSnapshot.lastDiceValue !== null) {
+        setStatusMessage(
+          "You already rolled. Move a highlighted piece. If no move is possible, the turn passes automatically."
+        );
+        playGameSound("error");
+        return;
+      }
+
+      startDiceRollingPreview();
       const snapshot = await rollDice(
         backendGameId,
-        backendSnapshot.currentPlayerName
+        actionSnapshot.currentPlayerName
       );
 
       const normalizedSnapshot = normalizeGameSnapshot(snapshot, backendGameId, backendSnapshotRef.current);
@@ -1987,7 +2027,7 @@ function LudoBoard() {
         `${normalizedSnapshot.currentPlayerName} rolled ${normalizedSnapshot.lastDiceValue}`,
         "roll",
         undefined,
-        currentPlayer?.color
+        actionPlayerColor
       );
 
       if (normalizedSnapshot.lastDiceValue === 6) {
@@ -2021,29 +2061,35 @@ function LudoBoard() {
   const handleMovePiece = async (pieceId: number, pieceColor?: Color) => {
     if (!backendSnapshot || !backendGameId || isBusy) return;
 
-    if (backendSnapshot.lastDiceValue === null) {
-      setStatusMessage("Roll the dice first.");
-      return;
-    }
-
-    if (!canActForCurrentTurn) {
-      setStatusMessage(`${backendSnapshot.currentPlayerName} is playing. Wait for your turn.`);
-      playGameSound("error");
-      return;
-    }
-
     setIsBusy(true);
     setConnectionError("");
 
     try {
-      const oldPlayerName = backendSnapshot.currentPlayerName;
-      const oldDiceValue = backendSnapshot.lastDiceValue;
+      const actionSnapshot = await syncLatestGameSnapshot();
+      if (!actionSnapshot) {
+        setStatusMessage("Game state is still loading.");
+        return;
+      }
+
+      if (actionSnapshot.lastDiceValue === null) {
+        setStatusMessage("Roll the dice first.");
+        return;
+      }
+
+      if (!canActForSnapshot(actionSnapshot)) {
+        setStatusMessage(`${actionSnapshot.currentPlayerName} is playing. Wait for your turn.`);
+        playGameSound("error");
+        return;
+      }
+
+      const oldPlayerName = actionSnapshot.currentPlayerName;
+      const oldDiceValue = actionSnapshot.lastDiceValue;
 
       const result = await movePiece(backendGameId, {
-        currentPlayerTurn: backendSnapshot.currentPlayerName,
-        diceValue: backendSnapshot.lastDiceValue,
+        currentPlayerTurn: actionSnapshot.currentPlayerName,
+        diceValue: actionSnapshot.lastDiceValue,
         pieceId,
-        playerName: backendSnapshot.currentPlayerName,
+        playerName: actionSnapshot.currentPlayerName,
       });
 
       if (!result.valid) {
@@ -2157,21 +2203,21 @@ function LudoBoard() {
   };
 
   const handleSkipMove = async (snapshotOverride?: GameSnapshot | null) => {
-    const snapshotToSkip = snapshotOverride ?? backendSnapshot;
-    if (!snapshotToSkip || !backendGameId || isBusy) return;
-
-    const canSkipForSnapshot =
-      isOfflineGameSession || namesMatch(snapshotToSkip.currentPlayerName, localPlayerName);
-    if (!canSkipForSnapshot) {
-      setStatusMessage(`${snapshotToSkip.currentPlayerName} is playing. Wait for your turn.`);
-      playGameSound("error");
-      return;
-    }
+    if (!backendGameId || isBusy) return;
 
     setIsBusy(true);
     setConnectionError("");
 
     try {
+      const snapshotToSkip = snapshotOverride ?? await syncLatestGameSnapshot();
+      if (!snapshotToSkip) return;
+
+      if (!canActForSnapshot(snapshotToSkip)) {
+        setStatusMessage(`${snapshotToSkip.currentPlayerName} is playing. Wait for your turn.`);
+        playGameSound("error");
+        return;
+      }
+
       const snapshot = await skipMove(
         backendGameId,
         snapshotToSkip.currentPlayerName
