@@ -45,10 +45,10 @@ class HomeCest
         $I->waitForText('2/4 players joined · Level 4', 10);
         $I->click('Start Game');
 
-        $I->waitForText('Game Board', 10);
-        $I->see('Level 4');
-        $I->see('Restricted Movement');
-        $I->see('Room');
+        $I->waitForElementVisible('.premium-ludo-board', 10);
+        $I->seeInCurrentUrl('/game');
+        $I->seeElement('.game-controls-card');
+        $I->seeElement('.compact-level-center');
 
         $I->click('Back to Lobby');
         $I->waitForText('Online Lobby', 10);

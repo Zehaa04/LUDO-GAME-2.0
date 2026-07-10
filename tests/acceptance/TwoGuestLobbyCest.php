@@ -65,10 +65,11 @@ final class TwoGuestLobbyCest
             );
 
             $I->click('Start Game');
-            $I->waitForText('Game Board', 10);
+            $I->waitForElementVisible('.premium-ludo-board', 10);
+            $I->seeInCurrentUrl('/game');
             $secondWait->until(
                 WebDriverExpectedCondition::presenceOfElementLocated(
-                    WebDriverBy::xpath("//*[contains(normalize-space(), 'Game Board')]")
+                    WebDriverBy::cssSelector('.premium-ludo-board')
                 )
             );
         } finally {
