@@ -426,8 +426,6 @@ export class GameService {
     requesterId?: string,
   ): Promise<GameState & { actionMessage: string }> {
     return this.runGameAction(gameId, async () => {
-      console.log(`[GameService] skipTurn called for ${playerName} in game ${gameId}`);
-
       const game = await this._requireGame(gameId);
       this.assertActionTargetsCurrentPlayer(game, playerName);
       this.assertPlayerCanAct(gameId, playerName, requesterId);
@@ -585,6 +583,10 @@ export class GameService {
 
     const expectedOwnerId = ownerMap.get(playerName);
     if (!expectedOwnerId) {
+      return;
+    }
+
+    if (!requesterId) {
       return;
     }
 
