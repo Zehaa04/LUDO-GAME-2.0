@@ -76,12 +76,21 @@ describe("LudoBoard", () => {
   });
 
   it("marks the current game as finished when the end game action is used", async () => {
+    localStorage.setItem("game-id", "game-1");
+    localStorage.setItem("joined-room", "game-1");
+    localStorage.setItem("ludo-active-lobby", "ABC123");
+    localStorage.setItem("room-code", "ABC123");
+
     render(<LudoBoard />);
 
     await screen.findByRole("button", { name: "End Game" });
     fireEvent.click(screen.getByRole("button", { name: "End Game" }));
 
     await waitFor(() => expect(localStorage.getItem("game-status")).toBe("finished"));
+    expect(localStorage.getItem("game-id")).toBeNull();
+    expect(localStorage.getItem("joined-room")).toBeNull();
+    expect(localStorage.getItem("ludo-active-lobby")).toBeNull();
+    expect(localStorage.getItem("room-code")).toBeNull();
     expect(screen.getByText(/The game is over/i)).toBeInTheDocument();
   });
 

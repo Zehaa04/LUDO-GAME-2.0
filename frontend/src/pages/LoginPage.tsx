@@ -6,6 +6,7 @@ import {
   type LoginMode,
 } from "../auth/keycloak";
 import { clearGuestIdentity, getOrCreateGuestIdentity } from "../auth/guestIdentity";
+import { clearActiveGameSession } from "../game/sessionCleanup";
 import "./LoginPage.css";
 
 function LoginPage() {
@@ -28,6 +29,7 @@ function LoginPage() {
 
   const handleGuest = async () => {
     await clearBackendSession();
+    clearActiveGameSession();
     getOrCreateGuestIdentity();
 
     navigate("/lobby");

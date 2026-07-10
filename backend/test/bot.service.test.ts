@@ -131,7 +131,60 @@ describe("BotService", () => {
     await expect(service.handleTurnChange("game-1")).resolves.toEqual([]);
   });
 
+  it("uses the engine valid move list when the bot strategy cannot choose a move", async () => {
+    const makeSmartMove = jest.fn().mockResolvedValue(null);
+    (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove });
+
+    const afterRoll = {
+      ...botSnapshot,
+      lastDiceValue: 6,
+      currentPlayerValidMoves: [{ playerName: "AI_1", pieceId: 0 }],
+    };
+    const afterMove = {
+      ...humanSnapshot,
+      players: [
+        {
+          ...botSnapshot.players[0],
+          figures: [{ ...botSnapshot.players[0].figures[0], currentTileId: "TRACK_0" }],
+        },
+      ],
+    };
+    const game = {
+      level: 0,
+      getGameEngine: jest.fn().mockReturnValue({}),
+      getSnapshot: jest
+        .fn()
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(botSnapshot)
+        .mockReturnValueOnce(afterRoll)
+        .mockReturnValueOnce(afterRoll)
+        .mockReturnValueOnce(afterMove)
+        .mockReturnValue(afterMove),
+      rollDice: jest.fn().mockResolvedValue(6),
+      handleMoveRequest: jest.fn().mockResolvedValue({ valid: true }),
+      skipMove: jest.fn(),
+    } as any;
+    const service = new BotService({ roll: jest.fn() }, eventRepository);
+
+    service.addBot("game-1", game);
+    const turns = await service.handleTurnChange("game-1");
+
+    expect(game.handleMoveRequest).toHaveBeenCalledWith({
+      currentPlayerTurn: "AI_1",
+      diceValue: 6,
+      pieceId: 0,
+    });
+    expect(game.skipMove).not.toHaveBeenCalled();
+    expect(turns[0]).toMatchObject({
+      playerName: "AI_1",
+      diceValue: 6,
+      skipped: false,
+      figureId: 0,
+    });
+  });
+
   it("SVC-042 skips a bot turn after a bot decision failure and releases the game", async () => {
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
     const makeSmartMove = jest.fn().mockRejectedValue(new Error("bot decision failed"));
     (SimpleBot.createForGame as jest.Mock).mockReturnValue({ makeSmartMove });
 
@@ -151,12 +204,24 @@ describe("BotService", () => {
     } as any;
     const service = new BotService({ roll: jest.fn() }, eventRepository);
 
-    service.addBot("game-1", game);
-    const turns = await service.handleTurnChange("game-1");
+    let turns;
+    try {
+      service.addBot("game-1", game);
+      turns = await service.handleTurnChange("game-1");
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
 
     expect(makeSmartMove).toHaveBeenCalledTimes(1);
     expect(game.skipMove).toHaveBeenCalledWith("AI_1");
-    expect(turns).toEqual([]);
+    expect(turns).toEqual([
+      expect.objectContaining({
+        playerName: "AI_1",
+        diceValue: 2,
+        skipped: true,
+        snapshot: afterSkip,
+      }),
+    ]);
     expect(eventRepository.saveEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "TURN_SKIPPED",
