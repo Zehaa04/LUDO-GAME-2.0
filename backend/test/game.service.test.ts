@@ -482,6 +482,36 @@ describe("GameService", () => {
     });
   });
 
+  it("reports stale turn actions before enforcing ownership", async () => {
+    const injectedDice: jest.Mocked<IDiceService> = {
+      roll: jest.fn().mockResolvedValue(5),
+    };
+    const saveEvent = jest.fn().mockResolvedValue(undefined);
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository({ saveEvent }),
+      buildEventPublisher(),
+      buildMainDb(),
+      buildGameDb(),
+      injectedDice,
+    );
+    const game = await service.createGame(["Alice", "Bob"], 0);
+    service.registerPlayerOwners(game.id, [
+      { playerName: "Alice", ownerId: "owner-alice" },
+      { playerName: "Bob", ownerId: "owner-bob" },
+    ]);
+
+    await service.rollDice(game.id, "Alice", "owner-alice");
+    await service.skipTurn(game.id, "Alice", "owner-alice");
+
+    await expect(service.rollDice(game.id, "Alice", "owner-bob")).rejects.toThrow(
+      "Not Alice's turn. Current: Bob.",
+    );
+    await expect(service.skipTurn(game.id, "Alice", "owner-bob")).rejects.toThrow(
+      "Not Alice's turn. Current: Bob.",
+    );
+  });
+
   it("SVC-040 serializes concurrent rolls so a stale second roll cannot create a second state transition", async () => {
     let releaseFirstRoll: ((value: number) => void) | undefined;
     const injectedDice: jest.Mocked<IDiceService> = {

@@ -148,6 +148,7 @@ describe("API-020 game action endpoints", () => {
 
   it.each([
     ["roll", new Error("Not Bob's turn. Current: Alice.")],
+    ["roll", new Error("Move or skip before rolling again.")],
     ["move", new Error("Dice must be rolled before a move request.")],
     ["skip", new Error("Cannot skip before rolling dice.")],
   ])("returns 409 for expected gameplay conflicts on %s", async (action, error) => {

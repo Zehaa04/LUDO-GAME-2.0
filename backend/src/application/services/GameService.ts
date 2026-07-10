@@ -255,8 +255,9 @@ export class GameService {
     requesterId?: string,
   ): Promise<RollResult & { actionMessage: string }> {
     return this.runGameAction(gameId, async () => {
-      this.assertPlayerCanAct(gameId, playerName, requesterId);
       const game = await this._requireGame(gameId);
+      this.assertActionTargetsCurrentPlayer(game, playerName);
+      this.assertPlayerCanAct(gameId, playerName, requesterId);
       const diceValue = await game.rollDice(playerName);
       const snapshot = game.getSnapshot();
 
@@ -299,8 +300,9 @@ export class GameService {
     requesterId?: string,
   ): Promise<MoveResult & { actionMessage?: string }> {
     return this.runGameAction(gameId, async () => {
-      this.assertPlayerCanAct(gameId, request.playerName, requesterId);
       const game = await this._requireGame(gameId);
+      this.assertActionTargetsCurrentPlayer(game, request.playerName);
+      this.assertPlayerCanAct(gameId, request.playerName, requesterId);
 
       const result = await game.handleMoveRequest({
         currentPlayerTurn: request.playerName,
@@ -386,10 +388,11 @@ export class GameService {
     requesterId?: string,
   ): Promise<GameState & { actionMessage: string }> {
     return this.runGameAction(gameId, async () => {
-      this.assertPlayerCanAct(gameId, playerName, requesterId);
       console.log(`[GameService] skipTurn called for ${playerName} in game ${gameId}`);
 
       const game = await this._requireGame(gameId);
+      this.assertActionTargetsCurrentPlayer(game, playerName);
+      this.assertPlayerCanAct(gameId, playerName, requesterId);
       const snapshot = game.skipMove(playerName);
       await this.eventRepository.saveEvent(
         createGameEvent(gameId, GameEventType.TURN_SKIPPED, {
@@ -549,6 +552,13 @@ export class GameService {
 
     if (requesterId !== expectedOwnerId) {
       throw new Error("Forbidden player action");
+    }
+  }
+
+  private assertActionTargetsCurrentPlayer(game: Game, playerName: string): void {
+    const currentPlayerName = game.getSnapshot().currentPlayerName;
+    if (currentPlayerName !== playerName) {
+      throw new Error(`Not ${playerName}'s turn. Current: ${currentPlayerName}.`);
     }
   }
 

@@ -1472,6 +1472,7 @@ function LudoBoard() {
     const shouldRefresh =
       message === "Forbidden player action" ||
       /^Not .+'s turn\. Current: .+\.$/.test(message) ||
+      message === "Move or skip before rolling again." ||
       message === "Dice must be rolled before a move request." ||
       message.startsWith("Dice mismatch.") ||
       message === "Cannot skip before rolling dice." ||

@@ -56,6 +56,7 @@ const handleGameActionError = (err: unknown, res: Response): boolean => {
 
   const isGameplayConflict =
     /^Not .+'s turn\. Current: .+\.$/.test(message) ||
+    message === "Move or skip before rolling again." ||
     message === "Dice must be rolled before a move request." ||
     message.startsWith("Dice mismatch.") ||
     message === "Cannot skip before rolling dice." ||
