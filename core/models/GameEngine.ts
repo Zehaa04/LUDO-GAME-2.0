@@ -110,10 +110,23 @@ export class GameEngine {
       throw new Error(`Ludo requires 2-4 players. Got ${totalPlayers}.`);
     }
 
-    // --- Assign colors randomly ---
-    const shuffledColors = config.playerColors && config.playerColors.length > 0
-      ? config.playerColors  // use fixed colors if provided
-      : GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
+    // --- Assign colors ---
+    let shuffledColors: PlayerColor[];
+
+    if (config.playerColors && config.playerColors.length > 0) {
+      // Use provided colors (for tests or explicit overrides)
+      shuffledColors = config.playerColors;
+    } else {
+      const totalPlayers = config.playerNames.length + config.numOfAiPlayers;
+      
+      if (totalPlayers === 2) {
+        // Fair play: always assign diagonal corners (Red + Yellow)
+        shuffledColors = [PlayerColor.Red, PlayerColor.Yellow];
+      } else {
+        // 3-4 players: random shuffle as before
+        shuffledColors = GameEngine.shuffleColors([...GameEngine.COLOR_POOL]);
+      }
+    }
 
     // --- Initialize Players â€” humans first, then AI ---
     this.players = [];
