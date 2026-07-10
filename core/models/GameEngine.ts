@@ -71,6 +71,13 @@ export class GameEngine {
     PlayerColor.Yellow,
   ];
 
+  private static readonly COLOR_TO_ANIMAL: Record<string, string> = {
+    Red: 'Fox',
+    Blue: 'Owl',
+    Green: 'Turtle',
+    Yellow: 'Rabbit',
+  };
+
 
   private readonly scoreCalculator:  ScoreCalculator;
   private readonly challengeTracker: ChallengeTracker;
@@ -114,18 +121,12 @@ export class GameEngine {
       this.players.push(new Player(false, name, shuffledColors[index]));
     });
 
-    const aiNames = config.aiPlayerNames && config.aiPlayerNames.length > 0
-      ? config.aiPlayerNames
-      : Array.from({ length: config.numOfAiPlayers }, (_, i) => `AI_${i + 1}`);
-
     for (let i = 0; i < config.numOfAiPlayers; i++) {
       const colorIndex = config.playerNames.length + i;
       const assignedColor = shuffledColors[colorIndex];
-
-      // Override AI name to match actual color assignment (e.g., "AI_RED" â†’ "AI_YELLOW")
-      const finalAiName = aiNames[i].startsWith("AI_")
-        ? `AI_${assignedColor}`
-        : aiNames[i];
+      
+      // Name AI based on animal matching their assigned color
+      const finalAiName = GameEngine.COLOR_TO_ANIMAL[assignedColor] || `AI_${assignedColor}`;
 
       this.players.push(
         new Player(true, finalAiName, assignedColor)

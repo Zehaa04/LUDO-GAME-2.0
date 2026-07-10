@@ -66,10 +66,10 @@ const defaultPlayerNamesByColor: Record<Color, string> = {
 };
 
 const colorByPlayerName: Record<string, Color> = {
-  fox: "red",
-  owl: "blue",
-  turtle: "green",
-  rabbit: "yellow",
+  Fox: "red",
+  Owl: "blue",
+  Turtle: "green",
+  Rabbit: "yellow",
 };
 
 const playerAvatarsByColor: Record<Color, string> = {
