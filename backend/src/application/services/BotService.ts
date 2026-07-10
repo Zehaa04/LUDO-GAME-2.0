@@ -199,11 +199,12 @@ export class BotService {
 
         try {
           const afterRollSnapshot = game.getSnapshot();
-          const decision = await bot.instance.makeSmartMove(bot.playerName, diceValue, afterRollSnapshot);
+          let decision = await bot.instance.makeSmartMove(bot.playerName, diceValue, afterRollSnapshot);
+          decision ??= await this.tryFirstValidBotMove(game, bot.playerName, diceValue, afterRollSnapshot);
 
           if (!decision) {
             await wait(BOT_BEFORE_SKIP_DELAY_MS);
-            game.skipMove(bot.playerName);
+            const afterSkipSnapshot = this.skipBotTurnIfPossible(game, bot.playerName);
 
             // Persist skip to database (dice roll already saved above)
             await this.eventRepository.saveEvent(
@@ -222,11 +223,10 @@ export class BotService {
               playerName: bot.playerName,
               diceValue,
               skipped: true,
-              snapshot: game.getSnapshot(),
+              snapshot: afterSkipSnapshot,
             });
 
             // Emit state update immediately after bot skip completes (NULL decision case)
-            const afterSkipSnapshot = game.getSnapshot();
             this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterSkipSnapshot, game.level));
 
             continue;
@@ -335,9 +335,56 @@ export class BotService {
           console.error(`[BotService] ERROR for ${bot.playerName}:`, error?.message || error);
           console.error(`[BotService] Stack trace:`, error?.stack);
 
+          const fallbackDecision = await this.tryFirstValidBotMove(
+            game,
+            bot.playerName,
+            diceValue,
+            game.getSnapshot(),
+          );
+          if (fallbackDecision) {
+            const afterFallbackMove = game.getSnapshot();
+            const figureBeforeMove = playerBeforeMove?.figures.find((figure) => figure.id === fallbackDecision.figureId);
+            const figureAfterMove = afterFallbackMove.players
+              .find((player) => player.name === bot.playerName)
+              ?.figures.find((figure) => figure.id === fallbackDecision.figureId);
+            const toTileId = figureAfterMove?.currentTileId ?? "";
+            const fromTileId = figureBeforeMove?.currentTileId ?? "";
+
+            await this.eventRepository.saveEvent(
+              createGameEvent(gameId, GameEventType.PIECE_MOVED, {
+                playerId: bot.playerName,
+                pieceId: fallbackDecision.figureId,
+                from: fromTileId,
+                to: toTileId,
+              })
+            );
+
+            const actionMessage = `${bot.playerName} moved a piece`;
+            this.realtimePublisher?.gameAction(gameId, "PIECE_MOVED", {
+              playerId: bot.playerName,
+              pieceId: fallbackDecision.figureId,
+              from: fromTileId,
+              to: toTileId,
+              playerColor: bot.playerColor,
+              actionMessage,
+            });
+
+            results.push({
+              playerName: bot.playerName,
+              diceValue,
+              skipped: false,
+              figureId: fallbackDecision.figureId,
+              fromTileId,
+              toTileId,
+              snapshot: afterFallbackMove,
+            });
+            this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterFallbackMove, game.level));
+            continue;
+          }
+
           // On error, skip turn and emit event so frontend shows something
           await wait(BOT_BEFORE_SKIP_DELAY_MS);
-          game.skipMove(bot.playerName);
+          const afterSkipSnapshot = this.skipBotTurnIfPossible(game, bot.playerName);
 
           // Persist to database
           await this.eventRepository.saveEvent(
@@ -353,7 +400,12 @@ export class BotService {
           });
 
           // Emit state update immediately after bot skip completes (error case)
-          const afterSkipSnapshot = game.getSnapshot();
+          results.push({
+            playerName: bot.playerName,
+            diceValue,
+            skipped: true,
+            snapshot: afterSkipSnapshot,
+          });
           this.realtimePublisher?.gameUpdated(this._toGameViewState(gameId, afterSkipSnapshot, game.level));
         }
       }
@@ -368,6 +420,46 @@ export class BotService {
     this.games.delete(gameId);
     this.bots.delete(gameId);
     this.runningGames.delete(gameId);
+  }
+
+  private async tryFirstValidBotMove(
+    game: Game,
+    playerName: string,
+    diceValue: number,
+    snapshot: GameSnapshot,
+  ): Promise<{ figureId: number; diceValue: number } | null> {
+    const validMoves = snapshot.currentPlayerValidMoves ?? [];
+
+    for (const move of validMoves) {
+      if (move.playerName !== playerName) {
+        continue;
+      }
+
+      try {
+        const response = await game.handleMoveRequest({
+          currentPlayerTurn: playerName,
+          diceValue,
+          pieceId: move.pieceId,
+        });
+
+        if (response.valid) {
+          return { figureId: move.pieceId, diceValue };
+        }
+      } catch (error: any) {
+        console.error(`[BotService] fallback move failed for ${playerName}:`, error?.message || error);
+      }
+    }
+
+    return null;
+  }
+
+  private skipBotTurnIfPossible(game: Game, playerName: string): GameSnapshot {
+    try {
+      return game.skipMove(playerName);
+    } catch (error: any) {
+      console.error(`[BotService] skip failed for ${playerName}:`, error?.message || error);
+      return game.getSnapshot();
+    }
   }
 
   private _snapshotToPawnPositions(snapshot: GameSnapshot): Record<string, number> {

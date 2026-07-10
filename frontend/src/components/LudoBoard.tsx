@@ -7,6 +7,7 @@ import owlAvatar from "../assets/avatars/owl.jpeg";
 import foxAvatar from "../assets/avatars/fox.jpeg";
 
 import { getLevelSettings } from "../game/ludoRules";
+import { clearActiveGameSession } from "../game/sessionCleanup";
 
 import {
   createGame,
@@ -667,9 +668,24 @@ function getEventVisualSummary(snapshot: GameSnapshot | null | any): EventVisual
     });
   }
 
+  const fireAffected = Array.isArray(rawEvent?.affected) ? rawEvent.affected : [];
+  const fireRescueFailed = fireAffected.some((entry: any) =>
+    entry?.onFire === false &&
+    String(entry?.fromTileId ?? "") !== String(entry?.toTileId ?? "")
+  );
+  const fireRescueSucceeded = fireAffected.some((entry: any) =>
+    entry?.onFire === false &&
+    String(entry?.fromTileId ?? "") === String(entry?.toTileId ?? "")
+  );
+  const fireMessage = fireRescueFailed
+    ? "Fire rescue failed. A piece returned to base."
+    : fireRescueSucceeded
+      ? "Fire rescue succeeded. The piece stays safe."
+      : "Fire! A piece is at risk.";
+
   const messageByType: Record<string, string> = {
     EARTHQUAKE: "Earthquake! Pieces shifted.",
-    FIRE: "Fire! A piece is at risk.",
+    FIRE: fireMessage,
     SHIELD: "Shield! A piece is protected.",
     LIGHTNING: "Lightning! This turn grants an extra roll.",
   };
@@ -2549,15 +2565,14 @@ function LudoBoard() {
         };
 
     commitBackendSnapshot(finishedSnapshot as GameSnapshot);
+    clearActiveGameSession({ keepFinishedGameId: true });
     localStorage.setItem("game-status", "finished");
     localStorage.setItem("finished-game-id", backendGameId || "");
     setStatusMessage("The game is over.");
   };
 
   const handleBackToLobby = () => {
-    localStorage.removeItem("game-id");
-    localStorage.removeItem("game-status");
-    localStorage.removeItem("finished-game-id");
+    clearActiveGameSession();
     window.location.assign("/lobby");
   };
 

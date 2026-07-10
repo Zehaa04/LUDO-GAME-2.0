@@ -192,6 +192,33 @@ describe("SVC-021 LobbyService", () => {
     expect(result?.players).toHaveLength(1);
   });
 
+  it("lets a player leave a lobby even after it is full or started", async () => {
+    const startedFullLobby = lobby({
+      status: "STARTED",
+      players: [
+        { id: "host-id", name: "Alice", isHost: true, joinedAt: new Date() },
+        { id: "bob-id", name: "Bob", isHost: false, joinedAt: new Date() },
+        { id: "p3", name: "Carol", isHost: false, joinedAt: new Date() },
+        { id: "p4", name: "Denny", isHost: false, joinedAt: new Date() },
+      ],
+    });
+    const updated = lobby({
+      status: "STARTED",
+      players: [
+        { id: "host-id", name: "Alice", isHost: true, joinedAt: new Date() },
+        { id: "p3", name: "Carol", isHost: false, joinedAt: new Date() },
+        { id: "p4", name: "Denny", isHost: false, joinedAt: new Date() },
+      ],
+    });
+    const { service, lobbyRepository, prisma } = buildService(startedFullLobby);
+    lobbyRepository.getLobbyById.mockResolvedValueOnce(startedFullLobby).mockResolvedValueOnce(updated);
+
+    const result = await service.leaveLobby("lobby-1", "bob-id");
+
+    expect(lobbyRepository.removePlayerFromLobby).toHaveBeenCalledWith("lobby-1", "bob-id", prisma);
+    expect(result?.players.map((player) => player.name)).toEqual(["Alice", "Carol", "Denny"]);
+  });
+
   it("rejects leaving another guest player's slot", async () => {
     const { service, lobbyRepository } = buildService();
     lobbyRepository.getLobbyPlayerOwner.mockResolvedValueOnce("owner-bob");

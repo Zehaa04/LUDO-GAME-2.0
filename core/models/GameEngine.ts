@@ -7,7 +7,7 @@ import { IGameRepository }   from "../ports/IGameRepository";
 import { MoveRequest,  MoveResponse, MoveDelta }      from "./Move";
 import { PlayerScore, ScoreCalculator, ScoreEvent } from "./ScoreCalculator";
 import { ChallengeTracker, MoveContext } from "./ChallengeTracker";
-import { RandomEventResult, RandomEventService } from "./RandomEventService";
+import { RandomEventResult, RandomEventService, RandomEventType } from "./RandomEventService";
 import { Figure } from "./Figure";
 
 // Config received from Game class
@@ -203,8 +203,23 @@ public async rollDice(playerName: string): Promise<number> {
         this.board,
       );
 
-      if (rescue && !rescue.saved) {
-        this.board.moveFigure(rescue.figure, rescue.figure.currentTileId, rescue.homeSlot);
+      if (rescue) {
+        const fromTileId = rescue.figure.currentTileId;
+        if (!rescue.saved) {
+          this.board.moveFigure(rescue.figure, fromTileId, rescue.homeSlot);
+        }
+
+        this.lastRandomEvent = {
+          type: RandomEventType.FIRE,
+          affected: [{
+            playerName,
+            figureId: data.figureId,
+            fromTileId,
+            toTileId: rescue.saved ? fromTileId : rescue.homeSlot,
+            onFire: false,
+          }],
+          grantsExtraRoll: false,
+        };
       }
     }
   }
