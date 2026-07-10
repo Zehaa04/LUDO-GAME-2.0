@@ -118,6 +118,7 @@ export function createApp({
   app.get("/api/games", asyncHandler(gamesCtrl.getAllGames.bind(gamesCtrl)));
   app.post("/api/games", asyncHandler(gamesCtrl.createGame.bind(gamesCtrl)));
   app.get("/api/games/:id", asyncHandler(gamesCtrl.getGameById.bind(gamesCtrl)));
+  app.post("/api/games/:id/restart", asyncHandler(gamesCtrl.restartGame.bind(gamesCtrl)));
   app.post("/api/games/:id/roll", asyncHandler(gamesCtrl.rollDice.bind(gamesCtrl)));
   app.post("/api/games/:id/move", asyncHandler(gamesCtrl.movePiece.bind(gamesCtrl)));
   app.post("/api/games/:id/skip", asyncHandler(gamesCtrl.skipTurn.bind(gamesCtrl)));

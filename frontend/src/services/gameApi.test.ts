@@ -4,6 +4,7 @@ import {
   getGame,
   movePiece,
   normalizeGameSnapshot,
+  restartGame,
   rollDice,
   skipMove,
 } from "./gameApi";
@@ -72,6 +73,7 @@ describe("FE-040 game API contract normalization", () => {
         },
       }) as any)
       .mockResolvedValueOnce(jsonResponse({ id: "game-1", currentTurn: "Bob", players: ["Alice", "Bob"] }) as any)
+      .mockResolvedValueOnce(jsonResponse({ game: { id: "game-2", currentTurn: "Alice", players: ["Alice", "Bob"] } }) as any)
       .mockResolvedValueOnce(jsonResponse({ id: "game-1", currentTurn: "Bob", players: ["Alice", "Bob"] }) as any);
 
     await createGame(2, ["Alice", "Bob"]);
@@ -83,6 +85,7 @@ describe("FE-040 game API contract normalization", () => {
       pieceId: 0,
     });
     await skipMove("game-1", "Bob");
+    await restartGame("game-1");
     await getGame("game-1");
 
     expect(moved).toMatchObject({ valid: true, snapshot: { gameId: "game-1", currentPlayerName: "Bob" } });

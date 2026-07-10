@@ -12,6 +12,7 @@ import { clearActiveGameSession } from "../game/sessionCleanup";
 import {
   createGame,
   getGame,
+  restartGame,
   rollDice,
   movePiece,
   skipMove,
@@ -2586,11 +2587,26 @@ function LudoBoard() {
   ]);
 
   const handleNewGame = async () => {
-    localStorage.removeItem("game-id");
-    localStorage.removeItem("game-status");
-    setBackendGameId("");
-    commitBackendSnapshot(null);
-    await initializeGame();
+    if (!backendGameId || isBusy) return;
+
+    setIsBusy(true);
+    setConnectionError("");
+
+    try {
+      const restarted = await restartGame(backendGameId);
+      commitBackendSnapshot(restarted);
+      setBackendGameId(restarted.gameId);
+      localStorage.setItem("game-id", restarted.gameId);
+      localStorage.removeItem("game-status");
+      localStorage.removeItem("finished-game-id");
+      setStatusMessage("New game created.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Game restart failed.";
+      setConnectionError(message);
+      setStatusMessage(message);
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   const handleEndGame = () => {

@@ -180,6 +180,21 @@ export class GamesController {
   }
 
   /**
+   * POST /api/games/:id/restart
+   * Creates a fresh game using the existing game setup.
+   */
+  async restartGame(req: Request, res: Response): Promise<void> {
+    const result = await this.gameService.restartGame(req.params.id);
+    if (!result) {
+      res.status(404).json({ error: "Game not found" });
+      return;
+    }
+
+    this.realtimePublisher?.gameCreated(result.game);
+    res.status(201).json(result);
+  }
+
+  /**
    * POST /api/games/:id/roll
    * Body: { playerName: string }
    */

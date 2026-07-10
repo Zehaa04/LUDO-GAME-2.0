@@ -377,6 +377,41 @@ describe("GameService", () => {
     });
   });
 
+  it("restarts a game by creating a fresh backend game with the same setup", async () => {
+    const mainDb = buildMainDb();
+    const gameDb = buildGameDb();
+    const service = buildGameService(
+      buildGameRepository(),
+      buildEventRepository(),
+      buildEventPublisher(),
+      mainDb,
+      gameDb,
+      { roll: jest.fn().mockResolvedValue(4) },
+    );
+    const original = await service.createGame(["Alice", "Bob"], 2);
+    await service.rollDice(original.id, "Alice");
+    gameDb.gameState.create.mockClear();
+
+    const restarted = await service.restartGame(original.id);
+
+    expect(restarted).toMatchObject({
+      previousGameId: original.id,
+      game: {
+        status: "ACTIVE",
+        players: ["Alice", "Bob"],
+        currentTurn: "Alice",
+        level: 2,
+        snapshot: expect.objectContaining({
+          currentPlayerName: "Alice",
+          lastDiceValue: null,
+          isGameOver: false,
+        }),
+      },
+    });
+    expect(restarted?.game.id).not.toBe(original.id);
+    expect(gameDb.gameState.create).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects when initial state persistence fails during createGame", async () => {
     const saveError = new Error("save failed");
     const saveEvent = jest.fn().mockResolvedValue(undefined);

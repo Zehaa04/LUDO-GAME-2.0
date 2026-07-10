@@ -41,6 +41,11 @@ export type GameViewState = GameState & {
   snapshot?: GameSnapshot;
 };
 
+export interface RestartGameResult {
+  previousGameId: string;
+  game: GameViewState;
+}
+
 export interface MoveHistoryEntry {
   eventType: GameEventType;
   playerId: string;
@@ -247,6 +252,39 @@ export class GameService {
     ]);
 
     return gameState;
+  }
+
+  async restartGame(gameId: string): Promise<RestartGameResult | null> {
+    const existing = await this.getGameViewById(gameId);
+    if (!existing) {
+      return null;
+    }
+
+    const snapshot = existing.snapshot;
+    const playerSource = snapshot?.players?.length
+      ? snapshot.players
+      : existing.players.map((name) => ({
+          name,
+          isAI: name.startsWith("AI_"),
+        }));
+
+    const humanPlayerNames = playerSource
+      .filter((player) => !player.isAI)
+      .map((player) => player.name);
+    const botPlayerNames = playerSource
+      .filter((player) => player.isAI)
+      .map((player) => player.name);
+    const level = existing.level as GameLevel;
+
+    const created = botPlayerNames.length > 0
+      ? await this.createGameWithBots(humanPlayerNames, botPlayerNames, level)
+      : await this.createGame(humanPlayerNames, level);
+    const game = await this.getGameViewById(created.id) ?? created;
+
+    return {
+      previousGameId: gameId,
+      game,
+    };
   }
 
   async rollDice(

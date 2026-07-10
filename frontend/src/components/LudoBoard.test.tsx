@@ -5,6 +5,7 @@ import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 const gameApi = vi.hoisted(() => ({
   createGame: vi.fn(),
   getGame: vi.fn(),
+  restartGame: vi.fn(),
   rollDice: vi.fn(),
   movePiece: vi.fn(),
   skipMove: vi.fn(),
@@ -51,6 +52,7 @@ describe("LudoBoard", () => {
     vi.clearAllMocks();
     gameApi.createGame.mockReset();
     gameApi.getGame.mockReset();
+    gameApi.restartGame.mockReset();
     gameApi.rollDice.mockReset();
     gameApi.movePiece.mockReset();
     gameApi.skipMove.mockReset();
@@ -60,6 +62,7 @@ describe("LudoBoard", () => {
     localStorage.setItem("player-count", "2");
     gameApi.createGame.mockResolvedValue(createSnapshot());
     gameApi.getGame.mockResolvedValue(createSnapshot());
+    gameApi.restartGame.mockResolvedValue(createSnapshot({ gameId: "game-2" }));
     gameApi.rollDice.mockResolvedValue(createSnapshot({ lastDiceValue: 4 }));
     gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
   });
@@ -92,6 +95,17 @@ describe("LudoBoard", () => {
     expect(localStorage.getItem("ludo-active-lobby")).toBeNull();
     expect(localStorage.getItem("room-code")).toBeNull();
     expect(screen.getByText(/The game is over/i)).toBeInTheDocument();
+  });
+
+  it("restarts the current game through the backend", async () => {
+    render(<LudoBoard />);
+
+    await screen.findByLabelText("Guest is playing");
+    fireEvent.click(screen.getByRole("button", { name: "New Game" }));
+
+    await waitFor(() => expect(gameApi.restartGame).toHaveBeenCalledWith("game-1"));
+    expect(gameApi.createGame).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("game-id")).toBe("game-2");
   });
 
   it("loads the game supplied by the lobby instead of creating another one", async () => {
