@@ -31,7 +31,7 @@ export class LobbyRepository implements ILobbyRepository {
             playerId: player.id,
             host: true,
             joinedAt: new Date(),
-            ownerId,
+            ...(ownerId && { ownerId }),
           },
         },
       },
@@ -93,7 +93,7 @@ export class LobbyRepository implements ILobbyRepository {
         playerId,
         host: false,
         joinedAt: new Date(),
-        ownerId,
+        ...(ownerId && { ownerId }),
       },
     });
   }
@@ -146,6 +146,13 @@ export class LobbyRepository implements ILobbyRepository {
 
   async deleteLobby(lobbyId: string, tx?: any): Promise<void> {
     const dbClient = tx || this.prisma;
+    
+    // First, delete all player associations (respect FK constraint)
+    await (dbClient as any).playerLobby.deleteMany({
+      where: { lobbyId },
+    });
+    
+    // Then delete the lobby
     await (dbClient as any).lobby.delete({
       where: { id: lobbyId },
     });
