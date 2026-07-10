@@ -219,6 +219,11 @@ export async function getGame(gameId: string): Promise<GameSnapshot> {
   return normalizeGameSnapshot(data);
 }
 
+export async function restartGame(gameId: string): Promise<GameSnapshot> {
+  const data = await requestJson<any>(`/api/games/${gameId}/restart`, "POST");
+  return normalizeGameSnapshot(data);
+}
+
 export async function rollDice(gameId: string, playerName: string): Promise<GameSnapshot> {
   const data = await requestJson<any>(`/api/games/${gameId}/roll`, "POST", {
     playerName,

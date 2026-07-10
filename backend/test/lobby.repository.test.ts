@@ -203,7 +203,7 @@ describe("DBA-020 LobbyRepository and PlayerRepository", () => {
     });
   });
 
-  it.skip("DBA-040 keeps collision suffixing within the database nickname limit", async () => {
+  it("DBA-040 keeps collision suffixing within the database nickname limit", async () => {
     const prisma = buildPrisma();
     const repository = new PlayerRepository(prisma as any);
     const longNickname = "A".repeat(255);

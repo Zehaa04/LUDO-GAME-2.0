@@ -5,6 +5,7 @@ import LudoBoard, { normalizeGameSnapshot } from "./LudoBoard";
 const gameApi = vi.hoisted(() => ({
   createGame: vi.fn(),
   getGame: vi.fn(),
+  restartGame: vi.fn(),
   rollDice: vi.fn(),
   movePiece: vi.fn(),
   skipMove: vi.fn(),
@@ -51,6 +52,7 @@ describe("LudoBoard", () => {
     vi.clearAllMocks();
     gameApi.createGame.mockReset();
     gameApi.getGame.mockReset();
+    gameApi.restartGame.mockReset();
     gameApi.rollDice.mockReset();
     gameApi.movePiece.mockReset();
     gameApi.skipMove.mockReset();
@@ -60,6 +62,7 @@ describe("LudoBoard", () => {
     localStorage.setItem("player-count", "2");
     gameApi.createGame.mockResolvedValue(createSnapshot());
     gameApi.getGame.mockResolvedValue(createSnapshot());
+    gameApi.restartGame.mockResolvedValue(createSnapshot({ gameId: "game-2" }));
     gameApi.rollDice.mockResolvedValue(createSnapshot({ lastDiceValue: 4 }));
     gameApi.skipMove.mockResolvedValue(createSnapshot({ currentPlayerName: "Turtle" }));
   });
@@ -76,13 +79,33 @@ describe("LudoBoard", () => {
   });
 
   it("marks the current game as finished when the end game action is used", async () => {
+    localStorage.setItem("game-id", "game-1");
+    localStorage.setItem("joined-room", "game-1");
+    localStorage.setItem("ludo-active-lobby", "ABC123");
+    localStorage.setItem("room-code", "ABC123");
+
     render(<LudoBoard />);
 
     await screen.findByRole("button", { name: "End Game" });
     fireEvent.click(screen.getByRole("button", { name: "End Game" }));
 
     await waitFor(() => expect(localStorage.getItem("game-status")).toBe("finished"));
+    expect(localStorage.getItem("game-id")).toBeNull();
+    expect(localStorage.getItem("joined-room")).toBeNull();
+    expect(localStorage.getItem("ludo-active-lobby")).toBeNull();
+    expect(localStorage.getItem("room-code")).toBeNull();
     expect(screen.getByText(/The game is over/i)).toBeInTheDocument();
+  });
+
+  it("restarts the current game through the backend", async () => {
+    render(<LudoBoard />);
+
+    await screen.findByLabelText("Guest is playing");
+    fireEvent.click(screen.getByRole("button", { name: "New Game" }));
+
+    await waitFor(() => expect(gameApi.restartGame).toHaveBeenCalledWith("game-1"));
+    expect(gameApi.createGame).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("game-id")).toBe("game-2");
   });
 
   it("loads the game supplied by the lobby instead of creating another one", async () => {
@@ -244,6 +267,91 @@ describe("LudoBoard", () => {
     expect(recentActions).not.toHaveTextContent("20(BOARD)");
     expect(screen.getAllByText("AI_Turtle moved a piece")).toHaveLength(1);
     expect(container.querySelector(".event-notification-card")).toBeNull();
+  });
+
+  it("does not describe a captured human piece returning to base as a human move", async () => {
+    gameApi.createGame.mockResolvedValue(
+      createSnapshot({
+        currentPlayerName: "AI_Turtle",
+        players: [
+          {
+            name: "Guest",
+            color: "red",
+            isAI: false,
+            figures: [{ id: 0, currentTileId: "TRACK_5", state: "BOARD", isShielded: false }],
+          },
+          {
+            name: "AI_Turtle",
+            color: "green",
+            isAI: true,
+            figures: [{ id: 0, currentTileId: "TRACK_1", state: "BOARD", isShielded: false }],
+          },
+        ],
+      })
+    );
+
+    render(<LudoBoard />);
+
+    await waitFor(() => expect(gameSocket.subscribeToGameUpdates).toHaveBeenCalled());
+
+    const handleGameUpdate = gameSocket.subscribeToGameUpdates.mock.calls[0][0];
+    act(() => {
+      handleGameUpdate({
+        snapshot: createSnapshot({
+          currentPlayerName: "Guest",
+          lastDiceValue: null,
+          players: [
+            {
+              name: "Guest",
+              color: "red",
+              isAI: false,
+              figures: [{ id: 0, currentTileId: "Red_BASE_0", state: "BASE", isShielded: false }],
+            },
+            {
+              name: "AI_Turtle",
+              color: "green",
+              isAI: true,
+              figures: [{ id: 0, currentTileId: "TRACK_5", state: "BOARD", isShielded: false }],
+            },
+          ],
+        }),
+      });
+    });
+
+    const recentActions = screen.getByText("Recent actions").closest(".action-history-card");
+    expect(recentActions).not.toHaveTextContent("Guest moved a piece");
+  });
+
+  it("syncs the latest server state before rolling from a stale local turn", async () => {
+    gameApi.createGame.mockResolvedValue(
+      createSnapshot({
+        currentPlayerName: "Guest",
+        lastDiceValue: null,
+        players: [
+          { name: "Guest", color: "red", isAI: false, figures: figures("red") },
+          { name: "AI_Turtle", color: "green", isAI: true, figures: figures("green") },
+        ],
+      })
+    );
+    gameApi.getGame.mockResolvedValueOnce(
+      createSnapshot({
+        currentPlayerName: "AI_Turtle",
+        lastDiceValue: null,
+        players: [
+          { name: "Guest", color: "red", isAI: false, figures: figures("red") },
+          { name: "AI_Turtle", color: "green", isAI: true, figures: figures("green") },
+        ],
+      })
+    );
+
+    render(<LudoBoard />);
+
+    const rollButton = await screen.findByRole("button", { name: "Roll dice for Guest" });
+    fireEvent.click(rollButton);
+
+    await waitFor(() => expect(gameApi.getGame).toHaveBeenCalledWith("game-1"));
+    expect(gameApi.rollDice).not.toHaveBeenCalled();
+    expect(await screen.findByText(/AI_Turtle is playing/i)).toBeInTheDocument();
   });
 
   it("unwraps nested game state payloads from realtime updates", () => {
@@ -474,7 +582,7 @@ describe("LudoBoard", () => {
     fireEvent.click(rollButton);
 
     expect(screen.getByRole("button", { name: "Roll dice for Guest" })).toBeDisabled();
-    expect(gameApi.rollDice).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(gameApi.rollDice).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Roll dice for Guest" }));
     expect(gameApi.rollDice).toHaveBeenCalledTimes(1);
 

@@ -27,6 +27,7 @@ const buildApp = (overrides: Partial<Record<keyof GameService, jest.Mock>> = {})
     getGameViewById: jest.fn().mockResolvedValue(undefined),
     createGame: jest.fn().mockResolvedValue(gameState),
     createGameWithBots: jest.fn().mockResolvedValue(gameState),
+    restartGame: jest.fn().mockResolvedValue({ previousGameId: "game-1", game: { ...gameState, id: "game-2" } }),
     activateGame: jest.fn().mockResolvedValue(gameState),
     rollDice: jest.fn().mockResolvedValue({ diceValue: 6, gameState }),
     movePiece: jest.fn().mockResolvedValue({
@@ -110,6 +111,17 @@ describe("API-020 game action endpoints", () => {
     expect(realtimePublisher.gameUpdated).toHaveBeenCalledWith({ ...gameState, currentTurn: "Bob" });
   });
 
+  it("restarts a game through the backend service and publishes the new game", async () => {
+    const { app, gameService, realtimePublisher } = buildApp();
+
+    const res = await request(app).post("/api/games/game-1/restart");
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ previousGameId: "game-1", game: { id: "game-2" } });
+    expect(gameService.restartGame).toHaveBeenCalledWith("game-1");
+    expect(realtimePublisher.gameCreated).toHaveBeenCalledWith({ ...gameState, id: "game-2" });
+  });
+
   it("returns move history and text state", async () => {
     const { app, gameService } = buildApp();
 
@@ -148,6 +160,7 @@ describe("API-020 game action endpoints", () => {
 
   it.each([
     ["roll", new Error("Not Bob's turn. Current: Alice.")],
+    ["roll", new Error("Move or skip before rolling again.")],
     ["move", new Error("Dice must be rolled before a move request.")],
     ["skip", new Error("Cannot skip before rolling dice.")],
   ])("returns 409 for expected gameplay conflicts on %s", async (action, error) => {

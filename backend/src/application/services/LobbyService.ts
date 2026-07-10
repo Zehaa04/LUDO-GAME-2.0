@@ -129,7 +129,6 @@ export class LobbyService {
     actor: LobbyActor | string = playerIdentifier,
   ): Promise<LobbyState | null> {
     const lobby = await this._requireLobby(lobbyId);
-    if (lobby.status !== "WAITING") throw new Error("Lobby is not accepting players");
 
     const target = lobby.players.find((p) => p.id === playerIdentifier || p.name === playerIdentifier);
     if (!target) throw new Error("Player not found in lobby");

@@ -56,6 +56,7 @@ const handleGameActionError = (err: unknown, res: Response): boolean => {
 
   const isGameplayConflict =
     /^Not .+'s turn\. Current: .+\.$/.test(message) ||
+    message === "Move or skip before rolling again." ||
     message === "Dice must be rolled before a move request." ||
     message.startsWith("Dice mismatch.") ||
     message === "Cannot skip before rolling dice." ||
@@ -176,6 +177,21 @@ export class GamesController {
     const gameView = await this.gameService.getGameViewById(game.id) ?? game;
     this.realtimePublisher?.gameCreated(gameView);
     res.status(201).json(gameView);
+  }
+
+  /**
+   * POST /api/games/:id/restart
+   * Creates a fresh game using the existing game setup.
+   */
+  async restartGame(req: Request, res: Response): Promise<void> {
+    const result = await this.gameService.restartGame(req.params.id);
+    if (!result) {
+      res.status(404).json({ error: "Game not found" });
+      return;
+    }
+
+    this.realtimePublisher?.gameCreated(result.game);
+    res.status(201).json(result);
   }
 
   /**

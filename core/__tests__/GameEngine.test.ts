@@ -155,6 +155,29 @@ describe("GameEngine — rollDice", () => {
     expect(snapshot.lastDiceValue).toBeNull();
     expect(snapshot.consecutiveSixes).toBe(0);
   });
+
+  test("does not apply the three-sixes penalty after two sixes followed by a non-six", async () => {
+    const engine = new GameEngine(
+      "game-two-sixes-then-two",
+      { ...baseConfig, playerColors: [PlayerColor.Red, PlayerColor.Blue] },
+      makeDiceSequence(6, 6, 2),
+      makeRepo(),
+      () => {},
+    );
+
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+    await engine.rollDice("Alice");
+    await engine.handleMoveRequest({ currentPlayerTurn: "Alice", diceValue: 6, pieceId: 0 });
+    await expect(engine.rollDice("Alice")).resolves.toBe(2);
+
+    const snapshot = engine.getSnapshot();
+    const alice = snapshot.players.find((player) => player.name === "Alice")!;
+    expect(alice.figures.find((figure) => figure.id === 0)?.currentTileId).not.toBe("Red_BASE_0");
+    expect(snapshot.currentPlayerName).toBe("Alice");
+    expect(snapshot.lastDiceValue).toBe(2);
+    expect(snapshot.consecutiveSixes).toBe(0);
+  });
 });
 
 // -----------------------------------------------------------------------
@@ -392,12 +415,27 @@ describe("GameEngine — handleMoveRequest", () => {
       affected: [expect.objectContaining({ playerName: "Alice", figureId: 0, onFire: true })],
     });
 
+    randomSpy.mockReset();
+    randomSpy.mockReturnValue(1);
+
     await engine.rollDice("Bob");
     engine.skipMove("Bob");
     await engine.rollDice("Alice");
 
     const snapshot = engine.getSnapshot();
     expect(snapshot.players[0].figures[0].currentTileId).toBe("Red_BASE_0");
+    expect(snapshot.lastRandomEvent).toMatchObject({
+      type: "FIRE",
+      affected: [
+        expect.objectContaining({
+          playerName: "Alice",
+          figureId: 0,
+          fromTileId: "TRACK_21",
+          toTileId: "Red_BASE_0",
+          onFire: false,
+        }),
+      ],
+    });
     expect(snapshot.figuresOnFire).toEqual([]);
     randomSpy.mockRestore();
   });
